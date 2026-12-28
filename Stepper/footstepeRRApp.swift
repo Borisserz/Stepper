@@ -9,6 +9,7 @@ struct footstepeRRApp: App {
     @State private var health = HealthKitManager()
     @State private var recorder = WorkoutRecorder()
     @State private var subscriptions = SubscriptionManager()
+    @AppStorage("stepper.appearanceMode") private var appearanceRaw: String = StepperAppearanceMode.auto.rawValue
     let modelContainer: ModelContainer
 
     init() {
@@ -16,9 +17,9 @@ struct footstepeRRApp: App {
         // Firestore / FirebaseAI are usable from the very first render.
         FirebaseBootstrap.configure()
 
-        // Настройка прозрачного TabBar
+        // Clean native translucent iOS TabBar appearance
         let appearance = UITabBarAppearance()
-        appearance.configureWithTransparentBackground()
+        appearance.configureWithDefaultBackground()
         UITabBar.appearance().standardAppearance = appearance
         UITabBar.appearance().scrollEdgeAppearance = appearance
 
@@ -55,7 +56,8 @@ struct footstepeRRApp: App {
                 .environment(subscriptions)
                 .modelContainer(modelContainer)
                 .task { await subscriptions.loadProducts() }
-                .preferredColorScheme(.dark)
+                .preferredColorScheme((StepperAppearanceMode(rawValue: appearanceRaw) ?? .auto).preferredColorScheme)
+                .tint(StepperPalette.coral)
                 #if os(macOS)
                 .frame(width: 393, height: 852)
                 #endif
@@ -157,17 +159,25 @@ enum LocalDataPurger {
 /// `.modelContainer` on the root.
 private struct MainTabsView: View {
     @Environment(\.modelContext) private var modelContext
+    @State private var selectedTab: Int = 0
 
     var body: some View {
-        TabView {
-            MainScreenView()
-                .tabItem { Label("tab.summary", systemImage: "flame.fill") }
+        TabView(selection: $selectedTab) {
+            TodayDashboardView(onStartWalk: { selectedTab = 1 })
+                .tabItem { Label("Сегодня", systemImage: "house.fill") }
+                .tag(0)
 
-            GPSTabView()
-                .tabItem { Label("tab.gps", systemImage: "map.fill") }
+            WalkGPSTabView()
+                .tabItem { Label("Прогулка", systemImage: "mappin.and.ellipse") }
+                .tag(1)
 
-            SettingsView()
-                .tabItem { Label("tab.settings", systemImage: "gearshape.fill") }
+            ProgressAnalyticsView()
+                .tabItem { Label("Прогресс", systemImage: "chart.bar.fill") }
+                .tag(2)
+
+            ProfileHubView()
+                .tabItem { Label("Профиль", systemImage: "person.crop.circle.fill") }
+                .tag(3)
         }
         .task {
             // Best-effort cloud restore on fresh installs / new devices.

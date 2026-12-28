@@ -29,6 +29,12 @@ final class HealthKitManager {
     private(set) var todayExerciseMinutes: Double?
     /// Most recent heart-rate sample (BPM), or `nil` if unknown.
     private(set) var latestHeartRate: Double?
+    /// Daily step totals keyed by start-of-day Date over the last 35 days.
+    private(set) var recentDailySteps: [Date: Double] = [:]
+    /// Latest walking step length in centimetres from iPhone motion sensors.
+    private(set) var walkingStepLengthCm: Double?
+    /// Latest walking asymmetry percentage (0...100) from Apple Health.
+    private(set) var walkingAsymmetryPercent: Double?
     /// Last error message surfaced to the UI.
     var lastError: String?
     /// True once `requestAuthorization()` returned without throwing.
@@ -63,6 +69,8 @@ final class HealthKitManager {
         if let hr = HKObjectType.quantityType(forIdentifier: .heartRate) { types.insert(hr) }
         if let energy = HKObjectType.quantityType(forIdentifier: .activeEnergyBurned) { types.insert(energy) }
         if let exercise = HKObjectType.quantityType(forIdentifier: .appleExerciseTime) { types.insert(exercise) }
+        if let stepLen = HKObjectType.quantityType(forIdentifier: .walkingStepLength) { types.insert(stepLen) }
+        if let asym = HKObjectType.quantityType(forIdentifier: .walkingAsymmetryPercentage) { types.insert(asym) }
         return types
     }
 
@@ -103,7 +111,41 @@ final class HealthKitManager {
             group.addTask { await self.refreshHeartRate() }
             group.addTask { await self.refreshActiveEnergy() }
             group.addTask { await self.refreshExerciseTime() }
+            group.addTask { await self.refreshRecentDailySteps() }
+            group.addTask { await self.refreshGaitMetrics() }
         }
+    }
+
+    /// Consecutive days meeting `goal` steps (ending today or yesterday).
+    func currentStreakDays(goal: Double) -> Int {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: Date())
+        var streak = 0
+        var cursor = today
+        let todayTotal = todaySteps ?? recentDailySteps[today] ?? 0
+        if todayTotal >= goal {
+            streak = 1
+            guard let prev = cal.date(byAdding: .day, value: -1, to: cursor) else { return streak }
+            cursor = prev
+        } else {
+            guard let prev = cal.date(byAdding: .day, value: -1, to: cursor) else { return 0 }
+            cursor = prev
+        }
+        while (recentDailySteps[cursor] ?? 0) >= goal && streak < 365 {
+            streak += 1
+            guard let prev = cal.date(byAdding: .day, value: -1, to: cursor) else { break }
+            cursor = prev
+        }
+        return streak
+    }
+
+    /// Fetches 24 hourly step buckets for a given calendar day.
+    func fetchHourlySteps(for date: Date) async -> [Double] {
+        guard isAvailable,
+              let type = HKObjectType.quantityType(forIdentifier: .stepCount) else {
+            return Array(repeating: 0, count: 24)
+        }
+        return await queryHourlySteps(type: type, for: date)
     }
 
     // MARK: - Queries
@@ -143,7 +185,98 @@ final class HealthKitManager {
         }
     }
 
+    private func refreshRecentDailySteps() async {
+        guard let type = HKObjectType.quantityType(forIdentifier: .stepCount) else { return }
+        let map = await queryDailyStepCollection(type: type, days: 35)
+        if !map.isEmpty {
+            self.recentDailySteps = map
+        }
+    }
+
+    private func refreshGaitMetrics() async {
+        if let lenType = HKObjectType.quantityType(forIdentifier: .walkingStepLength),
+           let cm = await mostRecentQuantity(type: lenType, unit: HKUnit.meterUnit(with: .centi)) {
+            self.walkingStepLengthCm = cm
+        }
+        if let asymType = HKObjectType.quantityType(forIdentifier: .walkingAsymmetryPercentage),
+           let frac = await mostRecentQuantity(type: asymType, unit: .percent()) {
+            self.walkingAsymmetryPercent = frac * 100.0
+        }
+    }
+
     // MARK: - Lower-level helpers (nonisolated to run off the main actor)
+
+    private nonisolated func mostRecentQuantity(type: HKQuantityType, unit: HKUnit) async -> Double? {
+        let sort = NSSortDescriptor(key: HKSampleSortIdentifierEndDate, ascending: false)
+        return await withCheckedContinuation { continuation in
+            let query = HKSampleQuery(
+                sampleType: type,
+                predicate: nil,
+                limit: 1,
+                sortDescriptors: [sort]
+            ) { _, samples, _ in
+                let val = (samples?.first as? HKQuantitySample)?.quantity.doubleValue(for: unit)
+                continuation.resume(returning: val)
+            }
+            store.execute(query)
+        }
+    }
+
+    private nonisolated func queryDailyStepCollection(type: HKQuantityType, days: Int) async -> [Date: Double] {
+        let cal = Calendar.current
+        let todayStart = cal.startOfDay(for: Date())
+        guard let start = cal.date(byAdding: .day, value: -(days - 1), to: todayStart) else { return [:] }
+        let predicate = HKQuery.predicateForSamples(withStart: start, end: Date(), options: .strictStartDate)
+        let interval = DateComponents(day: 1)
+        return await withCheckedContinuation { continuation in
+            let query = HKStatisticsCollectionQuery(
+                quantityType: type,
+                quantitySamplePredicate: predicate,
+                options: .cumulativeSum,
+                anchorDate: todayStart,
+                intervalComponents: interval
+            )
+            query.initialResultsHandler = { _, collection, _ in
+                var result: [Date: Double] = [:]
+                collection?.enumerateStatistics(from: start, to: Date()) { stats, _ in
+                    let day = cal.startOfDay(for: stats.startDate)
+                    result[day] = stats.sumQuantity()?.doubleValue(for: .count()) ?? 0
+                }
+                continuation.resume(returning: result)
+            }
+            store.execute(query)
+        }
+    }
+
+    private nonisolated func queryHourlySteps(type: HKQuantityType, for date: Date) async -> [Double] {
+        let cal = Calendar.current
+        let dayStart = cal.startOfDay(for: date)
+        guard let dayEnd = cal.date(byAdding: .day, value: 1, to: dayStart) else {
+            return Array(repeating: 0, count: 24)
+        }
+        let predicate = HKQuery.predicateForSamples(withStart: dayStart, end: dayEnd, options: .strictStartDate)
+        let interval = DateComponents(hour: 1)
+        return await withCheckedContinuation { continuation in
+            let query = HKStatisticsCollectionQuery(
+                quantityType: type,
+                quantitySamplePredicate: predicate,
+                options: .cumulativeSum,
+                anchorDate: dayStart,
+                intervalComponents: interval
+            )
+            query.initialResultsHandler = { _, collection, _ in
+                var buckets = Array(repeating: 0.0, count: 24)
+                collection?.enumerateStatistics(from: dayStart, to: dayEnd) { stats, _ in
+                    let hr = cal.component(.hour, from: stats.startDate)
+                    if (0..<24).contains(hr) {
+                        buckets[hr] = stats.sumQuantity()?.doubleValue(for: .count()) ?? 0
+                    }
+                }
+                continuation.resume(returning: buckets)
+            }
+            store.execute(query)
+        }
+    }
 
     private nonisolated func sumQuantityToday(type: HKQuantityType, unit: HKUnit) async -> Double? {
         let cal = Calendar.current
