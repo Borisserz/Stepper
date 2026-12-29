@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main, develop, "feature/**"]
   pull_request:
     branches: [main, develop]
 
@@ -11,25 +11,57 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  lint:
-    name: SwiftLint
-    runs-on: ubuntu-latest
+  quality:
+    name: Quality Gates (SwiftLint, Manifests, Localization & Functions)
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install SwiftLint
+      - name: Ensure SwiftLint is installed
         run: |
-          curl -sLO https://github.com/realm/SwiftLint/releases/download/0.57.0/swiftlint_linux.zip
-          unzip swiftlint_linux.zip
-          sudo mv swiftlint /usr/local/bin/
+          if ! command -v swiftlint >/dev/null 2>&1; then
+            brew install swiftlint
+          fi
+          swiftlint version
 
-      - name: Run SwiftLint
-        # Not strict: existing codebase is intentionally dense.
-        # CI fails only on rule violations classified as errors.
-        run: swiftlint --reporter github-actions-logging
+      - name: Run SwiftLint (--strict)
+        run: swiftlint lint --config .swiftlint.yml --strict
 
-  build:
-    name: Xcode build (iOS Simulator)
+      - name: Validate plists, entitlements, and PrivacyInfo manifests
+        run: |
+          plutil -lint \
+            Stepper/Info.plist \
+            Stepper/Stepper.entitlements \
+            Stepper/PrivacyInfo.xcprivacy \
+            StepperWidgetsExtension/Info.plist \
+            StepperWidgetsExtension/StepperWidgets.entitlements \
+            StepperWidgetsExtension/PrivacyInfo.xcprivacy \
+            StepperWatch/Info.plist \
+            StepperWatch/StepperWatch.entitlements \
+            StepperWatch/PrivacyInfo.xcprivacy
+
+      - name: Validate String Catalogs and firebase.json (zero firestore key)
+        run: |
+          jq empty Stepper/Localizable.xcstrings
+          jq empty StepperWidgetsExtension/Localizable.xcstrings
+          jq empty firebase.json
+          jq -e 'has("firestore") | not' firebase.json > /dev/null
+          echo "All JSON catalogs and firebase.json validated cleanly."
+
+      - name: Validate AppIcon assets
+        run: |
+          test -f Stepper/Assets.xcassets/AppIcon.appiconset/AppIcon-Light.png
+          test -f Stepper/Assets.xcassets/AppIcon.appiconset/AppIcon-Dark.png
+          test -f Stepper/Assets.xcassets/AppIcon.appiconset/AppIcon-Tinted.png
+          file Stepper/Assets.xcassets/AppIcon.appiconset/*.png
+
+      - name: Run Cloud Functions unit tests
+        run: |
+          cd functions
+          node --test test_proxy.js
+
+  test:
+    name: Xcode Build & Swift Testing (iOS Simulator)
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -37,10 +69,9 @@ jobs:
       - name: Select Xcode (26.x — project requires Xcode 26+)
         run: |
           ls /Applications | grep -i xcode || true
-          # Pick the newest Xcode 26.x available on the runner. The project was
-          # created with Xcode 26.3 (CreatedOnToolsVersion = 26.3); any 26.x
-          # works, 16.x does not because we use iOS 26 Toolchain APIs.
           for xc in \
+            /Applications/Xcode_26.3.app \
+            /Applications/Xcode_26.2.app \
             /Applications/Xcode_26.1.1.app \
             /Applications/Xcode_26.1.app \
             /Applications/Xcode_26.0.1.app \
@@ -58,8 +89,6 @@ jobs:
       - name: Pick iOS Simulator destination
         id: dest
         run: |
-          # First iPhone simulator with an iOS 26+ runtime, falling back to
-          # any available iPhone simulator.
           DEVICE=$(xcrun simctl list devices available \
             | awk '/-- iOS 26/,/-- iOS [^2]/' \
             | grep -E "iPhone .*\([A-F0-9-]+\)" \
@@ -81,38 +110,25 @@ jobs:
           echo "destination=$DEST" >> "$GITHUB_OUTPUT"
           echo "Using destination: $DEST"
 
-      - name: Build for iOS Simulator (no signing)
+      - name: Run StepperTests (Swift 6 Strict Concurrency, no signing)
         run: |
           set -o pipefail
-          xcodebuild \
+          xcodebuild test \
             -project Stepper.xcodeproj \
             -scheme Stepper \
             -configuration Debug \
             -destination "${{ steps.dest.outputs.destination }}" \
+            -only-testing:StepperTests \
             -skipPackagePluginValidation \
             -skipMacroValidation \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            DEVELOPMENT_TEAM="" \
-            build 2>&1 | tee xcodebuild.log
+            DEVELOPMENT_TEAM="" 2>&1 | tee xcodebuild-test.log
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
-            echo "::group::Asset catalog & error excerpt"
-            grep -E "error:|warning:|actool|asset|catalog|AppIcon" xcodebuild.log | tail -100 || true
+            echo "::group::Failure excerpt"
+            grep -E "error:|warning:|failed|TEST FAILED" xcodebuild-test.log | tail -120 || true
             echo "::endgroup::"
             exit "$status"
           fi
-
-      - name: Validate Privacy Manifest
-        run: |
-          test -f Stepper/PrivacyInfo.xcprivacy
-          /usr/libexec/PlistBuddy -c "Print" Stepper/PrivacyInfo.xcprivacy > /dev/null
-          echo "PrivacyInfo.xcprivacy is valid"
-
-      - name: Validate AppIcon assets
-        run: |
-          test -f Stepper/Assets.xcassets/AppIcon.appiconset/AppIcon-Light.png
-          test -f Stepper/Assets.xcassets/AppIcon.appiconset/AppIcon-Dark.png
-          test -f Stepper/Assets.xcassets/AppIcon.appiconset/AppIcon-Tinted.png
-          file Stepper/Assets.xcassets/AppIcon.appiconset/*.png

@@ -1,0 +1,361 @@
+//
+//  WatchWorkoutManager.swift
+//  StepperWatch
+//
+//  Independent watchOS workout engine backed by `HKWorkoutSession` +
+//  `HKLiveWorkoutBuilder`, WatchConnectivity broadcast for Watch-priority dedup,
+//  and live heart rate / distance / active energy telemetry.
+//
+
+import Foundation
+import HealthKit
+import Observation
+import WatchConnectivity
+import WatchKit
+#if canImport(WidgetKit)
+import WidgetKit
+#endif
+
+@MainActor
+@Observable
+final class WatchWorkoutManager: NSObject {
+    enum WorkoutState: Equatable {
+        case idle
+        case running
+        case paused
+    }
+
+    private(set) var workoutState: WorkoutState = .idle
+    private(set) var selectedActivity: WatchWorkoutActivity = .walk
+    private(set) var activeWorkoutID: UUID?
+    private(set) var startedAt: Date?
+    private(set) var heartRateBPM: Double = 0
+    private(set) var activeCaloriesKcal: Double = 0
+    private(set) var distanceMeters: Double = 0
+    private(set) var elapsedSeconds: TimeInterval = 0
+    private(set) var isPhoneReachable: Bool = false
+    private(set) var todaySteps: Int = 0
+    private(set) var stepGoal: Int = 10_000
+    var lastError: String?
+
+    @ObservationIgnored private let healthStore = HKHealthStore()
+    @ObservationIgnored private var session: HKWorkoutSession?
+    @ObservationIgnored private var builder: HKLiveWorkoutBuilder?
+    @ObservationIgnored private var wcSession: WCSession?
+    @ObservationIgnored private var elapsedTimer: Timer?
+
+    override init() {
+        super.init()
+        loadCachedSnapshot()
+        activateConnectivity()
+    }
+
+    // MARK: - Authorization
+
+    func requestHealthAuthorization() async {
+        guard HKHealthStore.isHealthDataAvailable() else {
+            lastError = "Health data is unavailable on this watch."
+            return
+        }
+
+        let shareTypes: Set<HKSampleType> = Set(
+            [
+                HKObjectType.workoutType(),
+                HKQuantityType.quantityType(forIdentifier: .activeEnergyBurned),
+                HKQuantityType.quantityType(forIdentifier: .distanceWalkingRunning),
+                HKQuantityType.quantityType(forIdentifier: .distanceCycling)
+            ].compactMap { $0 }
+        )
+
+        let readTypes: Set<HKObjectType> = Set(
+            [
+                HKObjectType.workoutType(),
+                HKQuantityType.quantityType(forIdentifier: .heartRate),
+                HKQuantityType.quantityType(forIdentifier: .activeEnergyBurned),
+                HKQuantityType.quantityType(forIdentifier: .distanceWalkingRunning),
+                HKQuantityType.quantityType(forIdentifier: .distanceCycling),
+                HKQuantityType.quantityType(forIdentifier: .stepCount)
+            ].compactMap { $0 }
+        )
+
+        do {
+            try await healthStore.requestAuthorization(toShare: shareTypes, read: readTypes)
+        } catch {
+            lastError = error.localizedDescription
+        }
+    }
+
+    // MARK: - Workout Lifecycle
+
+    func startWorkout(activity: WatchWorkoutActivity) async {
+        guard workoutState == .idle else { return }
+        guard HKHealthStore.isHealthDataAvailable() else {
+            lastError = "HealthKit is unavailable."
+            return
+        }
+
+        let config = HKWorkoutConfiguration()
+        config.activityType = Self.healthKitActivityType(for: activity)
+        config.locationType = .outdoor
+
+        do {
+            let newSession = try HKWorkoutSession(healthStore: healthStore, configuration: config)
+            let newBuilder = newSession.associatedWorkoutBuilder()
+            newBuilder.dataSource = HKLiveWorkoutDataSource(
+                healthStore: healthStore,
+                workoutConfiguration: config
+            )
+
+            newSession.delegate = self
+            newBuilder.delegate = self
+
+            let now = Date()
+            let workoutID = UUID()
+            session = newSession
+            builder = newBuilder
+            selectedActivity = activity
+            activeWorkoutID = workoutID
+            startedAt = now
+            heartRateBPM = 0
+            activeCaloriesKcal = 0
+            distanceMeters = 0
+            elapsedSeconds = 0
+            lastError = nil
+
+            newSession.startActivity(with: now)
+            try await newBuilder.beginCollection(at: now)
+            workoutState = .running
+            startElapsedTimer()
+            WKInterfaceDevice.current().play(.start)
+            broadcastWorkoutState(isActive: true)
+        } catch {
+            lastError = error.localizedDescription
+            resetSessionState()
+        }
+    }
+
+    func togglePause() {
+        switch workoutState {
+        case .running:
+            session?.pause()
+            workoutState = .paused
+            stopElapsedTimer()
+            WKInterfaceDevice.current().play(.click)
+        case .paused:
+            session?.resume()
+            workoutState = .running
+            startElapsedTimer()
+            WKInterfaceDevice.current().play(.click)
+        case .idle:
+            break
+        }
+    }
+
+    func endWorkout() async {
+        guard workoutState != .idle, let activeSession = session, let activeBuilder = builder else {
+            return
+        }
+
+        let endDate = Date()
+        stopElapsedTimer()
+        activeSession.end()
+
+        do {
+            try await activeBuilder.endCollection(at: endDate)
+            if elapsedSeconds >= 60 {
+                _ = try await activeBuilder.finishWorkout()
+            } else {
+                activeBuilder.discardWorkout()
+            }
+            WKInterfaceDevice.current().play(.success)
+        } catch {
+            lastError = error.localizedDescription
+            WKInterfaceDevice.current().play(.failure)
+        }
+
+        resetSessionState()
+        broadcastWorkoutState(isActive: false)
+        reloadComplications()
+    }
+
+    // MARK: - Internals
+
+    private func loadCachedSnapshot() {
+        if let snapshot = StepperWidgetSnapshot.load() {
+            todaySteps = snapshot.todaySteps
+            stepGoal = snapshot.stepGoal
+        }
+    }
+
+    private func activateConnectivity() {
+        guard WCSession.isSupported() else { return }
+        let defaultSession = WCSession.default
+        defaultSession.delegate = self
+        defaultSession.activate()
+        wcSession = defaultSession
+    }
+
+    private func broadcastWorkoutState(isActive: Bool) {
+        guard let wcSession, wcSession.activationState == .activated else { return }
+        let payload = WatchSessionPolicy.makeWorkoutStatePayload(
+            isActive: isActive,
+            workoutID: activeWorkoutID,
+            activity: selectedActivity,
+            startedAt: startedAt
+        )
+        try? wcSession.updateApplicationContext(payload)
+        if wcSession.isReachable {
+            wcSession.sendMessage(payload, replyHandler: nil, errorHandler: nil)
+        }
+    }
+
+    private func startElapsedTimer() {
+        stopElapsedTimer()
+        elapsedTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, let builder = self.builder else { return }
+                self.elapsedSeconds = builder.elapsedTime
+            }
+        }
+    }
+
+    private func stopElapsedTimer() {
+        elapsedTimer?.invalidate()
+        elapsedTimer = nil
+    }
+
+    private func resetSessionState() {
+        stopElapsedTimer()
+        session = nil
+        builder = nil
+        activeWorkoutID = nil
+        startedAt = nil
+        workoutState = .idle
+    }
+
+    private func reloadComplications() {
+        #if canImport(WidgetKit)
+        WidgetCenter.shared.reloadTimelines(ofKind: StepperSharedConstants.stepsWidgetKind)
+        #endif
+    }
+
+    private func applyStatistics(_ statistics: HKStatistics, for type: HKQuantityType) {
+        switch type.identifier {
+        case HKQuantityTypeIdentifier.heartRate.rawValue:
+            let bpmUnit = HKUnit.count().unitDivided(by: .minute())
+            if let value = statistics.mostRecentQuantity()?.doubleValue(for: bpmUnit) {
+                heartRateBPM = value
+            }
+        case HKQuantityTypeIdentifier.activeEnergyBurned.rawValue:
+            if let value = statistics.sumQuantity()?.doubleValue(for: .kilocalorie()) {
+                activeCaloriesKcal = value
+            }
+        case HKQuantityTypeIdentifier.distanceWalkingRunning.rawValue,
+             HKQuantityTypeIdentifier.distanceCycling.rawValue:
+            if let value = statistics.sumQuantity()?.doubleValue(for: .meter()) {
+                distanceMeters = value
+            }
+        default:
+            break
+        }
+    }
+
+    private static func healthKitActivityType(for activity: WatchWorkoutActivity) -> HKWorkoutActivityType {
+        switch activity {
+        case .walk: return .walking
+        case .run: return .running
+        case .hike: return .hiking
+        case .ride: return .cycling
+        }
+    }
+}
+
+// MARK: - HKWorkoutSessionDelegate
+
+extension WatchWorkoutManager: HKWorkoutSessionDelegate {
+    nonisolated func workoutSession(
+        _ workoutSession: HKWorkoutSession,
+        didChangeTo toState: HKWorkoutSessionState,
+        from fromState: HKWorkoutSessionState,
+        date: Date
+    ) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            switch toState {
+            case .running:
+                self.workoutState = .running
+            case .paused:
+                self.workoutState = .paused
+            case .ended, .stopped:
+                self.workoutState = .idle
+            default:
+                break
+            }
+        }
+    }
+
+    nonisolated func workoutSession(_ workoutSession: HKWorkoutSession, didFailWithError error: Error) {
+        let message = error.localizedDescription
+        Task { @MainActor [weak self] in
+            self?.lastError = message
+        }
+    }
+}
+
+// MARK: - HKLiveWorkoutBuilderDelegate
+
+extension WatchWorkoutManager: HKLiveWorkoutBuilderDelegate {
+    nonisolated func workoutBuilder(
+        _ workoutBuilder: HKLiveWorkoutBuilder,
+        didCollectDataOf collectedTypes: Set<HKSampleType>
+    ) {
+        for sampleType in collectedTypes {
+            guard let quantityType = sampleType as? HKQuantityType,
+                  let statistics = workoutBuilder.statistics(for: quantityType) else {
+                continue
+            }
+            Task { @MainActor [weak self] in
+                self?.applyStatistics(statistics, for: quantityType)
+            }
+        }
+    }
+
+    nonisolated func workoutBuilderDidCollectEvent(_ workoutBuilder: HKLiveWorkoutBuilder) {}
+}
+
+// MARK: - WCSessionDelegate
+
+extension WatchWorkoutManager: WCSessionDelegate {
+    nonisolated func session(
+        _ session: WCSession,
+        activationDidCompleteWith activationState: WCSessionActivationState,
+        error: Error?
+    ) {
+        let reachable = session.isReachable
+        Task { @MainActor [weak self] in
+            self?.isPhoneReachable = reachable
+        }
+    }
+
+    nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
+        let reachable = session.isReachable
+        Task { @MainActor [weak self] in
+            self?.isPhoneReachable = reachable
+        }
+    }
+
+    nonisolated func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
+        let steps = applicationContext[WatchConnectivityKey.todaySteps] as? Int
+        let goal = applicationContext[WatchConnectivityKey.stepGoal] as? Int
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            if let steps {
+                self.todaySteps = max(0, steps)
+            }
+            if let goal {
+                self.stepGoal = max(1_000, goal)
+            }
+            self.reloadComplications()
+        }
+    }
+}

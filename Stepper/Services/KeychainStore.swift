@@ -10,7 +10,7 @@
 import Foundation
 import Security
 
-nonisolated enum KeychainStoreError: Error, LocalizedError {
+nonisolated enum KeychainStoreError: Error, LocalizedError, Equatable {
     case unhandledStatus(OSStatus)
 
     var errorDescription: String? {
@@ -21,13 +21,48 @@ nonisolated enum KeychainStoreError: Error, LocalizedError {
     }
 }
 
+/// Low-level Keychain operations boundary enabling deterministic unit testing
+/// under unsigned `CODE_SIGNING_ALLOWED=NO` simulator CI runs without bypassing
+/// `KeychainStore`'s query construction, duplicate-update, or Codable logic.
+nonisolated protocol KeychainBacking: Sendable {
+    func add(_ query: [String: Any]) -> OSStatus
+    func update(_ query: [String: Any], attributes: [String: Any]) -> OSStatus
+    func copyMatching(_ query: [String: Any]) -> (OSStatus, Data?)
+    func delete(_ query: [String: Any]) -> OSStatus
+}
+
+nonisolated struct SecurityKeychainBacking: KeychainBacking {
+    func add(_ query: [String: Any]) -> OSStatus {
+        SecItemAdd(query as CFDictionary, nil)
+    }
+
+    func update(_ query: [String: Any], attributes: [String: Any]) -> OSStatus {
+        SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+    }
+
+    func copyMatching(_ query: [String: Any]) -> (OSStatus, Data?) {
+        var result: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        return (status, result as? Data)
+    }
+
+    func delete(_ query: [String: Any]) -> OSStatus {
+        SecItemDelete(query as CFDictionary)
+    }
+}
+
 nonisolated struct KeychainStore: Sendable {
     static let defaultService = "com.borisdev.Stepper.account"
 
     let service: String
+    private let backing: any KeychainBacking
 
-    init(service: String = KeychainStore.defaultService) {
+    init(
+        service: String = KeychainStore.defaultService,
+        backing: any KeychainBacking = SecurityKeychainBacking()
+    ) {
         self.service = service
+        self.backing = backing
     }
 
     func save(_ data: Data, forKey key: String) throws {
@@ -35,7 +70,7 @@ nonisolated struct KeychainStore: Sendable {
         addQuery[kSecValueData as String] = data
         addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
 
-        let addStatus = SecItemAdd(addQuery as CFDictionary, nil)
+        let addStatus = backing.add(addQuery)
         if addStatus == errSecSuccess {
             return
         }
@@ -46,10 +81,7 @@ nonisolated struct KeychainStore: Sendable {
                 kSecValueData as String: data,
                 kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
             ]
-            let updateStatus = SecItemUpdate(
-                searchQuery as CFDictionary,
-                attributesToUpdate as CFDictionary
-            )
+            let updateStatus = backing.update(searchQuery, attributes: attributesToUpdate)
             guard updateStatus == errSecSuccess else {
                 throw KeychainStoreError.unhandledStatus(updateStatus)
             }
@@ -64,15 +96,14 @@ nonisolated struct KeychainStore: Sendable {
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
 
-        var result: AnyObject?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        let (status, data) = backing.copyMatching(query)
         guard status == errSecSuccess else { return nil }
-        return result as? Data
+        return data
     }
 
     func delete(forKey key: String) {
         let query = baseQuery(forKey: key)
-        SecItemDelete(query as CFDictionary)
+        _ = backing.delete(query)
     }
 
     func saveCodable<T: Encodable>(_ value: T, forKey key: String) throws {

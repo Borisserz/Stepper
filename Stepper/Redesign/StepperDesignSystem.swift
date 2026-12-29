@@ -12,9 +12,9 @@
 import SwiftUI
 
 enum StepperAppearanceMode: String, CaseIterable, Identifiable {
-    case auto = "auto"
-    case daylight = "daylight"
-    case oledNight = "oledNight"
+    case auto
+    case daylight
+    case oledNight
 
     var id: String { rawValue }
 

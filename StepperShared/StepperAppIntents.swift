@@ -101,8 +101,6 @@ nonisolated struct GetTodayStepsIntent: AppIntent {
     }
     static var openAppWhenRun: Bool { false }
 
-    init() {}
-
     func perform() async throws -> some IntentResult & ReturnsValue<Int> & ProvidesDialog {
         guard let snapshot = StepperWidgetSnapshot.load() else {
             return .result(
@@ -129,8 +127,6 @@ nonisolated struct TogglePauseWorkoutIntent: LiveActivityIntent {
         IntentDescription("Pauses or resumes your active Stepper GPS workout from the Lock Screen or Dynamic Island.")
     }
     static var openAppWhenRun: Bool { false }
-
-    init() {}
 
     func perform() async throws -> some IntentResult {
         await MainActor.run {

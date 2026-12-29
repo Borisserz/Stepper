@@ -10,23 +10,30 @@ import AVFoundation
 import Foundation
 import Observation
 import os
-import Speech
+@preconcurrency import Speech
+
+/// Safety invariant: `SFSpeechAudioBufferRecognitionRequest.append(_:)` is explicitly
+/// designed by Apple to be called on AVAudioEngine's real-time audio render thread.
+private nonisolated struct SpeechRequestBox: @unchecked Sendable {
+    let request: SFSpeechAudioBufferRecognitionRequest?
+}
 
 /// Bridges AVAudioEngine's real-time render thread to `SFSpeechAudioBufferRecognitionRequest`
 /// without capturing `@MainActor`-isolated state on the audio thread.
-private final class AudioTapBridge: @unchecked Sendable {
-    private let requestLock = OSAllocatedUnfairLock<SFSpeechAudioBufferRecognitionRequest?>(initialState: nil)
+private nonisolated final class AudioTapBridge: @unchecked Sendable {
+    private let requestLock = OSAllocatedUnfairLock<SpeechRequestBox>(initialState: SpeechRequestBox(request: nil))
 
-    nonisolated func setRequest(_ request: SFSpeechAudioBufferRecognitionRequest?) {
-        requestLock.withLock { $0 = request }
+    func setRequest(_ request: SFSpeechAudioBufferRecognitionRequest?) {
+        let box = SpeechRequestBox(request: request)
+        requestLock.withLock { $0 = box }
     }
 
-    nonisolated func append(_ buffer: AVAudioPCMBuffer) {
-        let request = requestLock.withLock { $0 }
-        request?.append(buffer)
+    func append(_ buffer: AVAudioPCMBuffer) {
+        let box = requestLock.withLock { $0 }
+        box.request?.append(buffer)
     }
 
-    nonisolated func installTap(on inputNode: AVAudioInputNode, format: AVAudioFormat) {
+    func installTap(on inputNode: AVAudioInputNode, format: AVAudioFormat) {
         inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
             self?.append(buffer)
         }

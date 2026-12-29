@@ -17,6 +17,13 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+		T1E500032F96DD2100D5E779 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = ACAA1CE62F96DD2100D5E779 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = ACAA1CED2F96DD2100D5E779;
+			remoteInfo = Stepper;
+		};
 		W1D600032F96DD2100D5E779 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = ACAA1CE62F96DD2100D5E779 /* Project object */;
@@ -42,6 +49,7 @@
 
 /* Begin PBXFileReference section */
 		ACAA1CEE2F96DD2100D5E779 /* Stepper.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Stepper.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		T1E500022F96DD2100D5E779 /* StepperTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = StepperTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		W1D600022F96DD2100D5E779 /* StepperWidgetsExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = StepperWidgetsExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -69,6 +77,11 @@
 				ACAA1D102F96DD2100D5E779 /* Exceptions for "Stepper" folder in "Stepper" target */,
 			);
 			path = Stepper;
+			sourceTree = "<group>";
+		};
+		T1E500072F96DD2100D5E779 /* StepperTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = StepperTests;
 			sourceTree = "<group>";
 		};
 		W1D600062F96DD2100D5E779 /* StepperShared */ = {
@@ -100,6 +113,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		T1E500122F96DD2100D5E779 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		W1D600122F96DD2100D5E779 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -116,6 +136,7 @@
 				ACAA1CF02F96DD2100D5E779 /* Stepper */,
 				W1D600062F96DD2100D5E779 /* StepperShared */,
 				W1D600072F96DD2100D5E779 /* StepperWidgetsExtension */,
+				T1E500072F96DD2100D5E779 /* StepperTests */,
 				ACAA1CEF2F96DD2100D5E779 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -125,6 +146,7 @@
 			children = (
 				ACAA1CEE2F96DD2100D5E779 /* Stepper.app */,
 				W1D600022F96DD2100D5E779 /* StepperWidgetsExtension.appex */,
+				T1E500022F96DD2100D5E779 /* StepperTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -164,6 +186,27 @@
 			productReference = ACAA1CEE2F96DD2100D5E779 /* Stepper.app */;
 			productType = "com.apple.product-type.application";
 		};
+		T1E500102F96DD2100D5E779 /* StepperTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = T1E500142F96DD2100D5E779 /* Build configuration list for PBXNativeTarget "StepperTests" */;
+			buildPhases = (
+				T1E500112F96DD2100D5E779 /* Sources */,
+				T1E500122F96DD2100D5E779 /* Frameworks */,
+				T1E500132F96DD2100D5E779 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				T1E500082F96DD2100D5E779 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				T1E500072F96DD2100D5E779 /* StepperTests */,
+			);
+			name = StepperTests;
+			productName = StepperTests;
+			productReference = T1E500022F96DD2100D5E779 /* StepperTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 		W1D600102F96DD2100D5E779 /* StepperWidgetsExtension */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = W1D600142F96DD2100D5E779 /* Build configuration list for PBXNativeTarget "StepperWidgetsExtension" */;
@@ -198,6 +241,10 @@
 					ACAA1CED2F96DD2100D5E779 = {
 						CreatedOnToolsVersion = 26.3;
 					};
+					T1E500102F96DD2100D5E779 = {
+						CreatedOnToolsVersion = 26.3;
+						TestTargetID = ACAA1CED2F96DD2100D5E779;
+					};
 					W1D600102F96DD2100D5E779 = {
 						CreatedOnToolsVersion = 26.3;
 					};
@@ -223,12 +270,20 @@
 			targets = (
 				ACAA1CED2F96DD2100D5E779 /* Stepper */,
 				W1D600102F96DD2100D5E779 /* StepperWidgetsExtension */,
+				T1E500102F96DD2100D5E779 /* StepperTests */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
 		ACAA1CEC2F96DD2100D5E779 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		T1E500132F96DD2100D5E779 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -279,6 +334,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		T1E500112F96DD2100D5E779 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		W1D600112F96DD2100D5E779 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -289,6 +351,11 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		T1E500082F96DD2100D5E779 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = ACAA1CED2F96DD2100D5E779 /* Stepper */;
+			targetProxy = T1E500032F96DD2100D5E779 /* PBXContainerItemProxy */;
+		};
 		W1D600082F96DD2100D5E779 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = W1D600102F96DD2100D5E779 /* StepperWidgetsExtension */;
@@ -453,8 +520,9 @@
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_STRICT_CONCURRENCY = complete;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
-				SWIFT_VERSION = 5.0;
+				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
@@ -497,9 +565,58 @@
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_STRICT_CONCURRENCY = complete;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
-				SWIFT_VERSION = 5.0;
+				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		T1E500152F96DD2100D5E779 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = LSCCP92LMG;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.borisdev.StepperTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Stepper.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Stepper";
+			};
+			name = Debug;
+		};
+		T1E500162F96DD2100D5E779 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = LSCCP92LMG;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.borisdev.StepperTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Stepper.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Stepper";
 			};
 			name = Release;
 		};
@@ -528,8 +645,9 @@
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_STRICT_CONCURRENCY = complete;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
-				SWIFT_VERSION = 5.0;
+				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
@@ -560,8 +678,9 @@
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_STRICT_CONCURRENCY = complete;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
-				SWIFT_VERSION = 5.0;
+				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Release;
@@ -583,6 +702,15 @@
 			buildConfigurations = (
 				ACAA1CFA2F96DD2100D5E779 /* Debug */,
 				ACAA1CFB2F96DD2100D5E779 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		T1E500142F96DD2100D5E779 /* Build configuration list for PBXNativeTarget "StepperTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				T1E500152F96DD2100D5E779 /* Debug */,
+				T1E500162F96DD2100D5E779 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

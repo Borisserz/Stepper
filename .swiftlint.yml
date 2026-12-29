@@ -1,16 +1,20 @@
-# SwiftLint configuration for footstepeR (Stepper).
+# SwiftLint configuration for Stepper (Wave D strict CI gate).
 #
-# Intentionally relaxed. The existing codebase is intentionally dense (many
-# one-liners and stacked modifiers) and we don't want this PR to fail on
-# pre-existing style. As we refactor in subsequent PRs we tighten rules.
+# Covers app, shared models/intents, WidgetKit extension, and unit tests.
+# Zero deprecated rule aliases; verified with `swiftlint lint --config .swiftlint.yml --strict`.
 
 included:
   - Stepper
+  - StepperShared
+  - StepperWidgetsExtension
+  - StepperTests
 
 excluded:
   - Stepper/Assets.xcassets
   - Stepper/PrivacyInfo.xcprivacy
   - Stepper/Localizable.xcstrings
+  - StepperWidgetsExtension/PrivacyInfo.xcprivacy
+  - StepperWidgetsExtension/Localizable.xcstrings
   - Stepper.xcodeproj
   - scripts
   - docs
@@ -33,22 +37,11 @@ disabled_rules:
   - opening_brace
   - statement_position
   - multiple_closures_with_trailing_closure
-  - shorthand_operator
-  - redundant_string_enum_value
   - force_try
   - force_cast
   - unused_closure_parameter
-  - redundant_optional_initialization
   - switch_case_alignment
-  - implicit_getter
   - vertical_parameter_alignment
-  - operator_whitespace
-  - mark
-  - non_optional_string_data_conversion
-  - inclusive_language
-  - private_over_fileprivate
-  - control_statement
-  - block_based_kvo
   - colon
   - comma
   - trailing_comma

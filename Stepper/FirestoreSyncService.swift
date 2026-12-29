@@ -403,7 +403,7 @@ nonisolated final class FirestoreSyncService: WorkoutCloudSyncing, @unchecked Se
         var polyline = data["encodedPolyline"] as? String
 
         // Backward compatibility with legacy raw `locations` array if present.
-        if (polyline == nil || polyline?.isEmpty == true),
+        if polyline == nil || polyline?.isEmpty == true,
            let locArr = data["locations"] as? [[String: Any]] {
             let coords: [CLLocationCoordinate2D] = locArr.compactMap { dict in
                 guard let lat = dict["lat"] as? Double,

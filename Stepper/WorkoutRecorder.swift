@@ -57,6 +57,7 @@ final class WorkoutRecorder {
     @ObservationIgnored private let settings: SettingsStore?
     @ObservationIgnored private let liveActivity: WorkoutLiveActivityController?
     @ObservationIgnored private let reviewPrompt: ReviewPromptManager?
+    @ObservationIgnored private let watchBridge: PhoneWatchBridge?
     @ObservationIgnored private let locationFilter: GPSLocationFilter
 
     // MARK: - Internals
@@ -85,6 +86,7 @@ final class WorkoutRecorder {
         settings: SettingsStore? = nil,
         liveActivity: WorkoutLiveActivityController? = nil,
         reviewPrompt: ReviewPromptManager? = nil,
+        watchBridge: PhoneWatchBridge? = nil,
         locationFilter: GPSLocationFilter = GPSLocationFilter()
     ) {
         self.locationManager = locationManager
@@ -96,6 +98,7 @@ final class WorkoutRecorder {
         self.settings = settings
         self.liveActivity = liveActivity
         self.reviewPrompt = reviewPrompt
+        self.watchBridge = watchBridge
         self.locationFilter = locationFilter
 
         self.locationManager.onLocationBatch = { [weak self] batch in
@@ -301,17 +304,22 @@ final class WorkoutRecorder {
             )
         }
 
-        let hkRequest = WorkoutSaveRequest(
-            sessionID: sessionID,
-            activity: finalActivity,
-            startedAt: started,
-            endedAt: endedAt,
-            distanceMeters: finalDistance,
-            elapsedSeconds: finalElapsed,
-            caloriesKcal: finalCalories,
-            samples: finalLocations.map(WorkoutLocationSample.init(location:))
-        )
-        let hkOutcome = await healthManager.saveWorkout(hkRequest)
+        let hkOutcome: HealthKitWriteOutcome
+        if watchBridge?.shouldDeferPhoneHealthKitWrite(start: started, end: endedAt) == true {
+            hkOutcome = .skipped("watch_workout_priority")
+        } else {
+            let hkRequest = WorkoutSaveRequest(
+                sessionID: sessionID,
+                activity: finalActivity,
+                startedAt: started,
+                endedAt: endedAt,
+                distanceMeters: finalDistance,
+                elapsedSeconds: finalElapsed,
+                caloriesKcal: finalCalories,
+                samples: finalLocations.map(WorkoutLocationSample.init(location:))
+            )
+            hkOutcome = await healthManager.saveWorkout(hkRequest)
+        }
         if let errorMessage = hkOutcome.errorMessage {
             lastError = errorMessage
         }

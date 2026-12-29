@@ -32,6 +32,7 @@ final class AppDependencies {
     let liveActivity: WorkoutLiveActivityController
     let notifications: StepperNotificationManager
     let reviewPrompt: ReviewPromptManager
+    let watchBridge: PhoneWatchBridge
     let recorder: WorkoutRecorder
     let account: AccountManager
     let router: AppRouter
@@ -50,6 +51,7 @@ final class AppDependencies {
         liveActivity: WorkoutLiveActivityController,
         notifications: StepperNotificationManager,
         reviewPrompt: ReviewPromptManager,
+        watchBridge: PhoneWatchBridge = PhoneWatchBridge(),
         recorder: WorkoutRecorder,
         account: AccountManager,
         router: AppRouter
@@ -67,6 +69,7 @@ final class AppDependencies {
         self.liveActivity = liveActivity
         self.notifications = notifications
         self.reviewPrompt = reviewPrompt
+        self.watchBridge = watchBridge
         self.recorder = recorder
         self.account = account
         self.router = router
@@ -99,6 +102,8 @@ final class AppDependencies {
         let liveActivity = WorkoutLiveActivityController()
         let notifications = StepperNotificationManager()
         let reviewPrompt = ReviewPromptManager(defaults: defaults)
+        let watchBridge = PhoneWatchBridge()
+        watchBridge.activate()
         let recorder = WorkoutRecorder(
             locationManager: location,
             healthManager: health,
@@ -108,7 +113,8 @@ final class AppDependencies {
             userProfile: userProfile,
             settings: settings,
             liveActivity: liveActivity,
-            reviewPrompt: reviewPrompt
+            reviewPrompt: reviewPrompt,
+            watchBridge: watchBridge
         )
         liveActivity.onTogglePauseRequested = { [weak recorder] in
             guard let recorder else { return }
@@ -146,6 +152,7 @@ final class AppDependencies {
             liveActivity: liveActivity,
             notifications: notifications,
             reviewPrompt: reviewPrompt,
+            watchBridge: watchBridge,
             recorder: recorder,
             account: account,
             router: router

@@ -1,0 +1,106 @@
+//
+//  ComplianceAndLocalizationTests.swift
+//  StepperTests
+//
+//  Validates String Catalogs (`Stepper/Localizable.xcstrings` and
+//  `StepperWidgetsExtension/Localizable.xcstrings`) for valid JSON, 0 missing
+//  EN/RU translations, and 0 subscription/paywall keys, plus validates
+//  `PrivacyInfo.xcprivacy` (`NSPrivacyTracking == false`, `CA92.1` + `1C8F.1`).
+//
+
+import Foundation
+import Testing
+
+@Suite("Compliance & Localization")
+struct ComplianceAndLocalizationTests {
+    private static var repositoryRoot: URL {
+        URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent() // StepperTests/
+            .deletingLastPathComponent() // repo root
+    }
+
+    private static let forbiddenPaywallTokens: [String] = [
+        "paywall",
+        "subscription",
+        "premium",
+        "storekit",
+        "restore_purchase",
+        "free_trial"
+    ]
+
+    @Test("String catalogs are valid JSON with 0 missing EN/RU translations and 0 paywall keys")
+    func stringCatalogsCompleteAndFree() throws {
+        let catalogPaths = [
+            "Stepper/Localizable.xcstrings",
+            "StepperWidgetsExtension/Localizable.xcstrings"
+        ]
+
+        for relativePath in catalogPaths {
+            let fileURL = Self.repositoryRoot.appendingPathComponent(relativePath)
+            let data = try Data(contentsOf: fileURL)
+            let rawObject = try JSONSerialization.jsonObject(with: data)
+            let root = try #require(rawObject as? [String: Any], "\(relativePath) must be a JSON object")
+            let strings = try #require(root["strings"] as? [String: Any], "\(relativePath) missing 'strings' dictionary")
+            #expect(!strings.isEmpty, "\(relativePath) should contain localized keys")
+
+            var missingTranslations: [String] = []
+            var forbiddenKeys: [String] = []
+
+            for (key, value) in strings {
+                let lowerKey = key.lowercased()
+                if Self.forbiddenPaywallTokens.contains(where: { lowerKey.contains($0) }) {
+                    forbiddenKeys.append(key)
+                }
+
+                let entry = value as? [String: Any]
+                let localizations = entry?["localizations"] as? [String: Any]
+
+                for lang in ["en", "ru"] {
+                    let langDict = localizations?[lang] as? [String: Any]
+                    let unit = langDict?["stringUnit"] as? [String: Any]
+                    let text = unit?["value"] as? String
+                    if text == nil || text?.isEmpty == true {
+                        missingTranslations.append("\(key)[\(lang)]")
+                    }
+                }
+            }
+
+            #expect(missingTranslations.isEmpty, "\(relativePath) missing EN/RU translations: \(missingTranslations.prefix(10))")
+            #expect(forbiddenKeys.isEmpty, "\(relativePath) contains forbidden paywall/subscription keys: \(forbiddenKeys)")
+        }
+    }
+
+    @Test("Privacy manifests declare NSPrivacyTracking == false and required UserDefaults reasons (CA92.1 + 1C8F.1)")
+    func privacyManifestsValid() throws {
+        let appPrivacyURL = Self.repositoryRoot.appendingPathComponent("Stepper/PrivacyInfo.xcprivacy")
+        let appData = try Data(contentsOf: appPrivacyURL)
+        let appPlist = try #require(
+            try PropertyListSerialization.propertyList(from: appData, format: nil) as? [String: Any]
+        )
+
+        #expect((appPlist["NSPrivacyTracking"] as? Bool) == false)
+
+        let apiTypes = try #require(appPlist["NSPrivacyAccessedAPITypes"] as? [[String: Any]])
+        let userDefaultsEntry = try #require(
+            apiTypes.first { ($0["NSPrivacyAccessedAPIType"] as? String) == "NSPrivacyAccessedAPICategoryUserDefaults" }
+        )
+        let reasons = Set(userDefaultsEntry["NSPrivacyAccessedAPITypeReasons"] as? [String] ?? [])
+        #expect(reasons.contains("CA92.1"))
+        #expect(reasons.contains("1C8F.1"))
+
+        // Widget extension privacy manifest must also declare NSPrivacyTracking == false & 1C8F.1.
+        let widgetPrivacyURL = Self.repositoryRoot.appendingPathComponent("StepperWidgetsExtension/PrivacyInfo.xcprivacy")
+        let widgetData = try Data(contentsOf: widgetPrivacyURL)
+        let widgetPlist = try #require(
+            try PropertyListSerialization.propertyList(from: widgetData, format: nil) as? [String: Any]
+        )
+
+        #expect((widgetPlist["NSPrivacyTracking"] as? Bool) == false)
+        let widgetAPIs = try #require(widgetPlist["NSPrivacyAccessedAPITypes"] as? [[String: Any]])
+        let widgetDefaultsEntry = try #require(
+            widgetAPIs.first { ($0["NSPrivacyAccessedAPIType"] as? String) == "NSPrivacyAccessedAPICategoryUserDefaults" }
+        )
+        let widgetReasons = Set(widgetDefaultsEntry["NSPrivacyAccessedAPITypeReasons"] as? [String] ?? [])
+        #expect(widgetReasons.contains("1C8F.1"))
+    }
+}

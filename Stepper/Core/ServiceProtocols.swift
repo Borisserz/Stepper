@@ -9,7 +9,7 @@
 import CoreLocation
 import CoreMotion
 import Foundation
-import HealthKit
+@preconcurrency import HealthKit
 import SwiftData
 
 // MARK: - Shared Value Types
@@ -108,6 +108,13 @@ nonisolated protocol HealthStoreProviding: Sendable {
     ) -> HKObserverQuery
     func stopQuery(_ query: HKQuery)
     func enableBackgroundDelivery(type: HKObjectType, frequency: HKUpdateFrequency) async throws
+}
+
+nonisolated struct ExternalWorkoutRecord: Sendable, Equatable {
+    let startDate: Date
+    let endDate: Date
+    let sourceBundleID: String
+    let brandName: String?
 }
 
 nonisolated final class LiveHealthStoreProvider: HealthStoreProviding, @unchecked Sendable {
@@ -216,6 +223,30 @@ nonisolated final class LiveHealthStoreProvider: HealthStoreProviding, @unchecke
         return max(0, stats?.sumQuantity()?.doubleValue(for: .meter()) ?? 0)
     }
 
+    nonisolated static func hasExternalWorkoutOverlap(
+        targetStart: Date,
+        targetEnd: Date,
+        existingWorkouts: [ExternalWorkoutRecord],
+        overlapThreshold: Double = 0.70
+    ) -> Bool {
+        let targetDuration = targetEnd.timeIntervalSince(targetStart)
+        guard targetDuration > 0 else { return false }
+
+        for workout in existingWorkouts {
+            if workout.sourceBundleID == EcosystemSyncManager.sourceBundleID
+                || workout.brandName == EcosystemSyncManager.healthKitBrandName {
+                continue
+            }
+            let overlapStart = max(targetStart, workout.startDate)
+            let overlapEnd = min(targetEnd, workout.endDate)
+            let overlapSeconds = max(0, overlapEnd.timeIntervalSince(overlapStart))
+            if (overlapSeconds / targetDuration) >= overlapThreshold {
+                return true
+            }
+        }
+        return false
+    }
+
     func hasOverlappingExternalWorkout(start: Date, end: Date, overlapThreshold: Double) async -> Bool {
         guard isHealthDataAvailable() else { return false }
         let targetDuration = end.timeIntervalSince(start)
@@ -228,21 +259,20 @@ nonisolated final class LiveHealthStoreProvider: HealthStoreProviding, @unchecke
         )
 
         guard let workouts = try? await descriptor.result(for: store) else { return false }
-        for workout in workouts {
-            let bundleID = workout.sourceRevision.source.bundleIdentifier
-            let brand = workout.metadata?[HKMetadataKeyWorkoutBrandName] as? String
-            if bundleID == EcosystemSyncManager.sourceBundleID
-                || brand == EcosystemSyncManager.healthKitBrandName {
-                continue
-            }
-            let overlapStart = max(start, workout.startDate)
-            let overlapEnd = min(end, workout.endDate)
-            let overlapSeconds = max(0, overlapEnd.timeIntervalSince(overlapStart))
-            if (overlapSeconds / targetDuration) >= overlapThreshold {
-                return true
-            }
+        let records = workouts.map { workout in
+            ExternalWorkoutRecord(
+                startDate: workout.startDate,
+                endDate: workout.endDate,
+                sourceBundleID: workout.sourceRevision.source.bundleIdentifier,
+                brandName: workout.metadata?[HKMetadataKeyWorkoutBrandName] as? String
+            )
         }
-        return false
+        return Self.hasExternalWorkoutOverlap(
+            targetStart: start,
+            targetEnd: end,
+            existingWorkouts: records,
+            overlapThreshold: overlapThreshold
+        )
     }
 
     func saveWorkout(_ request: WorkoutSaveRequest) async -> HealthKitWriteOutcome {
@@ -410,7 +440,12 @@ nonisolated final class LiveHealthStoreProvider: HealthStoreProviding, @unchecke
                 completionHandler()
                 return
             }
-            handler(completionHandler)
+            // Safety invariant: Apple HealthKit permits invoking HKObserverQueryCompletionHandler
+            // from any queue once background work finishes.
+            nonisolated(unsafe) let done = completionHandler
+            handler {
+                done()
+            }
         }
         store.execute(observer)
         return observer

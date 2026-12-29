@@ -15,7 +15,7 @@ import UIKit
 
 /// Wrapper allowing transfer of a freshly cloned `SCNNode` across actor isolation.
 /// Each clone is exclusively owned by the receiving view's scene graph.
-struct ClonedSCNNodeBox: @unchecked Sendable {
+nonisolated struct ClonedSCNNodeBox: @unchecked Sendable {
     let node: SCNNode
 }
 

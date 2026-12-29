@@ -137,8 +137,7 @@ final class LocationManager: NSObject {
         onLocationBatch?(locations)
     }
 
-    private func handleHeading(_ heading: CLHeading) {
-        let degrees = heading.trueHeading >= 0 ? heading.trueHeading : heading.magneticHeading
+    private func handleHeadingDegrees(_ degrees: Double) {
         guard degrees >= 0 else { return }
         headingDegrees = degrees
     }
@@ -159,8 +158,9 @@ extension LocationManager: CLLocationManagerDelegate {
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {
+        let degrees = newHeading.trueHeading >= 0 ? newHeading.trueHeading : newHeading.magneticHeading
         Task { @MainActor [weak self] in
-            self?.handleHeading(newHeading)
+            self?.handleHeadingDegrees(degrees)
         }
     }
 }

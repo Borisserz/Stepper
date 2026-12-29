@@ -85,7 +85,7 @@ struct Sneaker3DView: View {
     var mode: Sneaker3DMode = .hero
     var hopTrigger: Int = 0
     var isVisible: Bool = true
-    var onTap: (() -> Void)? = nil
+    var onTap: (() -> Void)?
 
     @State private var loadFailed = false
 
