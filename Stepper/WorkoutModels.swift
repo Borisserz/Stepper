@@ -31,6 +31,14 @@ final class WorkoutSession {
     var avgPaceSecPerKm: Double?
     /// Optional title the user may add later. Defaults to a date-based name.
     var title: String
+    /// HealthKit UUID of the saved `HKWorkout`, persisted for exact deletion & cross-app dedup.
+    var healthKitWorkoutUUID: String?
+    /// HealthKit UUID of the saved `.activeEnergyBurned` sample attached to this workout.
+    var healthKitEnergySampleUUID: String?
+    /// HealthKit UUID of the saved distance sample attached to this workout.
+    var healthKitDistanceSampleUUID: String?
+    /// Non-nil when HealthKit write was intentionally skipped (e.g. `"duration_under_60s"`, `"overlapping_external_workout"`).
+    var healthKitSyncSkippedReason: String?
 
     @Relationship(deleteRule: .cascade, inverse: \WorkoutLocation.session)
     var locations: [WorkoutLocation] = []
@@ -44,7 +52,11 @@ final class WorkoutSession {
         elapsedSeconds: Double,
         caloriesKcal: Double,
         avgPaceSecPerKm: Double?,
-        title: String
+        title: String,
+        healthKitWorkoutUUID: String? = nil,
+        healthKitEnergySampleUUID: String? = nil,
+        healthKitDistanceSampleUUID: String? = nil,
+        healthKitSyncSkippedReason: String? = nil
     ) {
         self.id = id
         self.activityRaw = activityRaw
@@ -55,6 +67,10 @@ final class WorkoutSession {
         self.caloriesKcal = caloriesKcal
         self.avgPaceSecPerKm = avgPaceSecPerKm
         self.title = title
+        self.healthKitWorkoutUUID = healthKitWorkoutUUID
+        self.healthKitEnergySampleUUID = healthKitEnergySampleUUID
+        self.healthKitDistanceSampleUUID = healthKitDistanceSampleUUID
+        self.healthKitSyncSkippedReason = healthKitSyncSkippedReason
     }
 }
 

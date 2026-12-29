@@ -2,15 +2,10 @@
 //  WorkoutRecorder.swift
 //  Stepper
 //
-//  Owns the lifecycle of a single in-progress workout: collects GPS samples
-//  from `LocationManager`, accumulates distance/duration, supports
-//  pause/resume, and on stop writes the result both to SwiftData (for the
-//  in-app history) and to HealthKit (`HKWorkout` + `HKWorkoutRoute`).
-//
-//  Designed to coexist with the existing `RouteManager`-driven gamified
-//  flow in `Views&Map.swift` — the recorder is purely additive and does not
-//  touch the legacy `isTracking`/`activeRoute` state. The GPSTabView is the
-//  single point where a user starts/stops a recording.
+//  Owns the lifecycle of a single in-progress GPS workout: collects location
+//  samples, accumulates distance/duration, supports pause/resume, persists to
+//  SwiftData, writes deduplicated `HKWorkout` + `HKWorkoutRoute` via the
+//  shared `HKHealthStore`, and updates `EcosystemSyncManager`.
 //
 
 import CoreLocation
@@ -27,6 +22,11 @@ final class WorkoutRecorder {
         case recording
         case paused
     }
+
+    /// Minimum moving duration required before exporting a workout to Apple Health.
+    nonisolated static let minimumHealthKitDurationSeconds: Double = 60.0
+    /// Default fallback body mass (kg) when neither Apple Health nor local onboarding weight exists.
+    nonisolated static let defaultFallbackWeightKg: Double = 75.0
 
     // MARK: - Public state (observed by UI)
 
@@ -47,7 +47,13 @@ final class WorkoutRecorder {
     private var lastTickAt: Date?
     private var clock: Timer?
 
-    private nonisolated let store = HKHealthStore()
+    private weak var healthManager: HealthKitManager?
+    private nonisolated let store: HKHealthStore
+
+    init(healthManager: HealthKitManager? = nil) {
+        self.healthManager = healthManager
+        self.store = healthManager?.store ?? HKHealthStore()
+    }
 
     // MARK: - Convenience getters for the UI
 
@@ -56,17 +62,28 @@ final class WorkoutRecorder {
         return elapsedSeconds / (distanceMeters / 1000.0)
     }
 
-    /// Activity-specific kcal burn rate, in kcal/sec, used for live updates.
-    private var kcalPerSecond: Double {
-        // Rough metabolic rates per activity, derived from MET tables for a
-        // 75 kg adult. Values are intentionally conservative — HealthKit
-        // ultimately recomputes calories from the workout summary on write.
-        switch activity {
-        case .walk: return 0.07
-        case .run: return 0.18
-        case .hike: return 0.11
-        case .ride: return 0.13
+    /// Resolves real body weight (Apple Health `.bodyMass` → persisted `userWeight` → 75 kg fallback).
+    var effectiveBodyWeightKg: Double {
+        if let hkKg = healthManager?.latestBodyMassKg, hkKg > 20 {
+            return hkKg
         }
+        let storedWeight = UserDefaults.standard.double(forKey: "userWeight")
+        if storedWeight > 20 {
+            return storedWeight
+        }
+        return Self.defaultFallbackWeightKg
+    }
+
+    /// Standard ACSM MET calorie rate: `(MET * 3.5 * weightKg) / (200 * 60)` kcal/sec.
+    private var kcalPerSecond: Double {
+        let met: Double
+        switch activity {
+        case .walk: met = 3.5
+        case .run: met = 9.0
+        case .hike: met = 5.5
+        case .ride: met = 6.8
+        }
+        return (met * 3.5 * effectiveBodyWeightKg) / (200.0 * 60.0)
     }
 
     var caloriesKcal: Double { kcalPerSecond * elapsedSeconds }
@@ -99,9 +116,8 @@ final class WorkoutRecorder {
         startClock()
     }
 
-    /// Stops the recorder, persists to SwiftData (if a context is provided)
-    /// and writes a corresponding `HKWorkout` + `HKWorkoutRoute` to Health.
-    /// `context` is optional so the recorder remains testable in isolation.
+    /// Stops the recorder, persists to SwiftData, exports to HealthKit with overlap & sync dedup,
+    /// updates `EcosystemSyncManager`, and pushes to Firestore.
     @discardableResult
     func stop(savingTo context: ModelContext?) async -> WorkoutSession? {
         guard state != .idle else { return nil }
@@ -109,7 +125,9 @@ final class WorkoutRecorder {
         stopClock()
 
         let started = startedAt ?? endedAt
+        let sessionID = UUID()
         let summary = SummarySnapshot(
+            sessionID: sessionID,
             activity: activity,
             startedAt: started,
             endedAt: endedAt,
@@ -120,8 +138,7 @@ final class WorkoutRecorder {
             locations: locations
         )
 
-        // Reset live state so the UI flips back to idle immediately while
-        // the (slow) HealthKit write continues in the background.
+        // Reset live state so the UI flips back to idle immediately.
         state = .idle
         startedAt = nil
 
@@ -130,12 +147,27 @@ final class WorkoutRecorder {
             saved = persistLocally(summary, in: context)
         }
 
-        // Run HealthKit write and Firestore push in parallel — both are
-        // best-effort and neither blocks the UI returning to idle.
-        async let healthWrite: Void = writeToHealth(summary)
-        async let cloudPush: Void = pushToFirestore(saved)
-        _ = await (healthWrite, cloudPush)
+        let hkOutcome = await writeToHealth(summary)
+        if let errorMessage = hkOutcome.errorMessage {
+            lastError = errorMessage
+        }
 
+        if let saved {
+            saved.healthKitWorkoutUUID = hkOutcome.workoutUUID
+            saved.healthKitEnergySampleUUID = hkOutcome.energySampleUUID
+            saved.healthKitDistanceSampleUUID = hkOutcome.distanceSampleUUID
+            saved.healthKitSyncSkippedReason = hkOutcome.skippedReason
+            if let context {
+                do {
+                    try context.save()
+                } catch {
+                    lastError = error.localizedDescription
+                }
+                EcosystemSyncManager.shared.recomputeStepperDailyWorkouts(for: summary.startedAt, in: context)
+            }
+        }
+
+        await pushToFirestore(saved)
         return saved
     }
 
@@ -156,8 +188,6 @@ final class WorkoutRecorder {
 
     // MARK: - Sample ingestion
 
-    /// Call from `LocationManager` whenever a new fix arrives. Filters out
-    /// stale or low-accuracy samples and updates running totals.
     func ingest(_ location: CLLocation) {
         guard state == .recording else { return }
         guard location.horizontalAccuracy > 0,
@@ -180,7 +210,8 @@ final class WorkoutRecorder {
     private func startClock() {
         stopClock()
         clock = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.tick() }
+            let recorder = self
+            Task { @MainActor in recorder?.tick() }
         }
     }
 
@@ -200,7 +231,8 @@ final class WorkoutRecorder {
 
     // MARK: - Persistence
 
-    private struct SummarySnapshot {
+    private struct SummarySnapshot: @unchecked Sendable {
+        let sessionID: UUID
         let activity: ActivityType
         let startedAt: Date
         let endedAt: Date
@@ -211,8 +243,27 @@ final class WorkoutRecorder {
         let locations: [CLLocation]
     }
 
+    private struct HealthKitWriteOutcome: Sendable {
+        let workoutUUID: String?
+        let energySampleUUID: String?
+        let distanceSampleUUID: String?
+        let skippedReason: String?
+        let errorMessage: String?
+
+        nonisolated static func skipped(_ reason: String) -> HealthKitWriteOutcome {
+            HealthKitWriteOutcome(
+                workoutUUID: nil,
+                energySampleUUID: nil,
+                distanceSampleUUID: nil,
+                skippedReason: reason,
+                errorMessage: nil
+            )
+        }
+    }
+
     private func persistLocally(_ s: SummarySnapshot, in context: ModelContext) -> WorkoutSession {
         let session = WorkoutSession(
+            id: s.sessionID,
             activityRaw: s.activity.rawValue,
             startedAt: s.startedAt,
             endedAt: s.endedAt,
@@ -253,12 +304,29 @@ final class WorkoutRecorder {
 
     // MARK: - HealthKit write
 
-    private nonisolated func writeToHealth(_ s: SummarySnapshot) async {
-        guard HKHealthStore.isHealthDataAvailable() else { return }
+    private nonisolated func writeToHealth(_ s: SummarySnapshot) async -> HealthKitWriteOutcome {
+        guard HKHealthStore.isHealthDataAvailable() else {
+            return .skipped("healthkit_unavailable")
+        }
+        guard s.elapsedSeconds >= Self.minimumHealthKitDurationSeconds else {
+            return .skipped("duration_under_60s")
+        }
+
         let workoutType = HKObjectType.workoutType()
-        let routeType: HKSeriesType? = HKSeriesType.workoutRoute()
-        let canShareWorkout = store.authorizationStatus(for: workoutType) == .sharingAuthorized
-        guard canShareWorkout else { return }
+        guard store.authorizationStatus(for: workoutType) == .sharingAuthorized else {
+            return .skipped("workout_write_unauthorized")
+        }
+
+        // Prevent double-counting when Apple Watch or WorkoutTracker already recorded an overlapping session.
+        let overlapsExternal = await HealthKitManager.hasOverlappingExternalWorkout(
+            in: store,
+            start: s.startedAt,
+            end: s.endedAt,
+            overlapThreshold: 0.70
+        )
+        if overlapsExternal {
+            return .skipped("overlapping_external_workout")
+        }
 
         let config = HKWorkoutConfiguration()
         config.activityType = s.activity.healthKitActivityType
@@ -266,43 +334,99 @@ final class WorkoutRecorder {
 
         let builder = HKWorkoutBuilder(healthStore: store, configuration: config, device: .local())
         let routeBuilder: HKWorkoutRouteBuilder?
-        if routeType != nil, store.authorizationStatus(for: HKSeriesType.workoutRoute()) == .sharingAuthorized {
+        if store.authorizationStatus(for: HKSeriesType.workoutRoute()) == .sharingAuthorized {
             routeBuilder = HKWorkoutRouteBuilder(healthStore: store, device: .local())
         } else {
             routeBuilder = nil
         }
 
+        let baseSyncID = "com.borisdev.Stepper.workout.\(s.sessionID.uuidString)"
+
         do {
             try await builder.beginCollection(at: s.startedAt)
 
-            // Distance + energy summary.
+            // Filter every quantity sample by its own `.sharingAuthorized` status so partial grants never fail the workout.
             var samples: [HKSample] = []
+            var distanceSampleUUID: String?
+            var energySampleUUID: String?
+
             if s.distanceMeters > 0,
-               let distanceType = HKQuantityType.quantityType(forIdentifier: distanceIdentifier(for: s.activity)) {
-                let q = HKQuantity(unit: .meter(), doubleValue: s.distanceMeters)
-                samples.append(HKQuantitySample(type: distanceType, quantity: q, start: s.startedAt, end: s.endedAt))
+               let distanceType = HKQuantityType.quantityType(forIdentifier: distanceIdentifier(for: s.activity)),
+               store.authorizationStatus(for: distanceType) == .sharingAuthorized {
+                let quantity = HKQuantity(unit: .meter(), doubleValue: s.distanceMeters)
+                let sample = HKQuantitySample(
+                    type: distanceType,
+                    quantity: quantity,
+                    start: s.startedAt,
+                    end: s.endedAt,
+                    metadata: [
+                        HKMetadataKeySyncIdentifier: "\(baseSyncID).distance",
+                        HKMetadataKeySyncVersion: 1
+                    ]
+                )
+                samples.append(sample)
+                distanceSampleUUID = sample.uuid.uuidString
             }
+
             if s.caloriesKcal > 0,
-               let energyType = HKQuantityType.quantityType(forIdentifier: .activeEnergyBurned) {
-                let q = HKQuantity(unit: .kilocalorie(), doubleValue: s.caloriesKcal)
-                samples.append(HKQuantitySample(type: energyType, quantity: q, start: s.startedAt, end: s.endedAt))
+               let energyType = HKQuantityType.quantityType(forIdentifier: .activeEnergyBurned),
+               store.authorizationStatus(for: energyType) == .sharingAuthorized {
+                let quantity = HKQuantity(unit: .kilocalorie(), doubleValue: s.caloriesKcal)
+                let sample = HKQuantitySample(
+                    type: energyType,
+                    quantity: quantity,
+                    start: s.startedAt,
+                    end: s.endedAt,
+                    metadata: [
+                        HKMetadataKeySyncIdentifier: "\(baseSyncID).energy",
+                        HKMetadataKeySyncVersion: 1
+                    ]
+                )
+                samples.append(sample)
+                energySampleUUID = sample.uuid.uuidString
             }
+
             if !samples.isEmpty {
                 try await builder.addSamples(samples)
             }
 
+            try await builder.addMetadata([
+                HKMetadataKeyWorkoutBrandName: EcosystemSyncManager.healthKitBrandName,
+                HKMetadataKeySyncIdentifier: baseSyncID,
+                HKMetadataKeySyncVersion: 1,
+                HKMetadataKeyIndoorWorkout: false
+            ])
+
             try await builder.endCollection(at: s.endedAt)
             let workout = try await builder.finishWorkout()
 
-            // Route is optional — failures here shouldn't cancel the workout.
+            // Route is optional — failures here shouldn't lose the saved workout.
             if let routeBuilder, !s.locations.isEmpty, let workout {
-                try await routeBuilder.insertRouteData(s.locations)
-                _ = try? await routeBuilder.finishRoute(with: workout, metadata: nil)
+                do {
+                    try await routeBuilder.insertRouteData(s.locations)
+                    _ = try await routeBuilder.finishRoute(with: workout, metadata: nil)
+                } catch {
+                    #if DEBUG
+                    print("[WorkoutRecorder] Route export warning: \(error.localizedDescription)")
+                    #endif
+                }
             }
+
+            return HealthKitWriteOutcome(
+                workoutUUID: workout?.uuid.uuidString,
+                energySampleUUID: energySampleUUID,
+                distanceSampleUUID: distanceSampleUUID,
+                skippedReason: nil,
+                errorMessage: nil
+            )
         } catch {
-            // Errors are surfaced to the next refreshAll() via `lastError`
-            // on HealthKitManager — the recorder doesn't have a direct
-            // reference, so we swallow here to avoid a hung `await stop()`.
+            return HealthKitWriteOutcome(
+                workoutUUID: nil,
+                energySampleUUID: nil,
+                distanceSampleUUID: nil,
+                skippedReason: nil,
+                errorMessage: error.localizedDescription
+            )
         }
     }
 
@@ -315,8 +439,8 @@ final class WorkoutRecorder {
 }
 
 extension ActivityType {
-    /// Maps the cyber-themed activity enum onto Apple's `HKWorkoutActivityType`.
-    var healthKitActivityType: HKWorkoutActivityType {
+    /// Maps the activity enum onto Apple's `HKWorkoutActivityType`.
+    nonisolated var healthKitActivityType: HKWorkoutActivityType {
         switch self {
         case .walk: return .walking
         case .run: return .running

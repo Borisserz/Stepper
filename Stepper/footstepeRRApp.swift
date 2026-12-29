@@ -6,13 +6,31 @@ struct footstepeRRApp: App {
     @StateObject private var routeManager = RouteManager()
     @State private var account = AccountManager()
     @State private var settings = SettingsStore()
-    @State private var health = HealthKitManager()
-    @State private var recorder = WorkoutRecorder()
+    @State private var health: HealthKitManager
+    @State private var recorder: WorkoutRecorder
+    @State private var ecosystemSync = EcosystemSyncManager.shared
     @State private var subscriptions = SubscriptionManager()
     @AppStorage("stepper.appearanceMode") private var appearanceRaw: String = StepperAppearanceMode.auto.rawValue
     let modelContainer: ModelContainer
 
+    private static func resolvedStoreDirectoryURL(fileManager: FileManager = .default) -> URL {
+        if let groupURL = fileManager.containerURL(
+            forSecurityApplicationGroupIdentifier: EcosystemSyncManager.stepperSuiteName
+        ) {
+            return groupURL
+        }
+        let appSupportBase = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? fileManager.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let fallbackDir = appSupportBase.appendingPathComponent("StepperStore", isDirectory: true)
+        try? fileManager.createDirectory(at: fallbackDir, withIntermediateDirectories: true)
+        return fallbackDir
+    }
+
     init() {
+        let sharedHealth = HealthKitManager()
+        _health = State(initialValue: sharedHealth)
+        _recorder = State(initialValue: WorkoutRecorder(healthManager: sharedHealth))
+
         // Firebase boots before *any* UI state is constructed so Auth /
         // Firestore / FirebaseAI are usable from the very first render.
         FirebaseBootstrap.configure()
@@ -23,10 +41,10 @@ struct footstepeRRApp: App {
         UITabBar.appearance().standardAppearance = appearance
         UITabBar.appearance().scrollEdgeAppearance = appearance
 
-        // Инициализация базы данных SwiftData
+        // Инициализация базы данных SwiftData (App Group с безопасным fallback в Application Support, никогда в /tmp)
         do {
-            let groupURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.com.borisdev.FootStepper") ?? FileManager.default.temporaryDirectory
-            let dbURL = groupURL.appendingPathComponent("StepperDatabase.sqlite")
+            let storeDir = Self.resolvedStoreDirectoryURL()
+            let dbURL = storeDir.appendingPathComponent("StepperDatabase.sqlite")
             let config = ModelConfiguration(url: dbURL)
 
             modelContainer = try ModelContainer(
@@ -53,9 +71,13 @@ struct footstepeRRApp: App {
                 .environment(settings)
                 .environment(health)
                 .environment(recorder)
+                .environment(ecosystemSync)
                 .environment(subscriptions)
                 .modelContainer(modelContainer)
-                .task { await subscriptions.loadProducts() }
+                .task {
+                    await subscriptions.loadProducts()
+                    ecosystemSync.refreshEcosystemReadState()
+                }
                 .preferredColorScheme((StepperAppearanceMode(rawValue: appearanceRaw) ?? .auto).preferredColorScheme)
                 .tint(StepperPalette.coral)
                 #if os(macOS)
@@ -159,6 +181,9 @@ enum LocalDataPurger {
 /// `.modelContainer` on the root.
 private struct MainTabsView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(HealthKitManager.self) private var health
+    @Environment(EcosystemSyncManager.self) private var ecosystemSync
     @State private var selectedTab: Int = 0
 
     var body: some View {
@@ -183,6 +208,17 @@ private struct MainTabsView: View {
             // Best-effort cloud restore on fresh installs / new devices.
             // Bails out instantly if SwiftData already has rows.
             await FirestoreSyncService.shared.pullIfNeeded(into: modelContext)
+            await health.refreshAll(context: modelContext)
+            await health.setupBackgroundDelivery()
+            ecosystemSync.refreshEcosystemReadState()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                Task {
+                    await health.refreshAll(context: modelContext)
+                    ecosystemSync.refreshEcosystemReadState()
+                }
+            }
         }
     }
 }

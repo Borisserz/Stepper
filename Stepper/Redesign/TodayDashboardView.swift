@@ -11,6 +11,7 @@
 //  - 3D Sculpted Floating Island Quick Portal + Quick Actions (Start Walk + AI Coach)
 //
 
+import CoreLocation
 import SwiftUI
 
 struct TodayDashboardView: View {

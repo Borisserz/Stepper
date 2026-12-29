@@ -116,7 +116,10 @@ private struct WorkoutRow: View {
 
 struct WorkoutDetailView: View {
     let session: WorkoutSession
+    @Environment(\.dismiss) private var dismiss
     @Environment(SettingsStore.self) private var settings
+    @Environment(HealthKitManager.self) private var health
+    @Environment(EcosystemSyncManager.self) private var ecosystemSync
     @Environment(\.modelContext) private var modelContext
     @State private var cameraPosition: MapCameraPosition = .automatic
     @State private var showDeleteConfirm = false
@@ -140,8 +143,28 @@ struct WorkoutDetailView: View {
         .alert(Text("workout.detail.delete.title"), isPresented: $showDeleteConfirm) {
             Button(role: .cancel) {} label: { Text("common.cancel") }
             Button(role: .destructive) {
+                let sessionID = session.id
+                let affectedDate = session.startedAt
+                let workoutUUID = session.healthKitWorkoutUUID
+                let energyUUID = session.healthKitEnergySampleUUID
+                let distanceUUID = session.healthKitDistanceSampleUUID
+                let activity = ActivityType(rawValue: session.activityRaw) ?? .walk
+
                 modelContext.delete(session)
                 try? modelContext.save()
+                ecosystemSync.recomputeStepperDailyWorkouts(for: affectedDate, in: modelContext)
+
+                Task {
+                    await health.deleteWorkoutAndSamples(
+                        workoutUUID: workoutUUID,
+                        energySampleUUID: energyUUID,
+                        distanceSampleUUID: distanceUUID,
+                        activity: activity
+                    )
+                    await FirestoreSyncService.shared.delete(sessionID: sessionID)
+                }
+
+                dismiss()
             } label: { Text("workout.detail.delete.confirm") }
         }
         .onAppear { fitCamera() }

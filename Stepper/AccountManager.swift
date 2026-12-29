@@ -142,9 +142,10 @@ final class AccountManager {
 
     // MARK: - Sign out / Delete account
 
-    /// Removes the locally stored account. The Settings screen calls this.
+    /// Removes the locally stored account and clears Stepper-owned App Group keys (`stepper_*` only).
     func signOut() {
         FirebaseAuthBridge.signOut()
+        EcosystemSyncManager.shared.clearStepperEcosystemState()
         account = nil
         defaults.removeObject(forKey: storageKey)
         lastError = nil

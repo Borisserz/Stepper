@@ -89,9 +89,29 @@ final class FirestoreSyncService {
         #endif
     }
 
-    /// Wipes every cloud workout for the current user. Called by
-    /// `AccountManager.deleteAccount` so the deletion is total per Apple
-    /// Guideline 5.1.1(v).
+    /// Deletes a single cloud workout document when the user removes a session locally.
+    func delete(sessionID: UUID) async {
+        #if canImport(FirebaseFirestore)
+        guard FirebaseBootstrap.isConfigured,
+              let uid = FirebaseAuthBridge.currentUID else { return }
+        let db = Firestore.firestore()
+        do {
+            try await db.collection("users").document(uid)
+                .collection("workouts").document(sessionID.uuidString).delete()
+        } catch {
+            #if DEBUG
+            print("[FirestoreSync] delete session failed: \(error)")
+            #endif
+        }
+        #else
+        _ = sessionID
+        #endif
+    }
+
+    /// Wipes every Stepper cloud workout for the current user. Called by
+    /// `AccountManager.deleteAccount` so Stepper's cloud data is removed per Apple
+    /// Guideline 5.1.1(v) without deleting sibling subcollections under `users/{uid}`
+    /// on the shared `serzhanovich-ecosystem-ce700` Firebase project.
     func deleteAllForCurrentUser() async {
         #if canImport(FirebaseFirestore)
         guard FirebaseBootstrap.isConfigured,
@@ -103,7 +123,6 @@ final class FirestoreSyncService {
             for doc in snapshot.documents {
                 try? await doc.reference.delete()
             }
-            try? await db.collection("users").document(uid).delete()
         } catch {
             #if DEBUG
             print("[FirestoreSync] delete failed: \(error)")

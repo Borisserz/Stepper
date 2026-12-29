@@ -10,9 +10,22 @@
 		ACAA1CEE2F96DD2100D5E779 /* Stepper.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Stepper.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		ACAA1D102F96DD2100D5E779 /* Exceptions for "Stepper" folder in "Stepper" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = ACAA1CED2F96DD2100D5E779 /* Stepper */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		ACAA1CF02F96DD2100D5E779 /* Stepper */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				ACAA1D102F96DD2100D5E779 /* Exceptions for "Stepper" folder in "Stepper" target */,
+			);
 			path = Stepper;
 			sourceTree = "<group>";
 		};
@@ -253,12 +266,14 @@
 				CODE_SIGN_ENTITLEMENTS = Stepper/Stepper.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = LSCCP92LMG;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Stepper/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = footstepeR;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "footstepeR reads your steps, distance, and heart rate from Apple Health to display your fitness progress in the app.";
-				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "footstepeR writes completed workouts and routes back to Apple Health so they appear alongside your other fitness data.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "footstepeR reads your steps, distance, active energy, body weight, workouts, and heart rate from Apple Health to track your daily progress and calculate accurate workout calories.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "footstepeR writes completed GPS workouts, active energy, distance, and routes to Apple Health so they sync cleanly across your fitness apps.";
 				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "footstepeR uses your location during runs and walks to draw your route on the map and calculate accurate distance, even when the app is in the background.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "footstepeR uses your location to track your route on the map and calculate distance and pace during workouts.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "footstepeR uses the microphone so you can talk to the AI Coach by voice.";
@@ -295,12 +310,14 @@
 				CODE_SIGN_ENTITLEMENTS = Stepper/Stepper.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = LSCCP92LMG;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Stepper/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = footstepeR;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "footstepeR reads your steps, distance, and heart rate from Apple Health to display your fitness progress in the app.";
-				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "footstepeR writes completed workouts and routes back to Apple Health so they appear alongside your other fitness data.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "footstepeR reads your steps, distance, active energy, body weight, workouts, and heart rate from Apple Health to track your daily progress and calculate accurate workout calories.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "footstepeR writes completed GPS workouts, active energy, distance, and routes to Apple Health so they sync cleanly across your fitness apps.";
 				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "footstepeR uses your location during runs and walks to draw your route on the map and calculate accurate distance, even when the app is in the background.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "footstepeR uses your location to track your route on the map and calculate distance and pace during workouts.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "footstepeR uses the microphone so you can talk to the AI Coach by voice.";
