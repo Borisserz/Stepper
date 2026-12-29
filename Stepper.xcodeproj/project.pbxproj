@@ -6,6 +6,15 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		F1B200012F96DD2100D5E779 /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = F1B200112F96DD2100D5E779 /* FirebaseAuth */; };
+		F1B200022F96DD2100D5E779 /* FirebaseFirestore in Frameworks */ = {isa = PBXBuildFile; productRef = F1B200122F96DD2100D5E779 /* FirebaseFirestore */; };
+		F1B200032F96DD2100D5E779 /* FirebaseAppCheck in Frameworks */ = {isa = PBXBuildFile; productRef = F1B200132F96DD2100D5E779 /* FirebaseAppCheck */; };
+		F1B200042F96DD2100D5E779 /* FirebaseCrashlytics in Frameworks */ = {isa = PBXBuildFile; productRef = F1B200142F96DD2100D5E779 /* FirebaseCrashlytics */; };
+		F1B200052F96DD2100D5E779 /* FirebaseRemoteConfig in Frameworks */ = {isa = PBXBuildFile; productRef = F1B200152F96DD2100D5E779 /* FirebaseRemoteConfig */; };
+		F1B200062F96DD2100D5E779 /* FirebaseFunctions in Frameworks */ = {isa = PBXBuildFile; productRef = F1B200162F96DD2100D5E779 /* FirebaseFunctions */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXFileReference section */
 		ACAA1CEE2F96DD2100D5E779 /* Stepper.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Stepper.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -36,6 +45,12 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				F1B200012F96DD2100D5E779 /* FirebaseAuth in Frameworks */,
+				F1B200022F96DD2100D5E779 /* FirebaseFirestore in Frameworks */,
+				F1B200032F96DD2100D5E779 /* FirebaseAppCheck in Frameworks */,
+				F1B200042F96DD2100D5E779 /* FirebaseCrashlytics in Frameworks */,
+				F1B200052F96DD2100D5E779 /* FirebaseRemoteConfig in Frameworks */,
+				F1B200062F96DD2100D5E779 /* FirebaseFunctions in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -68,6 +83,7 @@
 				ACAA1CEA2F96DD2100D5E779 /* Sources */,
 				ACAA1CEB2F96DD2100D5E779 /* Frameworks */,
 				ACAA1CEC2F96DD2100D5E779 /* Resources */,
+				F1B200202F96DD2100D5E779 /* Upload Crashlytics dSYMs */,
 			);
 			buildRules = (
 			);
@@ -78,6 +94,12 @@
 			);
 			name = Stepper;
 			packageProductDependencies = (
+				F1B200112F96DD2100D5E779 /* FirebaseAuth */,
+				F1B200122F96DD2100D5E779 /* FirebaseFirestore */,
+				F1B200132F96DD2100D5E779 /* FirebaseAppCheck */,
+				F1B200142F96DD2100D5E779 /* FirebaseCrashlytics */,
+				F1B200152F96DD2100D5E779 /* FirebaseRemoteConfig */,
+				F1B200162F96DD2100D5E779 /* FirebaseFunctions */,
 			);
 			productName = Stepper;
 			productReference = ACAA1CEE2F96DD2100D5E779 /* Stepper.app */;
@@ -108,6 +130,9 @@
 			);
 			mainGroup = ACAA1CE52F96DD2100D5E779;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				F1B200102F96DD2100D5E779 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = ACAA1CEF2F96DD2100D5E779 /* Products */;
 			projectDirPath = "";
@@ -127,6 +152,33 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		F1B200202F96DD2100D5E779 /* Upload Crashlytics dSYMs */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}",
+				"${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}/Contents/Resources/DWARF/${PRODUCT_NAME}",
+				"${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}/Contents/Info.plist",
+				"$(SRCROOT)/Stepper/GoogleService-Info.plist",
+				"$(BUILT_PRODUCTS_DIR)/$(INFOPLIST_PATH)",
+			);
+			name = "Upload Crashlytics dSYMs";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "if [ \"${CONFIGURATION}\" != \"Release\" ] || [ \"${EFFECTIVE_PLATFORM_NAME}\" = \"-iphonesimulator\" ]; then\n  exit 0\nfi\nCRASHLYTICS_RUN=\"${BUILD_DIR%/Build/*}/SourcePackages/checkouts/firebase-ios-sdk/Crashlytics/run\"\nif [ -f \"${CRASHLYTICS_RUN}\" ] && [ -f \"${PROJECT_DIR}/Stepper/GoogleService-Info.plist\" ]; then\n  \"${CRASHLYTICS_RUN}\" -gsp \"${PROJECT_DIR}/Stepper/GoogleService-Info.plist\"\nfi\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		ACAA1CEA2F96DD2100D5E779 /* Sources */ = {
@@ -309,6 +361,7 @@
 				CODE_SIGN_ENTITLEMENTS = Stepper/Stepper.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = LSCCP92LMG;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -366,6 +419,50 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		F1B200102F96DD2100D5E779 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/firebase/firebase-ios-sdk.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 12.12.1;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		F1B200112F96DD2100D5E779 /* FirebaseAuth */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F1B200102F96DD2100D5E779 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseAuth;
+		};
+		F1B200122F96DD2100D5E779 /* FirebaseFirestore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F1B200102F96DD2100D5E779 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseFirestore;
+		};
+		F1B200132F96DD2100D5E779 /* FirebaseAppCheck */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F1B200102F96DD2100D5E779 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseAppCheck;
+		};
+		F1B200142F96DD2100D5E779 /* FirebaseCrashlytics */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F1B200102F96DD2100D5E779 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseCrashlytics;
+		};
+		F1B200152F96DD2100D5E779 /* FirebaseRemoteConfig */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F1B200102F96DD2100D5E779 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseRemoteConfig;
+		};
+		F1B200162F96DD2100D5E779 /* FirebaseFunctions */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F1B200102F96DD2100D5E779 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseFunctions;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = ACAA1CE62F96DD2100D5E779 /* Project object */;
 }

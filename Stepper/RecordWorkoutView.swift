@@ -2,11 +2,9 @@
 //  RecordWorkoutView.swift
 //  Stepper
 //
-//  Full-screen sheet that drives a real GPS-recorded workout: pick activity,
-//  start, pause/resume, finish, save. Distances respect the user's chosen
-//  unit from `SettingsStore`. The legacy gamified `GPSTabView` simulation
-//  is left untouched — this is the production path that writes HKWorkout +
-//  HKWorkoutRoute and persists a `WorkoutSession` to SwiftData.
+//  Full-screen live GPS workout recorder in Daylight/OLED Kinetic Coral.
+//  Renders multi-segment polylines across pause/resume intervals, respects
+//  user distance units, and adapts cleanly to iPhone & iPad.
 //
 
 import CoreLocation
@@ -17,6 +15,8 @@ import SwiftUI
 struct RecordWorkoutView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(WorkoutRecorder.self) private var recorder
     @Environment(SettingsStore.self) private var settings
     @Environment(LocationManager.self) private var locManager
@@ -32,17 +32,24 @@ struct RecordWorkoutView: View {
     }
 
     var body: some View {
+        let p = StepperPalette(isDark: colorScheme == .dark)
+
         ZStack {
-            AppTheme.bgDark.ignoresSafeArea()
+            p.canvas.ignoresSafeArea()
             mapBackground
-            FloatingParticlesView()
-            VStack {
-                topBar
+
+            VStack(spacing: 0) {
+                topBar(palette: p)
+
                 Spacer()
-                statsCard
-                controls
+
+                VStack(spacing: 14) {
+                    statsCard(palette: p)
+                    controls(palette: p)
+                }
+                .frame(maxWidth: horizontalSizeClass == .regular ? 540 : .infinity)
             }
-            .padding(.horizontal)
+            .padding(.horizontal, 16)
             .padding(.bottom, 24)
         }
         .onAppear {
@@ -65,14 +72,15 @@ struct RecordWorkoutView: View {
         } message: {
             Text("workout.record.discard.message")
         }
-        .alert(Text("workout.record.error.title"),
-               isPresented: Binding(get: { saveError != nil }, set: { if !$0 { saveError = nil } })) {
+        .alert(
+            Text("workout.record.error.title"),
+            isPresented: Binding(get: { saveError != nil }, set: { if !$0 { saveError = nil } })
+        ) {
             Button(role: .cancel) { saveError = nil } label: { Text("common.ok") }
         } message: {
             Text(saveError ?? "")
         }
-        .alert(Text("workout.record.finish.title"),
-               isPresented: $showFinishConfirm) {
+        .alert(Text("workout.record.finish.title"), isPresented: $showFinishConfirm) {
             Button(role: .cancel) { } label: { Text("common.cancel") }
             Button(role: .destructive) {
                 Task { await finishRecording() }
@@ -82,7 +90,7 @@ struct RecordWorkoutView: View {
         }
     }
 
-    // MARK: - Map background
+    // MARK: - Map Background
 
     private var mapBackground: some View {
         Map(position: $cameraPosition) {
@@ -90,77 +98,126 @@ struct RecordWorkoutView: View {
             ForEach(Array(recorder.routeSegments.enumerated()), id: \.offset) { _, segment in
                 if segment.count >= 2 {
                     MapPolyline(coordinates: segment)
-                        .stroke(AppTheme.neonGreen, style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round))
+                        .stroke(
+                            StepperPalette.coral,
+                            style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round)
+                        )
                 }
             }
         }
         .mapStyle(.standard(elevation: .realistic, pointsOfInterest: .all))
-        .colorScheme(.dark)
         .ignoresSafeArea()
-        .opacity(0.55)
     }
 
-    // MARK: - Top bar (close)
+    // MARK: - Top Bar
 
-    private var topBar: some View {
+    private func topBar(palette p: StepperPalette) -> some View {
         HStack {
             Button {
-                if recorder.state == .idle { dismiss() } else { showDiscardConfirm = true }
+                if recorder.state == .idle {
+                    dismiss()
+                } else {
+                    showDiscardConfirm = true
+                }
             } label: {
                 Image(systemName: "xmark")
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundStyle(.white)
-                    .padding(12)
-                    .background(.ultraThinMaterial, in: Circle())
+                    .font(.body.weight(.bold))
+                    .foregroundStyle(p.primaryText)
+                    .frame(width: 44, height: 44)
+                    .background(p.cardSurface, in: Circle())
+                    .overlay(Circle().strokeBorder(p.cardBorder, lineWidth: 1))
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("common.close"))
+
             Spacer()
-            Text("workout.record.title")
-                .font(.title3.bold())
-                .foregroundStyle(.white)
+
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(statusColor)
+                    .frame(width: 8, height: 8)
+                Text(statusTitleKey)
+                    .font(.subheadline.weight(.bold))
+                    .fontDesign(.rounded)
+                    .foregroundStyle(p.primaryText)
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 38)
+            .background(p.cardSurface, in: Capsule())
+            .overlay(Capsule().strokeBorder(p.cardBorder, lineWidth: 1))
+
             Spacer()
-            // Spacer for symmetry with the close button.
-            Color.clear.frame(width: 44, height: 44)
+
+            Button {
+                StepperHaptics.impact(.light)
+                if let coord = locManager.location?.coordinate {
+                    cameraPosition = .camera(MapCamera(centerCoordinate: coord, distance: 650, heading: 0, pitch: 40))
+                } else {
+                    cameraPosition = .userLocation(fallback: .automatic)
+                }
+            } label: {
+                Image(systemName: "location.fill")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(StepperPalette.wayfinderBlue)
+                    .frame(width: 44, height: 44)
+                    .background(p.cardSurface, in: Circle())
+                    .overlay(Circle().strokeBorder(p.cardBorder, lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("walk.myLocation"))
         }
-        .padding(.horizontal)
-        .padding(.top, 12)
+        .padding(.top, 10)
     }
 
-    // MARK: - Stats
+    private var statusColor: Color {
+        switch recorder.state {
+        case .idle: return StepperPalette.wayfinderBlue
+        case .recording: return StepperPalette.emerald
+        case .paused: return StepperPalette.amber
+        }
+    }
 
-    private var statsCard: some View {
-        VStack(spacing: 16) {
+    private var statusTitleKey: LocalizedStringKey {
+        switch recorder.state {
+        case .idle: return "workout.record.title"
+        case .recording: return "workout.record.status.recording"
+        case .paused: return "workout.record.status.paused"
+        }
+    }
+
+    // MARK: - Stats Card
+
+    private func statsCard(palette p: StepperPalette) -> some View {
+        VStack(spacing: 14) {
             Text(formatDuration(recorder.elapsedSeconds))
-                .font(.system(size: 64, weight: .black, design: .rounded).monospacedDigit())
-                .foregroundStyle(.white)
-                .shadow(color: AppTheme.accentCyan.opacity(0.5), radius: 12)
+                .font(.largeTitle.weight(.black))
+                .fontDesign(.rounded)
+                .monospacedDigit()
+                .foregroundStyle(p.primaryText)
 
-            HStack(spacing: 24) {
+            HStack(spacing: 12) {
                 RecordStatBlock(
                     title: Text("workout.record.distance"),
-                    value: settings.distanceUnit.format(meters: recorder.distanceMeters)
+                    value: "\(settings.distanceUnit.format(meters: recorder.distanceMeters)) \(settings.distanceUnit.symbol)",
+                    palette: p
                 )
                 RecordStatBlock(
                     title: Text("workout.record.pace"),
-                    value: paceText
+                    value: paceText,
+                    palette: p
                 )
                 RecordStatBlock(
                     title: Text("workout.record.calories"),
-                    value: "\(Int(recorder.caloriesKcal)) kcal"
+                    value: "\(Int(recorder.caloriesKcal.rounded()))",
+                    palette: p
                 )
             }
         }
-        .padding(20)
         .frame(maxWidth: .infinity)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28))
-        .overlay(
-            RoundedRectangle(cornerRadius: 28).stroke(.white.opacity(0.15), lineWidth: 1)
-        )
+        .stepperCard(cornerRadius: 26, padding: 18)
     }
 
     private var paceText: String {
-        // Pace is intentionally always reported in time-per-distance even
-        // though the user picked their preferred distance unit elsewhere —
-        // running coaches universally use min/km or min/mi.
         guard let pace = recorder.paceSecPerKm, pace.isFinite, pace > 0 else { return "—" }
         let isMiles = settings.distanceUnit == .miles
         let secondsPerUnit = isMiles ? pace * 1.609344 : pace
@@ -173,30 +230,30 @@ struct RecordWorkoutView: View {
 
     // MARK: - Controls
 
-    private var controls: some View {
-        VStack(spacing: 16) {
+    private func controls(palette p: StepperPalette) -> some View {
+        VStack(spacing: 12) {
             if recorder.state == .idle {
-                activityPicker
+                activityPicker(palette: p)
             }
 
-            HStack(spacing: 16) {
+            HStack(spacing: 12) {
                 switch recorder.state {
                 case .idle:
-                    primaryButton(titleKey: "workout.record.start", color: AppTheme.neonGreen) {
+                    primaryButton(titleKey: "workout.record.start", color: StepperPalette.coral) {
                         recorder.start(activity: selectedActivity, in: modelContext)
                     }
                 case .recording:
-                    secondaryButton(titleKey: "workout.record.pause") {
+                    secondaryButton(titleKey: "workout.record.pause", palette: p) {
                         recorder.pause()
                     }
-                    primaryButton(titleKey: "workout.record.finish", color: AppTheme.accentRed) {
+                    primaryButton(titleKey: "workout.record.finish", color: .red) {
                         showFinishConfirm = true
                     }
                 case .paused:
-                    secondaryButton(titleKey: "workout.record.resume") {
+                    secondaryButton(titleKey: "workout.record.resume", palette: p) {
                         recorder.resume()
                     }
-                    primaryButton(titleKey: "workout.record.finish", color: AppTheme.accentRed) {
+                    primaryButton(titleKey: "workout.record.finish", color: .red) {
                         showFinishConfirm = true
                     }
                 }
@@ -204,65 +261,84 @@ struct RecordWorkoutView: View {
         }
     }
 
-    private var activityPicker: some View {
-        HStack(spacing: 10) {
-            ForEach(ActivityType.allCases, id: \.self) { type in
+    private func activityPicker(palette p: StepperPalette) -> some View {
+        HStack(spacing: 8) {
+            ForEach(ActivityType.allCases) { type in
+                let isSelected = (selectedActivity == type)
                 Button {
-                    triggerImpact()
+                    StepperHaptics.selection()
                     selectedActivity = type
                 } label: {
                     VStack(spacing: 6) {
                         Image(systemName: type.icon)
-                            .font(.title2)
-                        Text(type.rawValue)
-                            .font(.caption.bold())
+                            .font(.title3.weight(.semibold))
+                        Text(type.localizedTitleKey)
+                            .font(.caption.weight(.bold))
+                            .fontDesign(.rounded)
+                            .lineLimit(1)
                     }
-                    .foregroundStyle(selectedActivity == type ? .black : .white)
+                    .foregroundStyle(isSelected ? .white : p.primaryText)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
+                    .frame(minHeight: 58)
                     .background(
-                        selectedActivity == type
-                        ? AnyShapeStyle(AppTheme.neonGreen)
-                        : AnyShapeStyle(.ultraThinMaterial)
+                        isSelected ? StepperPalette.coral : p.cardSurface,
+                        in: RoundedRectangle(cornerRadius: 16, style: .continuous)
                     )
-                    .clipShape(RoundedRectangle(cornerRadius: 18))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .strokeBorder(isSelected ? Color.clear : p.cardBorder, lineWidth: 1)
+                    )
                 }
+                .buttonStyle(.plain)
             }
         }
     }
 
-    @ViewBuilder
-    private func primaryButton(titleKey: LocalizedStringKey, color: Color, action: @escaping () -> Void) -> some View {
-        Button(action: { triggerImpact(style: .heavy); action() }) {
+    private func primaryButton(
+        titleKey: LocalizedStringKey,
+        color: Color,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button {
+            StepperHaptics.impact(.heavy)
+            action()
+        } label: {
             Text(titleKey)
-                .font(.title3.bold())
-                .foregroundStyle(.black)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 18)
-                .background(color)
-                .clipShape(RoundedRectangle(cornerRadius: 22))
-                .shadow(color: color.opacity(0.6), radius: 12)
-        }
-    }
-
-    @ViewBuilder
-    private func secondaryButton(titleKey: LocalizedStringKey, action: @escaping () -> Void) -> some View {
-        Button(action: { triggerImpact(); action() }) {
-            Text(titleKey)
-                .font(.title3.bold())
+                .font(.headline.weight(.bold))
+                .fontDesign(.rounded)
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 18)
-                .background(.ultraThinMaterial)
-                .clipShape(RoundedRectangle(cornerRadius: 22))
-                .overlay(RoundedRectangle(cornerRadius: 22).stroke(.white.opacity(0.2), lineWidth: 1))
+                .frame(minHeight: 54)
+                .background(color, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
+        .buttonStyle(.plain)
+    }
+
+    private func secondaryButton(
+        titleKey: LocalizedStringKey,
+        palette p: StepperPalette,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button {
+            StepperHaptics.impact(.medium)
+            action()
+        } label: {
+            Text(titleKey)
+                .font(.headline.weight(.bold))
+                .fontDesign(.rounded)
+                .foregroundStyle(p.primaryText)
+                .frame(maxWidth: .infinity)
+                .frame(minHeight: 54)
+                .background(p.cardSurface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(p.cardBorder, lineWidth: 1)
+                )
+        }
+        .buttonStyle(.plain)
     }
 
     private func finishRecording() async {
-        // `persistLocally` returns a session even if `context.save()` fails,
-        // so we can't rely on a nil return to detect persistence problems.
-        // Surface the recorder's last error directly instead.
         recorder.lastError = nil
         _ = await recorder.stop(savingTo: modelContext)
         if let err = recorder.lastError {
@@ -273,7 +349,7 @@ struct RecordWorkoutView: View {
     }
 
     private func formatDuration(_ seconds: Double) -> String {
-        let total = Int(seconds)
+        let total = Int(max(0, seconds))
         let h = total / 3600
         let m = (total % 3600) / 60
         let s = total % 60
@@ -287,17 +363,24 @@ struct RecordWorkoutView: View {
 private struct RecordStatBlock: View {
     let title: Text
     let value: String
+    let palette: StepperPalette
 
     var body: some View {
         VStack(spacing: 4) {
             title
-                .font(.caption2.bold())
-                .foregroundStyle(.white.opacity(0.6))
-                .textCase(.uppercase)
+                .font(.caption.weight(.semibold))
+                .fontDesign(.rounded)
+                .foregroundStyle(palette.secondaryText)
             Text(value)
-                .font(.headline.monospacedDigit())
-                .foregroundStyle(.white)
+                .font(.headline.weight(.heavy))
+                .fontDesign(.rounded)
+                .monospacedDigit()
+                .foregroundStyle(palette.primaryText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
         }
         .frame(maxWidth: .infinity)
+        .padding(.vertical, 10)
+        .background(palette.subtleSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }

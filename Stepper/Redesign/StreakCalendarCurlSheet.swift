@@ -2,10 +2,10 @@
 //  StreakCalendarCurlSheet.swift
 //  Stepper
 //
-//  FoodTracker-inspired Physical Spiral Sketchbook Calendar:
-//  - Metallic wire coil spine along the top edge
-//  - Interactive 3D cylindrical page-curl swipe & tap between months
-//  - Live HealthKit daily step rings + Day Hourly Breakdown popup
+//  Spiral Notebook Calendar & 24-Hour Day Breakdown Sheet:
+//  - Respects `@Environment(\.locale)` and `@Environment(\.accessibilityReduceMotion)`
+//  - Uses structured Swift Concurrency `Task.sleep` (zero `DispatchQueue.main.asyncAfter`)
+//  - Honest empty state for 0-step days + full VoiceOver labels + modern clipShape styling
 //
 
 import Charts
@@ -14,15 +14,29 @@ import SwiftUI
 struct StreakCalendarCurlSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.locale) private var locale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(HealthKitManager.self) private var health
-    @AppStorage("dailyStepGoal") private var dailyGoal: Double = 10000
+    @Environment(UserProfileStore.self) private var userProfile
 
     @State private var monthOffset: Int = 0
-    @State private var dragCurlProgress: CGFloat = 0 // -1...1 physical page curl
+    @State private var dragCurlProgress: CGFloat = 0
     @State private var isTurningPage: Bool = false
     @State private var selectedDay: Date?
+    @State private var pageTurnTask: Task<Void, Never>?
 
-    private let weekdays = ["ПН", "ВТ", "СР", "ЧТ", "ПТ", "СБ", "ВС"]
+    private var dailyGoal: Double {
+        userProfile.dailyStepGoal
+    }
+
+    private var weekdaySymbols: [String] {
+        var cal = Calendar.current
+        cal.locale = locale
+        let symbols = cal.veryShortStandaloneWeekdaySymbols
+        guard symbols.count == 7 else { return ["M", "T", "W", "T", "F", "S", "S"] }
+        // Reorder Sunday-first [0..6] -> Monday-first [1..6, 0]
+        return Array(symbols[1...6]) + [symbols[0]]
+    }
 
     private var displayedMonth: Date {
         let cal = Calendar.current
@@ -32,16 +46,15 @@ struct StreakCalendarCurlSheet: View {
 
     private var monthTitle: String {
         let df = DateFormatter()
-        df.locale = Locale(identifier: "ru_RU")
+        df.locale = locale
         df.dateFormat = "LLLL yyyy"
-        return df.string(from: displayedMonth).capitalized
+        return df.string(from: displayedMonth).capitalized(with: locale)
     }
 
     private var calendarCells: [Date?] {
         let cal = Calendar.current
         guard let range = cal.range(of: .day, in: .month, for: displayedMonth) else { return [] }
         let firstWeekday = cal.component(.weekday, from: displayedMonth)
-        // Monday-first index (0...6)
         let leadingBlanks = (firstWeekday + 5) % 7
         var items: [Date?] = Array(repeating: nil, count: leadingBlanks)
         for day in range {
@@ -54,6 +67,7 @@ struct StreakCalendarCurlSheet: View {
 
     var body: some View {
         let p = StepperPalette(isDark: colorScheme == .dark)
+
         NavigationStack {
             ZStack {
                 p.canvas.ignoresSafeArea()
@@ -72,73 +86,71 @@ struct StreakCalendarCurlSheet: View {
                                         )
                                     )
                                     .frame(width: 44, height: 44)
-                                    .shadow(color: StepperPalette.coral.opacity(0.4), radius: 8, y: 3)
                                 Image(systemName: "flame.fill")
-                                    .font(.system(size: 20, weight: .bold))
+                                    .font(.title3.weight(.bold))
                                     .foregroundStyle(.white)
                             }
+                            .accessibilityHidden(true)
+
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("\(health.currentStreakDays(goal: dailyGoal)) дн. подряд")
-                                    .font(.system(size: 20, weight: .heavy, design: .rounded))
+                                Text("today.streak.days \(health.currentStreakDays(goal: dailyGoal))")
+                                    .font(.title3.weight(.heavy))
+                                    .fontDesign(.rounded)
                                     .foregroundStyle(p.primaryText)
-                                Text("Свайпай лист влево или вправо — перелистывание")
-                                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                                Text("calendar.swipeHint")
+                                    .font(.footnote)
                                     .foregroundStyle(p.secondaryText)
                             }
                             Spacer()
                         }
                         .stepperCard(cornerRadius: 22, padding: 14)
 
-                        // Physical Spiral Sketchbook Notebook with 3D Cylindrical Page Curl!
+                        // Spiral Sketchbook Notebook
                         ZStack {
-                            // Underlying paper stack edge
                             RoundedRectangle(cornerRadius: 26, style: .continuous)
-                                .fill(colorScheme == .dark ? Color(red: 0.06, green: 0.07, blue: 0.10) : Color(white: 0.91))
+                                .fill(p.subtleSurface.opacity(0.65))
                                 .offset(y: 7)
                                 .padding(.horizontal, 8)
 
                             RoundedRectangle(cornerRadius: 26, style: .continuous)
-                                .fill(colorScheme == .dark ? Color(red: 0.075, green: 0.085, blue: 0.115) : Color(white: 0.95))
+                                .fill(p.subtleSurface)
                                 .offset(y: 3.5)
                                 .padding(.horizontal, 4)
 
-                            // Active Curled Page Sheet
                             notebookSheet(palette: p)
                                 .rotation3DEffect(
-                                    .degrees(Double(dragCurlProgress) * -28.0),
+                                    .degrees(reduceMotion ? 0 : Double(dragCurlProgress) * -26.0),
                                     axis: (x: 0.08, y: 1.0, z: 0.02),
                                     anchor: dragCurlProgress < 0 ? .leading : .trailing,
                                     perspective: 0.55
                                 )
-                                .offset(x: dragCurlProgress * 18)
+                                .offset(x: reduceMotion ? 0 : dragCurlProgress * 18)
                                 .overlay(
-                                    // Dynamic physical curl highlight & crease shadow
                                     LinearGradient(
                                         colors: [
-                                            Color.black.opacity(abs(dragCurlProgress) * 0.18),
-                                            Color.white.opacity(abs(dragCurlProgress) * 0.22),
-                                            Color.black.opacity(abs(dragCurlProgress) * 0.24)
+                                            Color.black.opacity(reduceMotion ? 0 : abs(dragCurlProgress) * 0.16),
+                                            Color.white.opacity(reduceMotion ? 0 : abs(dragCurlProgress) * 0.20),
+                                            Color.black.opacity(reduceMotion ? 0 : abs(dragCurlProgress) * 0.20)
                                         ],
                                         startPoint: dragCurlProgress < 0 ? .leading : .trailing,
                                         endPoint: dragCurlProgress < 0 ? .trailing : .leading
                                     )
-                                    .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+                                    .clipShape(.rect(cornerRadius: 26))
                                     .allowsHitTesting(false)
                                 )
                                 .gesture(
-                                    DragGesture(minimumDistance: 12)
+                                    DragGesture(minimumDistance: 14)
                                         .onChanged { val in
-                                            guard !isTurningPage else { return }
-                                            let norm = max(-1.0, min(1.0, val.translation.width / 220.0))
-                                            dragCurlProgress = norm
+                                            guard !isTurningPage, !reduceMotion else { return }
+                                            dragCurlProgress = max(-1.0, min(1.0, val.translation.width / 220.0))
                                         }
                                         .onEnded { val in
                                             if val.translation.width < -55 {
                                                 turnMonth(by: 1)
                                             } else if val.translation.width > 55 {
                                                 turnMonth(by: -1)
-                                            } else {
-                                                withAnimation(.spring(response: 0.45, dampingFraction: 0.72)) {
+                                            } else if !reduceMotion {
+                                                withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) {
                                                     dragCurlProgress = 0
                                                 }
                                             }
@@ -147,18 +159,24 @@ struct StreakCalendarCurlSheet: View {
                         }
                         .padding(.top, 8)
                     }
+                    .frame(maxWidth: 620)
+                    .frame(maxWidth: .infinity)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 28)
                 }
             }
-            .navigationTitle("Календарь серии")
+            .navigationTitle(Text("calendar.title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Готово") { dismiss() }
+                    Button("common.done") { dismiss() }
                         .fontWeight(.semibold)
                         .foregroundStyle(StepperPalette.coral)
                 }
+            }
+            .onDisappear {
+                pageTurnTask?.cancel()
+                pageTurnTask = nil
             }
             .sheet(item: Binding(
                 get: { selectedDay.map(IdentifiableDate.init) },
@@ -169,9 +187,11 @@ struct StreakCalendarCurlSheet: View {
         }
     }
 
-    @ViewBuilder
     private func notebookSheet(palette p: StepperPalette) -> some View {
-        VStack(spacing: 14) {
+        let cal = Calendar.current
+        let todayStart = cal.startOfDay(for: Date())
+
+        return VStack(spacing: 14) {
             // Metallic spiral wire rings along top spine
             HStack(spacing: 0) {
                 ForEach(0..<11, id: \.self) { _ in
@@ -197,54 +217,69 @@ struct StreakCalendarCurlSheet: View {
                 }
             }
             .padding(.top, -10)
+            .accessibilityHidden(true)
 
-            // Month controls header
+            // Month navigation controls
             HStack {
-                Button { turnMonth(by: -1) } label: {
+                Button {
+                    turnMonth(by: -1)
+                } label: {
                     Image(systemName: "chevron.left")
-                        .font(.system(size: 14, weight: .bold))
+                        .font(.subheadline.weight(.bold))
                         .foregroundStyle(p.primaryText)
-                        .frame(width: 34, height: 34)
+                        .frame(width: 44, height: 44)
                         .background(p.subtleSurface, in: Circle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("calendar.previousMonth"))
+
                 Spacer()
+
                 Text(monthTitle)
-                    .font(.system(size: 17, weight: .bold, design: .rounded))
+                    .font(.headline.weight(.bold))
+                    .fontDesign(.rounded)
                     .foregroundStyle(p.primaryText)
+
                 Spacer()
-                Button { turnMonth(by: 1) } label: {
+
+                Button {
+                    turnMonth(by: 1)
+                } label: {
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 14, weight: .bold))
+                        .font(.subheadline.weight(.bold))
                         .foregroundStyle(monthOffset < 0 ? p.primaryText : p.secondaryText.opacity(0.35))
-                        .frame(width: 34, height: 34)
+                        .frame(width: 44, height: 44)
                         .background(p.subtleSurface, in: Circle())
                 }
+                .buttonStyle(.plain)
                 .disabled(monthOffset >= 0)
+                .accessibilityLabel(Text("calendar.nextMonth"))
             }
 
-            // Weekday labels
+            // Weekday header
             LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 7), spacing: 8) {
-                ForEach(weekdays, id: \.self) { wd in
-                    Text(wd)
-                        .font(.system(size: 11, weight: .bold, design: .rounded))
+                ForEach(Array(weekdaySymbols.enumerated()), id: \.offset) { _, wd in
+                    Text(wd.uppercased(with: locale))
+                        .font(.caption.weight(.bold))
+                        .fontDesign(.rounded)
                         .foregroundStyle(p.secondaryText)
                 }
             }
 
-            // Calendar days grid with live HealthKit progress rings
-            let cal = Calendar.current
-            let todayStart = cal.startOfDay(for: Date())
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 7), spacing: 10) {
+            // Calendar days grid
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 7), spacing: 8) {
                 ForEach(Array(calendarCells.enumerated()), id: \.offset) { _, dateOpt in
                     if let day = dateOpt {
                         let isToday = (day == todayStart)
-                        let steps = isToday ? (health.todaySteps ?? health.recentDailySteps[day] ?? 0) : (health.recentDailySteps[day] ?? 0)
+                        let steps = isToday
+                            ? (health.todaySteps ?? health.recentDailySteps[day] ?? 0)
+                            : (health.recentDailySteps[day] ?? 0)
                         let progress = dailyGoal > 0 ? min(1.0, steps / dailyGoal) : 0
                         let metGoal = progress >= 1.0
                         let dayNum = cal.component(.day, from: day)
 
                         Button {
-                            triggerImpact(style: .light)
+                            StepperHaptics.impact(.light)
                             selectedDay = day
                         } label: {
                             ZStack {
@@ -254,7 +289,7 @@ struct StreakCalendarCurlSheet: View {
                                         .frame(width: 36, height: 36)
                                 } else {
                                     Circle()
-                                        .stroke(p.secondaryText.opacity(0.16), lineWidth: 2.5)
+                                        .stroke(p.secondaryText.opacity(0.18), lineWidth: 2.5)
                                         .frame(width: 36, height: 36)
                                     if progress > 0.02 {
                                         Circle()
@@ -268,15 +303,18 @@ struct StreakCalendarCurlSheet: View {
                                     }
                                 }
                                 Text("\(dayNum)")
-                                    .font(.system(size: 13, weight: isToday ? .heavy : .semibold, design: .rounded))
+                                    .font(.footnote.weight(isToday ? .heavy : .semibold))
+                                    .fontDesign(.rounded)
                                     .monospacedDigit()
                                     .foregroundStyle(isToday ? .white : p.primaryText)
                             }
-                            .frame(height: 38)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel(Text("calendar.day.accessibility \(dayNum) \(Int(steps.rounded()))"))
                     } else {
-                        Color.clear.frame(height: 38)
+                        Color.clear.frame(height: 44)
                     }
                 }
             }
@@ -284,8 +322,12 @@ struct StreakCalendarCurlSheet: View {
         .padding(18)
         .background(
             RoundedRectangle(cornerRadius: 26, style: .continuous)
-                .fill(colorScheme == .dark ? p.cardSurface : Color(red: 0.996, green: 0.992, blue: 0.980))
-                .shadow(color: p.shadowColor, radius: 14, y: 7)
+                .fill(p.cardSurface)
+                .shadow(
+                    color: p.shadowColor,
+                    radius: colorScheme == .dark ? 0 : 12,
+                    y: colorScheme == .dark ? 0 : 6
+                )
         )
         .overlay(
             RoundedRectangle(cornerRadius: 26, style: .continuous)
@@ -295,12 +337,21 @@ struct StreakCalendarCurlSheet: View {
 
     private func turnMonth(by delta: Int) {
         if delta > 0 && monthOffset >= 0 { return }
+        StepperHaptics.impact(.light)
+
+        if reduceMotion {
+            monthOffset += delta
+            return
+        }
+
+        pageTurnTask?.cancel()
         isTurningPage = true
-        triggerImpact(style: .light)
         withAnimation(.easeIn(duration: 0.16)) {
             dragCurlProgress = delta > 0 ? -0.95 : 0.95
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+        pageTurnTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(160))
+            guard !Task.isCancelled else { return }
             monthOffset += delta
             dragCurlProgress = delta > 0 ? 0.45 : -0.45
             withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) {
@@ -316,20 +367,27 @@ struct IdentifiableDate: Identifiable {
     var id: TimeInterval { date.timeIntervalSince1970 }
 }
 
-// MARK: - Full Day Hourly Breakdown Popup (Tapped from Calendar OR Progress Bar)
+// MARK: - Full Day Hourly Breakdown Popup
+
 struct DayHourlyBreakdownSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.locale) private var locale
     @Environment(HealthKitManager.self) private var health
-    @AppStorage("dailyStepGoal") private var dailyGoal: Double = 10000
+    @Environment(UserProfileStore.self) private var userProfile
 
     let date: Date
+
     @State private var hourlySteps: [Double] = Array(repeating: 0, count: 24)
     @State private var isLoading = true
 
+    private var dailyGoal: Double {
+        userProfile.dailyStepGoal
+    }
+
     private var dateTitle: String {
         let df = DateFormatter()
-        df.locale = Locale(identifier: "ru_RU")
+        df.locale = locale
         df.dateStyle = .long
         return df.string(from: date)
     }
@@ -345,47 +403,84 @@ struct DayHourlyBreakdownSheet: View {
         return Int((health.recentDailySteps[key] ?? 0).rounded())
     }
 
+    private var hasHourlyData: Bool {
+        hourlySteps.contains { $0 > 0 }
+    }
+
     var body: some View {
         let p = StepperPalette(isDark: colorScheme == .dark)
+
         NavigationStack {
             ZStack {
                 p.canvas.ignoresSafeArea()
+
                 VStack(spacing: 18) {
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(dateTitle)
-                                .font(.system(size: 14, weight: .semibold, design: .rounded))
+                                .font(.subheadline.weight(.semibold))
+                                .fontDesign(.rounded)
                                 .foregroundStyle(p.secondaryText)
-                            Text("\(totalSteps.formatted()) шагов")
-                                .font(.system(size: 32, weight: .heavy, design: .rounded))
+                            Text("dayBreakdown.stepsTotal \(totalSteps.formatted())")
+                                .font(.title.weight(.heavy))
+                                .fontDesign(.rounded)
                                 .monospacedDigit()
                                 .foregroundStyle(p.primaryText)
                         }
                         Spacer()
                         let met = Double(totalSteps) >= dailyGoal
-                        Text(met ? "Цель взята" : "\(Int(min(100, (Double(totalSteps) / max(1, dailyGoal)) * 100)))%")
-                            .font(.system(size: 13, weight: .bold, design: .rounded))
-                            .foregroundStyle(met ? StepperPalette.emerald : StepperPalette.coral)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background((met ? StepperPalette.emerald : StepperPalette.coral).opacity(0.14), in: Capsule())
+                        let pct = Int(min(100, (Double(totalSteps) / max(1, dailyGoal)) * 100))
+                        Group {
+                            if met {
+                                Text("dayBreakdown.goalMet")
+                            } else {
+                                Text("\(pct)%")
+                            }
+                        }
+                        .font(.footnote.weight(.bold))
+                        .fontDesign(.rounded)
+                        .monospacedDigit()
+                        .foregroundStyle(met ? StepperPalette.emerald : StepperPalette.coral)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(
+                            (met ? StepperPalette.emerald : StepperPalette.coral).opacity(0.14),
+                            in: Capsule()
+                        )
                     }
                     .stepperCard(cornerRadius: 22, padding: 16)
 
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Активность по часам (Apple Health)")
-                            .font(.system(size: 14, weight: .bold, design: .rounded))
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("dayBreakdown.hourlyTitle")
+                            .font(.subheadline.weight(.bold))
+                            .fontDesign(.rounded)
                             .foregroundStyle(p.primaryText)
 
                         if isLoading {
                             ProgressView()
                                 .frame(maxWidth: .infinity, minHeight: 180)
+                        } else if !hasHourlyData {
+                            VStack(spacing: 8) {
+                                Image(systemName: "chart.bar.xaxis")
+                                    .font(.title)
+                                    .foregroundStyle(p.secondaryText)
+                                Text("dayBreakdown.empty.title")
+                                    .font(.subheadline.weight(.bold))
+                                    .fontDesign(.rounded)
+                                    .foregroundStyle(p.primaryText)
+                                Text("dayBreakdown.empty.subtitle")
+                                    .font(.footnote)
+                                    .foregroundStyle(p.secondaryText)
+                                    .multilineTextAlignment(.center)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 180)
+                            .padding(.horizontal, 12)
                         } else {
                             Chart {
                                 ForEach(0..<24, id: \.self) { hour in
                                     BarMark(
-                                        x: .value("Час", hour),
-                                        y: .value("Шаги", hourlySteps[hour])
+                                        x: .value("Hour", hour),
+                                        y: .value("Steps", hourlySteps[hour])
                                     )
                                     .foregroundStyle(
                                         LinearGradient(
@@ -394,7 +489,9 @@ struct DayHourlyBreakdownSheet: View {
                                             endPoint: .top
                                         )
                                     )
-                                    .cornerRadius(4)
+                                    .clipShape(.rect(cornerRadius: 4))
+                                    .accessibilityLabel(Text("\(hour):00"))
+                                    .accessibilityValue(Text("progress.chart.stepsValue \(Int(hourlySteps[hour].rounded()))"))
                                 }
                             }
                             .chartXScale(domain: 0...23)
@@ -412,13 +509,15 @@ struct DayHourlyBreakdownSheet: View {
 
                     Spacer()
                 }
+                .frame(maxWidth: 620)
                 .padding(16)
             }
-            .navigationTitle("Разбор дня")
+            .navigationTitle(Text("dayBreakdown.navTitle"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Закрыть") { dismiss() }
+                    Button("common.close") { dismiss() }
+                        .fontWeight(.semibold)
                         .foregroundStyle(StepperPalette.coral)
                 }
             }

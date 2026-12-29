@@ -2,59 +2,62 @@
 //  ExpeditionsIslandsSheet.swift
 //  Stepper
 //
-//  Yoga-Sanctuary inspired 4:3 Sculpted Floating 3D Island Expeditions:
-//  - 4 high-resolution sculpted diorama islands (Kyoto, Camino, Iceland Skogafoss, Tour du Mont Blanc)
-//  - Interactive 3D finger tilt, alive floating levitation, glowing milestone beacon & 4-island thumbnail switcher
-//  - Progress wired directly to real HealthKit cumulative distance!
+//  Illustrated 2.5D Expedition Cards wired directly to real Apple Health
+//  cumulative walking & running distance (`health.lifetimeDistanceMeters`).
+//  Respects Reduce Motion, Dynamic Type, user distance units, and iPad layouts.
 //
 
 import SwiftUI
 
 struct ExpeditionIsland: Identifiable, Equatable {
     let id: String
-    let title: String
-    let subtitle: String
+    let titleKey: LocalizedStringKey
+    let subtitleKey: LocalizedStringKey
     let imageName: String
     let totalKm: Double
     let accentColor: Color
-    let badge: String
+    let badgeKey: LocalizedStringKey
+
+    static func == (lhs: ExpeditionIsland, rhs: ExpeditionIsland) -> Bool {
+        lhs.id == rhs.id
+    }
 
     static let all: [ExpeditionIsland] = [
         ExpeditionIsland(
             id: "kyoto",
-            title: "Киото → Токио",
-            subtitle: "Токайдо · храмы сакуры и Фудзи",
+            titleKey: "expedition.kyoto.title",
+            subtitleKey: "expedition.kyoto.subtitle",
             imageName: "IslandKyoto",
             totalKm: 492,
             accentColor: StepperPalette.coral,
-            badge: "Япония"
+            badgeKey: "expedition.kyoto.badge"
         ),
         ExpeditionIsland(
             id: "camino",
-            title: "Камино-де-Сантьяго",
-            subtitle: "Испания · золотые холмы и соборы",
+            titleKey: "expedition.camino.title",
+            subtitleKey: "expedition.camino.subtitle",
             imageName: "IslandCamino",
             totalKm: 780,
             accentColor: StepperPalette.amber,
-            badge: "Испания"
+            badgeKey: "expedition.camino.badge"
         ),
         ExpeditionIsland(
             id: "iceland",
-            title: "Скогафосс · Исландия",
-            subtitle: "Водопады, мох и северный ветер",
+            titleKey: "expedition.iceland.title",
+            subtitleKey: "expedition.iceland.subtitle",
             imageName: "IslandIceland",
             totalKm: 320,
             accentColor: StepperPalette.emerald,
-            badge: "Исландия"
+            badgeKey: "expedition.iceland.badge"
         ),
         ExpeditionIsland(
             id: "alps",
-            title: "Тур дю Монблан",
-            subtitle: "Альпы · ледники и горные хижины",
+            titleKey: "expedition.alps.title",
+            subtitleKey: "expedition.alps.subtitle",
             imageName: "IslandAlps",
             totalKm: 170,
             accentColor: StepperPalette.wayfinderBlue,
-            badge: "Альпы"
+            badgeKey: "expedition.alps.badge"
         )
     ]
 }
@@ -62,7 +65,10 @@ struct ExpeditionIsland: Identifiable, Equatable {
 struct ExpeditionsIslandsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(HealthKitManager.self) private var health
+    @Environment(SettingsStore.self) private var settings
 
     @AppStorage("stepper.activeIslandID") private var activeIslandID: String = "kyoto"
     @State private var tiltX: Double = 0
@@ -73,20 +79,21 @@ struct ExpeditionsIslandsSheet: View {
         ExpeditionIsland.all.first(where: { $0.id == activeIslandID }) ?? ExpeditionIsland.all[0]
     }
 
-    private var walkedKm: Double {
+    private var walkedMeters: Double {
         if health.lifetimeDistanceMeters > 0 {
-            return health.lifetimeDistanceMeters / 1000.0
+            return health.lifetimeDistanceMeters
         }
-        let recentSteps = health.recentDailySteps.values.reduce(0, +)
-        let today = health.todaySteps ?? 0
-        let totalSteps = max(recentSteps, today)
-        return (totalSteps * 0.74) / 1000.0
+        return health.todayDistanceMeters ?? 0
     }
 
     var body: some View {
         let p = StepperPalette(isDark: colorScheme == .dark)
         let island = activeIsland
-        let progress = min(1.0, walkedKm / max(1, island.totalKm))
+        let totalMeters = max(1.0, island.totalKm * 1000.0)
+        let progress = min(1.0, walkedMeters / totalMeters)
+        let columns = horizontalSizeClass == .regular
+            ? Array(repeating: GridItem(.flexible(), spacing: 12), count: 4)
+            : [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
 
         NavigationStack {
             ZStack {
@@ -94,151 +101,147 @@ struct ExpeditionsIslandsSheet: View {
 
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 18) {
-                        // Hero 4:3 Sculpted Floating Island Showcase with Interactive 3D Tilt!
-                        ZStack {
-                            // Atmospheric ambient aura behind floating island
-                            RadialGradient(
-                                colors: [island.accentColor.opacity(colorScheme == .dark ? 0.30 : 0.16), Color.clear],
-                                center: .center,
-                                startRadius: 16,
-                                endRadius: 185
-                            )
-                            .blur(radius: 18)
-
-                            VStack(spacing: 0) {
-                                ZStack(alignment: .topLeading) {
-                                    Image(island.imageName)
-                                        .resizable()
-                                        .scaledToFill()
-                                        .aspectRatio(4.0 / 3.0, contentMode: .fit)
-                                        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 28, style: .continuous)
-                                                .strokeBorder(
-                                                    LinearGradient(
-                                                        colors: [Color.white.opacity(0.45), island.accentColor.opacity(0.25)],
-                                                        startPoint: .topLeading,
-                                                        endPoint: .bottomTrailing
-                                                    ),
-                                                    lineWidth: 1.5
-                                                )
-                                        )
-                                        .shadow(
-                                            color: island.accentColor.opacity(colorScheme == .dark ? 0.32 : 0.18),
-                                            radius: 22,
-                                            y: floatPhase ? 18 : 12
-                                        )
-
-                                    HStack {
-                                        Label(island.badge, systemImage: "sparkles")
-                                            .font(.system(size: 11, weight: .bold, design: .rounded))
-                                            .foregroundStyle(.white)
-                                            .padding(.horizontal, 11)
-                                            .padding(.vertical, 6)
-                                            .background(.ultraThinMaterial, in: Capsule())
-                                        Spacer()
-                                        Text("\(Int((progress * 100).rounded()))%")
-                                            .font(.system(size: 12, weight: .heavy, design: .rounded))
-                                            .monospacedDigit()
-                                            .foregroundStyle(.white)
-                                            .padding(.horizontal, 10)
-                                            .padding(.vertical, 6)
-                                            .background(island.accentColor, in: Capsule())
-                                    }
-                                    .padding(14)
-                                }
-                                .offset(y: floatPhase ? -5 : 4)
-                                .rotation3DEffect(.degrees(tiltX), axis: (x: 0, y: 1, z: 0), perspective: 0.65)
-                                .rotation3DEffect(.degrees(tiltY), axis: (x: 1, y: 0, z: 0), perspective: 0.65)
-                                .gesture(
-                                    DragGesture(minimumDistance: 2)
-                                        .onChanged { val in
-                                            tiltX = max(-14, min(14, Double(val.translation.width) * 0.08))
-                                            tiltY = max(-10, min(10, -Double(val.translation.height) * 0.06))
-                                        }
-                                        .onEnded { _ in
-                                            withAnimation(.spring(response: 0.55, dampingFraction: 0.7)) {
-                                                tiltX = 0
-                                                tiltY = 0
-                                            }
-                                        }
+                        // Hero 4:3 Illustrated 2.5D Expedition Card
+                        ZStack(alignment: .topLeading) {
+                            Image(island.imageName)
+                                .resizable()
+                                .scaledToFill()
+                                .aspectRatio(4.0 / 3.0, contentMode: .fit)
+                                .clipShape(.rect(cornerRadius: 26))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 26, style: .continuous)
+                                        .strokeBorder(p.cardBorder, lineWidth: 1)
                                 )
-                            }
-                        }
+                                .shadow(
+                                    color: colorScheme == .dark ? .clear : island.accentColor.opacity(0.16),
+                                    radius: colorScheme == .dark ? 0 : 18,
+                                    y: colorScheme == .dark ? 0 : (floatPhase && !reduceMotion ? 14 : 10)
+                                )
 
-                        // Expedition details + live HealthKit progress bar
-                        VStack(alignment: .leading, spacing: 12) {
                             HStack {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(island.title)
-                                        .font(.system(size: 22, weight: .heavy, design: .rounded))
-                                        .foregroundStyle(p.primaryText)
-                                    Text(island.subtitle)
-                                        .font(.system(size: 13, weight: .medium, design: .rounded))
-                                        .foregroundStyle(p.secondaryText)
-                                }
+                                Label(island.badgeKey, systemImage: "map.fill")
+                                    .font(.caption.weight(.bold))
+                                    .fontDesign(.rounded)
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 6)
+                                    .background(Color.black.opacity(0.55), in: Capsule())
+
                                 Spacer()
+
+                                Text("\(Int((progress * 100).rounded()))%")
+                                    .font(.caption.weight(.heavy))
+                                    .fontDesign(.rounded)
+                                    .monospacedDigit()
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(island.accentColor, in: Capsule())
+                            }
+                            .padding(14)
+                        }
+                        .offset(y: (!reduceMotion && floatPhase) ? -4 : 3)
+                        .rotation3DEffect(.degrees(reduceMotion ? 0 : tiltX), axis: (x: 0, y: 1, z: 0), perspective: 0.65)
+                        .rotation3DEffect(.degrees(reduceMotion ? 0 : tiltY), axis: (x: 1, y: 0, z: 0), perspective: 0.65)
+                        .gesture(
+                            DragGesture(minimumDistance: 4)
+                                .onChanged { val in
+                                    guard !reduceMotion else { return }
+                                    tiltX = max(-12, min(12, Double(val.translation.width) * 0.08))
+                                    tiltY = max(-8, min(8, -Double(val.translation.height) * 0.06))
+                                }
+                                .onEnded { _ in
+                                    guard !reduceMotion else { return }
+                                    withAnimation(.spring(response: 0.45, dampingFraction: 0.78)) {
+                                        tiltX = 0
+                                        tiltY = 0
+                                    }
+                                }
+                        )
+
+                        // Expedition details + real Apple Health distance progress
+                        VStack(alignment: .leading, spacing: 12) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(island.titleKey)
+                                    .font(.title2.weight(.heavy))
+                                    .fontDesign(.rounded)
+                                    .foregroundStyle(p.primaryText)
+                                Text(island.subtitleKey)
+                                    .font(.subheadline)
+                                    .foregroundStyle(p.secondaryText)
                             }
 
-                            VStack(spacing: 6) {
+                            VStack(spacing: 8) {
                                 HStack {
-                                    Text(String(format: "%.1f км пройдено", walkedKm))
-                                        .font(.system(size: 13, weight: .bold, design: .rounded))
+                                    Text("expedition.walked \(settings.distanceUnit.format(meters: walkedMeters)) \(settings.distanceUnit.symbol)")
+                                        .font(.footnote.weight(.bold))
+                                        .fontDesign(.rounded)
                                         .monospacedDigit()
                                         .foregroundStyle(island.accentColor)
                                     Spacer()
-                                    Text("Цель · \(Int(island.totalKm)) км")
-                                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                    Text("expedition.goal \(settings.distanceUnit.format(meters: totalMeters)) \(settings.distanceUnit.symbol)")
+                                        .font(.footnote.weight(.semibold))
+                                        .fontDesign(.rounded)
                                         .monospacedDigit()
                                         .foregroundStyle(p.secondaryText)
                                 }
+
                                 GeometryReader { geo in
                                     ZStack(alignment: .leading) {
-                                        Capsule()
-                                            .fill(p.subtleSurface)
-                                        Capsule()
-                                            .fill(
-                                                LinearGradient(
-                                                    colors: [island.accentColor, island.accentColor.opacity(0.7)],
-                                                    startPoint: .leading,
-                                                    endPoint: .trailing
-                                                )
-                                            )
-                                            .frame(width: max(12, geo.size.width * progress))
+                                        Capsule().fill(p.subtleSurface)
+                                        if progress > 0 {
+                                            Capsule()
+                                                .fill(island.accentColor)
+                                                .frame(width: max(8, geo.size.width * progress))
+                                        }
                                     }
                                 }
                                 .frame(height: 10)
                             }
+
+                            Text("expedition.healthNote")
+                                .font(.caption)
+                                .foregroundStyle(p.secondaryText)
                         }
                         .stepperCard(cornerRadius: 24, padding: 16)
 
-                        // 4-Island Thumbnail Switcher Strip
+                        // 4-Route Switcher Grid
                         VStack(alignment: .leading, spacing: 10) {
-                            Text("Выбери 3D-остров экспедиции")
-                                .font(.system(size: 14, weight: .bold, design: .rounded))
+                            Text("expedition.picker.title")
+                                .font(.subheadline.weight(.bold))
+                                .fontDesign(.rounded)
                                 .foregroundStyle(p.primaryText)
 
-                            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                            LazyVGrid(columns: columns, spacing: 12) {
                                 ForEach(ExpeditionIsland.all) { item in
                                     let selected = (item.id == island.id)
                                     Button {
-                                        triggerImpact(style: .medium)
-                                        withAnimation(.spring(response: 0.45, dampingFraction: 0.78)) {
+                                        StepperHaptics.selection()
+                                        if reduceMotion {
                                             activeIslandID = item.id
+                                        } else {
+                                            withAnimation(.spring(response: 0.42, dampingFraction: 0.8)) {
+                                                activeIslandID = item.id
+                                            }
                                         }
                                     } label: {
                                         VStack(alignment: .leading, spacing: 6) {
                                             Image(item.imageName)
                                                 .resizable()
                                                 .scaledToFill()
-                                                .frame(height: 82)
-                                                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                                            Text(item.title)
-                                                .font(.system(size: 13, weight: .bold, design: .rounded))
+                                                .frame(height: 84)
+                                                .clipShape(.rect(cornerRadius: 16))
+                                                .accessibilityHidden(true)
+
+                                            Text(item.titleKey)
+                                                .font(.footnote.weight(.bold))
+                                                .fontDesign(.rounded)
                                                 .foregroundStyle(p.primaryText)
                                                 .lineLimit(1)
-                                            Text("\(Int(item.totalKm)) км")
-                                                .font(.system(size: 11, weight: .semibold, design: .rounded))
+
+                                            Text("\(settings.distanceUnit.format(meters: item.totalKm * 1000)) \(settings.distanceUnit.symbol)")
+                                                .font(.caption.weight(.semibold))
+                                                .monospacedDigit()
                                                 .foregroundStyle(selected ? item.accentColor : p.secondaryText)
                                         }
                                         .padding(8)
@@ -253,20 +256,23 @@ struct ExpeditionsIslandsSheet: View {
                             }
                         }
                     }
+                    .frame(maxWidth: 780)
+                    .frame(maxWidth: .infinity)
                     .padding(.horizontal, 16)
-                    .padding(.bottom, 28)
+                    .padding(.vertical, 16)
                 }
             }
-            .navigationTitle("3D-экспедиции")
+            .navigationTitle(Text("expedition.navTitle"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Готово") { dismiss() }
+                    Button("common.done") { dismiss() }
                         .fontWeight(.semibold)
                         .foregroundStyle(StepperPalette.coral)
                 }
             }
             .onAppear {
+                guard !reduceMotion else { return }
                 withAnimation(.easeInOut(duration: 2.8).repeatForever(autoreverses: true)) {
                     floatPhase = true
                 }

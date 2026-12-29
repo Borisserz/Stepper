@@ -3,6 +3,7 @@
 //  Stepper
 //
 //  Canonical app entry point (100% full-free app, zero paywall, zero singletons).
+//  Wires locale, Daylight/OLED Kinetic Coral tint, and iPad sidebar-adaptable tabs.
 //
 
 import SwiftData
@@ -57,6 +58,7 @@ struct StepperApp: App {
 // MARK: - Root Router
 
 struct RootRouterView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppRouter.self) private var router
     @Environment(AccountManager.self) private var account
     @Environment(\.modelContext) private var modelContext
@@ -66,19 +68,27 @@ struct RootRouterView: View {
             switch router.flowState {
             case .auth:
                 OnboardingAuthView {
-                    withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) {
+                    if reduceMotion {
                         router.completeAuth()
+                    } else {
+                        withAnimation(.spring(response: 0.45, dampingFraction: 0.82)) {
+                            router.completeAuth()
+                        }
                     }
                 }
-                .transition(.asymmetric(insertion: .move(edge: .trailing), removal: .move(edge: .leading)))
+                .transition(reduceMotion ? .opacity : .asymmetric(insertion: .move(edge: .trailing), removal: .move(edge: .leading)))
 
             case .metrics:
                 OnboardingMetricsView {
-                    withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) {
+                    if reduceMotion {
                         router.completeMetrics()
+                    } else {
+                        withAnimation(.spring(response: 0.45, dampingFraction: 0.82)) {
+                            router.completeMetrics()
+                        }
                     }
                 }
-                .transition(.asymmetric(insertion: .move(edge: .trailing), removal: .move(edge: .leading)))
+                .transition(reduceMotion ? .opacity : .asymmetric(insertion: .move(edge: .trailing), removal: .move(edge: .leading)))
 
             case .main:
                 MainTabsView()
@@ -88,8 +98,12 @@ struct RootRouterView: View {
         .onChange(of: account.isSignedIn) { _, signedIn in
             if !signedIn && router.flowState != .auth {
                 LocalDataPurger.purgeWorkouts(in: modelContext)
-                withAnimation(.spring(response: 0.5, dampingFraction: 0.8)) {
+                if reduceMotion {
                     router.handleSignOut()
+                } else {
+                    withAnimation(.spring(response: 0.45, dampingFraction: 0.82)) {
+                        router.handleSignOut()
+                    }
                 }
             }
         }
@@ -131,21 +145,22 @@ private struct MainTabsView: View {
 
         TabView(selection: $router.selectedTab) {
             TodayDashboardView(onStartWalk: { router.selectedTab = 1 })
-                .tabItem { Label("Сегодня", systemImage: "house.fill") }
+                .tabItem { Label("tab.today", systemImage: "house.fill") }
                 .tag(0)
 
             WalkGPSTabView()
-                .tabItem { Label("Прогулка", systemImage: "mappin.and.ellipse") }
+                .tabItem { Label("tab.walk", systemImage: "mappin.and.ellipse") }
                 .tag(1)
 
             ProgressAnalyticsView()
-                .tabItem { Label("Прогресс", systemImage: "chart.bar.fill") }
+                .tabItem { Label("tab.progress", systemImage: "chart.bar.fill") }
                 .tag(2)
 
             ProfileHubView()
-                .tabItem { Label("Профиль", systemImage: "person.crop.circle.fill") }
+                .tabItem { Label("tab.profile", systemImage: "person.crop.circle.fill") }
                 .tag(3)
         }
+        .stepperSidebarAdaptableTabStyle()
         .task {
             checkForInterruptedWorkout()
             await firestoreSync.pullIfNeeded(into: modelContext)
@@ -195,5 +210,20 @@ private struct MainTabsView: View {
         if let found = try? modelContext.fetch(descriptor).first {
             interruptedSession = found
         }
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func stepperSidebarAdaptableTabStyle() -> some View {
+        #if os(iOS)
+        if #available(iOS 18.0, *) {
+            self.tabViewStyle(.sidebarAdaptable)
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
     }
 }

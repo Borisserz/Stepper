@@ -2,7 +2,9 @@
 //  OnboardingAuthView.swift
 //  Stepper
 //
-//  Created by Boris Serzhanovich on 27.04.26.
+//  Unified Daylight/OLED Kinetic Coral sign-in screen.
+//  Supports Sign in with Apple + Local Guest mode, with tappable Privacy Policy
+//  and Terms of Service sheets.
 //
 
 import AuthenticationServices
@@ -11,148 +13,275 @@ import SwiftUI
 struct OnboardingAuthView: View {
     var onComplete: () -> Void
 
-    @Environment(\.openURL) var openURL
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(AccountManager.self) private var account
-    @State private var showGuestModal = false
+
+    @State private var showGuestSheet = false
+    @State private var legalSheet: LegalSheetKind?
 
     var body: some View {
-        ZStack {
-            Color(red: 0.02, green: 0.03, blue: 0.06).ignoresSafeArea()
-            FloatingCyberShapes()
+        let p = StepperPalette(isDark: colorScheme == .dark)
 
-            VStack {
-                WelcomeStepView(
-                    onAppleRequest: { request in
-                        account.configureAppleRequest(request)
-                    },
-                    onAppleCompletion: { result in
-                        Task {
-                            await account.handleAppleResult(result)
-                            if account.isSignedIn { onComplete() }
+        ZStack {
+            p.canvas.ignoresSafeArea()
+
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 24) {
+                    Spacer(minLength: horizontalSizeClass == .regular ? 48 : 24)
+
+                    // Brand emblem
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 22, style: .continuous)
+                            .fill(StepperPalette.coral.opacity(colorScheme == .dark ? 0.20 : 0.12))
+                            .frame(width: 72, height: 72)
+                        Image(systemName: "figure.walk.motion")
+                            .font(.largeTitle.weight(.bold))
+                            .foregroundStyle(StepperPalette.coral)
+                    }
+                    .accessibilityHidden(true)
+
+                    // Hero copy
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("onboarding.auth.title")
+                            .font(.largeTitle.weight(.heavy))
+                            .fontDesign(.rounded)
+                            .foregroundStyle(p.primaryText)
+
+                        Text("onboarding.auth.subtitle")
+                            .font(.body)
+                            .foregroundStyle(p.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    // Key capabilities (honest, concrete facts)
+                    VStack(alignment: .leading, spacing: 12) {
+                        featureRow(
+                            symbol: "heart.fill",
+                            color: StepperPalette.coral,
+                            textKey: "onboarding.auth.feature.health",
+                            palette: p
+                        )
+                        featureRow(
+                            symbol: "map.fill",
+                            color: StepperPalette.wayfinderBlue,
+                            textKey: "onboarding.auth.feature.gps",
+                            palette: p
+                        )
+                        featureRow(
+                            symbol: "icloud.fill",
+                            color: StepperPalette.emerald,
+                            textKey: "onboarding.auth.feature.sync",
+                            palette: p
+                        )
+                    }
+                    .stepperCard(cornerRadius: 24, padding: 18)
+
+                    if let error = account.lastError, !error.isEmpty {
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.red)
+                            Text(error)
+                                .font(.footnote)
+                                .foregroundStyle(p.primaryText)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
-                    },
-                    onGuestTap: { showGuestModal = true }
-                )
+                        .padding(14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+
+                    // Actions: Sign in with Apple + Guest
+                    VStack(spacing: 12) {
+                        SignInWithAppleButton(.signIn) { request in
+                            account.configureAppleRequest(request)
+                        } onCompletion: { result in
+                            Task {
+                                await account.handleAppleResult(result)
+                                if account.isSignedIn {
+                                    onComplete()
+                                }
+                            }
+                        }
+                        .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
+                        .frame(height: 52)
+                        .clipShape(.rect(cornerRadius: 16))
+                        .disabled(account.isAuthorizing)
+
+                        Button {
+                            StepperHaptics.impact(.light)
+                            showGuestSheet = true
+                        } label: {
+                            Text("onboarding.auth.guest")
+                                .font(.headline.weight(.semibold))
+                                .fontDesign(.rounded)
+                                .foregroundStyle(p.primaryText)
+                                .frame(maxWidth: .infinity)
+                                .frame(minHeight: 50)
+                                .background(p.cardSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                        .strokeBorder(p.cardBorder, lineWidth: 1)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    // Tappable Legal Links
+                    VStack(spacing: 8) {
+                        Text("onboarding.auth.legal.prefix")
+                            .font(.footnote)
+                            .foregroundStyle(p.secondaryText)
+                            .multilineTextAlignment(.center)
+
+                        HStack(spacing: 16) {
+                            Button {
+                                legalSheet = .privacy
+                            } label: {
+                                Text("settings.legal.privacyPolicy")
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(StepperPalette.coral)
+                                    .frame(minHeight: 44)
+                            }
+                            .buttonStyle(.plain)
+
+                            Button {
+                                legalSheet = .terms
+                            } label: {
+                                Text("settings.legal.termsOfService")
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(StepperPalette.coral)
+                                    .frame(minHeight: 44)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 4)
+                }
+                .frame(maxWidth: 460, alignment: .leading)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 24)
+                .padding(.bottom, 32)
             }
-            .frame(maxWidth: 420)
         }
-        .sheet(isPresented: $showGuestModal) {
-            GuestWarningView(
+        .sheet(isPresented: $showGuestSheet) {
+            GuestModeSheet(
                 onStayGuest: {
-                    showGuestModal = false
+                    showGuestSheet = false
                     account.continueAsGuest()
                     onComplete()
                 },
-                onSignIn: {
-                    showGuestModal = false
+                onBackToSignIn: {
+                    showGuestSheet = false
                 }
             )
-            .presentationDetents([.fraction(0.48), .medium])
+            .presentationDetents([.medium])
             .presentationDragIndicator(.visible)
-            .background(Color(red: 0.05, green: 0.06, blue: 0.1).ignoresSafeArea())
+        }
+        .sheet(item: $legalSheet) { kind in
+            LegalSheet(kind: kind)
+        }
+    }
+
+    private func featureRow(
+        symbol: String,
+        color: Color,
+        textKey: LocalizedStringKey,
+        palette p: StepperPalette
+    ) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(color)
+                .frame(width: 34, height: 34)
+                .background(color.opacity(colorScheme == .dark ? 0.18 : 0.11), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .accessibilityHidden(true)
+
+            Text(textKey)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(p.primaryText)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
 
-// MARK: - КОМПОНЕНТЫ АВТОРИЗАЦИИ
-private struct FloatingCyberShapes: View {
-    @State private var moveX = false; @State private var moveY = false; @State private var floatZ = false
+private struct GuestModeSheet: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let onStayGuest: () -> Void
+    let onBackToSignIn: () -> Void
+
     var body: some View {
+        let p = StepperPalette(isDark: colorScheme == .dark)
+
         ZStack {
-            Circle().fill(Color.cyan.opacity(0.15)).frame(width: 350, height: 350).blur(radius: 80).offset(x: moveX ? 150 : -100, y: moveY ? -250 : 50).scaleEffect(floatZ ? 1.1 : 0.9)
-            CyberEnergyCylinder().scaleEffect(floatZ ? 0.75 : 0.85).rotationEffect(.degrees(-15)).rotation3DEffect(.degrees(moveX ? 7 : -7), axis: (x: 1, y: 0.5, z: 0)).offset(x: moveX ? -110 : -50, y: moveY ? -200 : -140).shadow(color: .cyan.opacity(0.3), radius: 20, x: -10, y: 15)
-            HolographicHexagon().scaleEffect(floatZ ? 0.95 : 1.1).rotationEffect(.degrees(moveX ? 15 : -10)).rotation3DEffect(.degrees(moveY ? 12 : -12), axis: (x: 0.5, y: 1, z: 0.2)).offset(x: moveY ? 110 : 160, y: moveX ? -70 : -10).shadow(color: .purple.opacity(0.4), radius: 25, x: -10, y: 15)
-            NeuralCoreSphere().scaleEffect(floatZ ? 0.85 : 1.0).rotationEffect(.degrees(-20)).rotation3DEffect(.degrees(moveX ? 8 : -8), axis: (x: 1, y: 0.2, z: 0.5)).offset(x: moveX ? 30 : 90, y: moveY ? 170 : 230).shadow(color: .black.opacity(0.5), radius: 25, x: -15, y: 20)
-        }.onAppear {
-            withAnimation(.easeInOut(duration: 8.3).repeatForever(autoreverses: true)) { moveX = true }
-            withAnimation(.easeInOut(duration: 10.7).repeatForever(autoreverses: true)) { moveY = true }
-            withAnimation(.easeInOut(duration: 12.1).repeatForever(autoreverses: true)) { floatZ = true }
-        }
-    }
-}
+            p.canvas.ignoresSafeArea()
 
-private struct CyberEnergyCylinder: View {
-    var body: some View { ZStack { Capsule().fill(LinearGradient(colors: [.cyan.opacity(0.1), .blue.opacity(0.2)], startPoint: .topLeading, endPoint: .bottomTrailing)).frame(width: 60, height: 180); Capsule().fill(LinearGradient(colors: [.cyan.opacity(0.8), .purple.opacity(0.6)], startPoint: .top, endPoint: .bottom)).frame(width: 40, height: 140).blur(radius: 3); Capsule().fill(Color.white.opacity(0.9)).frame(width: 6, height: 120).blur(radius: 2).shadow(color: .cyan, radius: 10); VStack(spacing: 140) { RoundedRectangle(cornerRadius: 6).fill(LinearGradient(colors: [.gray, .white, .gray], startPoint: .leading, endPoint: .trailing)).frame(width: 64, height: 16); RoundedRectangle(cornerRadius: 6).fill(LinearGradient(colors: [.gray, .white, .gray], startPoint: .leading, endPoint: .trailing)).frame(width: 64, height: 16) }; Capsule().stroke(LinearGradient(colors: [.cyan.opacity(0.8), .purple.opacity(0.2)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 2).frame(width: 60, height: 180) } }
-}
+            VStack(alignment: .leading, spacing: 16) {
+                Text("onboarding.guest.title")
+                    .font(.title2.weight(.heavy))
+                    .fontDesign(.rounded)
+                    .foregroundStyle(p.primaryText)
 
-private struct HolographicHexagon: View {
-    var body: some View { ZStack { PolygonShape(sides: 6).fill(LinearGradient(colors: [.purple.opacity(0.6), .cyan.opacity(0.4)], startPoint: .topLeading, endPoint: .bottomTrailing)).frame(width: 130, height: 130).shadow(color: .purple.opacity(0.5), radius: 15); PolygonShape(sides: 6).fill(Color(red: 0.05, green: 0.05, blue: 0.1)).frame(width: 110, height: 110); PolygonShape(sides: 6).stroke(Color.cyan.opacity(0.8), style: StrokeStyle(lineWidth: 2, dash: [6, 4])).frame(width: 90, height: 90); Circle().fill(Color.white).frame(width: 20, height: 20).shadow(color: .cyan, radius: 10); PolygonShape(sides: 6).stroke(LinearGradient(colors: [.white.opacity(0.8), .clear], startPoint: .top, endPoint: .bottom), lineWidth: 2).frame(width: 130, height: 130) } }
-}
-
-private struct NeuralCoreSphere: View {
-    var body: some View { ZStack { Circle().fill(RadialGradient(gradient: Gradient(colors: [Color(red: 0.1, green: 0.1, blue: 0.2), .black]), center: .center, startRadius: 10, endRadius: 60)).frame(width: 110, height: 110); Ellipse().stroke(Color.cyan.opacity(0.7), lineWidth: 3).frame(width: 150, height: 40).rotationEffect(.degrees(30)); Ellipse().stroke(Color.purple.opacity(0.7), lineWidth: 2).frame(width: 140, height: 30).rotationEffect(.degrees(-45)); Circle().fill(Color.white).frame(width: 8, height: 8).offset(x: 65, y: 35).shadow(color: .cyan, radius: 5); Circle().fill(Color.white).frame(width: 6, height: 6).offset(x: -50, y: -45).shadow(color: .purple, radius: 5); Circle().trim(from: 0.1, to: 0.35).stroke(Color.cyan.opacity(0.6), style: StrokeStyle(lineWidth: 3, lineCap: .round)).frame(width: 100, height: 100).rotationEffect(.degrees(-160)).blur(radius: 2) } }
-}
-
-private struct PolygonShape: Shape {
-    var sides: Int
-    func path(in rect: CGRect) -> Path {
-        let center = CGPoint(x: rect.width / 2, y: rect.height / 2); let radius = min(rect.width, rect.height) / 2; var path = Path(); let angle = (Double.pi * 2) / Double(sides)
-        for i in 0..<sides { let currentAngle = angle * Double(i) - Double.pi / 2; let point = CGPoint(x: center.x + CGFloat(cos(currentAngle)) * radius, y: center.y + CGFloat(sin(currentAngle)) * radius)
-            if i == 0 { path.move(to: point) } else { path.addLine(to: point) } }
-        path.closeSubpath(); return path
-    }
-}
-
-private struct WelcomeStepView: View {
-    let onAppleRequest: (ASAuthorizationAppleIDRequest) -> Void
-    let onAppleCompletion: (Result<ASAuthorization, Error>) -> Void
-    let onGuestTap: () -> Void
-    @State private var buttonPulse = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Spacer(minLength: 8)
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Нейросеть\nТвоего\nДвижения.")
-                    .font(.system(size: 52, weight: .black, design: .monospaced))
-                    .foregroundStyle(LinearGradient(colors: [.white, .cyan, .purple], startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .lineSpacing(-5)
-                    .minimumScaleFactor(0.5)
-                Text("Забудь про обычные шагомеры. Наш ИИ анализирует твою биомеханику, паттерны ходьбы и расход кинетической энергии. Синхронизируй тело с машиной.")
-                    .font(.system(size: 15, weight: .medium, design: .rounded))
-                    .lineSpacing(3)
-                    .foregroundStyle(.white.opacity(0.7))
+                Text("onboarding.guest.message")
+                    .font(.subheadline)
+                    .foregroundStyle(p.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
-                    .minimumScaleFactor(0.8)
-                    .padding(.trailing, 20)
-            }
-            Spacer()
-            VStack(spacing: 12) {
-                SignInWithAppleButton(.signIn, onRequest: onAppleRequest, onCompletion: onAppleCompletion)
-                    .signInWithAppleButtonStyle(.white)
-                    .frame(height: 50)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .scaleEffect(buttonPulse ? 1.02 : 1.0)
-                    .shadow(color: .cyan.opacity(0.2), radius: 10, x: 0, y: 5)
 
-                Button(action: onGuestTap) {
-                    Text("Локальный режим (Гость)")
-                        .font(.system(size: 14, weight: .bold, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.7))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                        .background(Color.clear)
-                        .overlay { RoundedRectangle(cornerRadius: 16).stroke(Color.white.opacity(0.15), lineWidth: 1.5) }
+                VStack(alignment: .leading, spacing: 10) {
+                    bulletRow("onboarding.guest.bullet.local", symbol: "iphone", palette: p)
+                    bulletRow("onboarding.guest.bullet.noCloud", symbol: "icloud.slash", palette: p)
+                    bulletRow("onboarding.guest.bullet.upgradeLater", symbol: "person.badge.plus", palette: p)
+                }
+                .stepperCard(cornerRadius: 18, padding: 14)
+
+                Spacer(minLength: 8)
+
+                HStack(spacing: 12) {
+                    Button {
+                        StepperHaptics.impact(.light)
+                        onStayGuest()
+                    } label: {
+                        Text("onboarding.guest.continueOffline")
+                            .font(.subheadline.weight(.bold))
+                            .fontDesign(.rounded)
+                            .foregroundStyle(p.primaryText)
+                            .frame(maxWidth: .infinity)
+                            .frame(minHeight: 48)
+                            .background(p.subtleSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        StepperHaptics.impact(.medium)
+                        onBackToSignIn()
+                    } label: {
+                        Text("onboarding.guest.useApple")
+                            .font(.subheadline.weight(.bold))
+                            .fontDesign(.rounded)
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .frame(minHeight: 48)
+                            .background(StepperPalette.coral, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
                 }
             }
-            .onAppear { withAnimation(.easeInOut(duration: 2).repeatForever(autoreverses: true)) { buttonPulse = true } }
+            .padding(24)
         }
-        .padding(.horizontal, 24)
-        .padding(.bottom, 30)
     }
-}
 
-private struct GuestWarningView: View {
-    let onStayGuest: () -> Void; let onSignIn: () -> Void
-    var body: some View {
-        ZStack {
-            Color.clear
-            VStack(alignment: .leading, spacing: 14) { Text("Автономный режим?").font(.system(size: 24, weight: .black, design: .monospaced)).foregroundStyle(.white).minimumScaleFactor(0.8).lineLimit(1); Text("Если продолжить без синхронизации, твоя биомеханика и логи шагов не будут выгружены на сервер. При сбросе устройства данные сотрутся.").font(.system(size: 13, design: .rounded)).lineSpacing(2).foregroundStyle(.white.opacity(0.8)).fixedSize(horizontal: false, vertical: true); Text("Преимущества синхронизации:").font(.system(size: 13, weight: .bold, design: .monospaced)).foregroundStyle(.cyan).padding(.top, 4); VStack(alignment: .leading, spacing: 8) { bullet("Облачное хранение логов движения"); bullet("Доступ к нейросети на всех устройствах"); bullet("Глубокая аналитика паттернов ИИ") }; Spacer(minLength: 8)
-                HStack(spacing: 12) { Button(action: onStayGuest) { Text("Офлайн").font(.system(size: 14, weight: .bold, design: .monospaced)).foregroundStyle(.white.opacity(0.8)).frame(maxWidth: .infinity).padding(.vertical, 14).background(Color.white.opacity(0.05)).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous)) }; Button(action: onSignIn) { Text("Подключить").font(.system(size: 14, weight: .bold, design: .monospaced)).foregroundStyle(.black).frame(maxWidth: .infinity).padding(.vertical, 14).background(LinearGradient(colors: [.cyan, .blue], startPoint: .topLeading, endPoint: .bottomTrailing)).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous)).shadow(color: .cyan.opacity(0.3), radius: 8, y: 4) } }
-            }.padding(.horizontal, 24).padding(.vertical, 24)
+    private func bulletRow(_ key: LocalizedStringKey, symbol: String, palette p: StepperPalette) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(StepperPalette.coral)
+                .frame(width: 24)
+                .accessibilityHidden(true)
+            Text(key)
+                .font(.footnote)
+                .foregroundStyle(p.primaryText)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
-    private func bullet(_ text: String) -> some View { HStack(alignment: .center, spacing: 10) { Circle().fill(Color.purple).frame(width: 6, height: 6).shadow(color: .purple, radius: 4); Text(text).font(.system(size: 13, design: .rounded)).foregroundStyle(.white.opacity(0.9)).minimumScaleFactor(0.8) } }
 }

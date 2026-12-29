@@ -2,111 +2,332 @@
 //  AICoachService.swift
 //  Stepper
 //
-//  Injectable AI Coach service (zero singleton). Keeps `#if canImport(FirebaseAI)`
-//  guards compiling cleanly in Wave 1 until the OpenRouter Cloud Function proxy
-//  and Firebase SPM linking land in Wave B2.
+//  Streaming AI Coach backed by the cost-safe `stepperAiProxy` OpenRouter Cloud
+//  Function (`1A`) and `StepperRemoteConfig`. Enforces Apple Guideline 5.1.3(i)
+//  opt-in consent before sharing non-PII fitness summaries, streams responses
+//  live into `transcript`, and surfaces errors / daily quota limits via dedicated
+//  state instead of polluting conversation history.
 //
 
 import Foundation
 import Observation
 
-#if canImport(FirebaseAI)
-import FirebaseAI
-#endif
+/// Non-PII, non-medical activity snapshot shared with AI Coach ONLY when the user
+/// has explicitly enabled activity context sharing (Apple Guideline 5.1.3(i)).
+nonisolated struct CoachContextSnapshot: Equatable, Sendable {
+    struct WorkoutSummary: Equatable, Sendable {
+        let activityRaw: String
+        let distanceMeters: Double
+        let elapsedSeconds: Double
+        let startedAt: Date
+    }
+
+    let todaySteps: Int?
+    let dailyStepGoal: Int
+    let sevenDayAverageSteps: Int?
+    let streakDays: Int
+    let recentWorkouts: [WorkoutSummary]
+
+    func formattedSummary(localeCode: String) -> String? {
+        var lines: [String] = []
+        if let todaySteps {
+            lines.append("Today steps: \(todaySteps) / \(dailyStepGoal) goal")
+        } else {
+            lines.append("Daily step goal: \(dailyStepGoal)")
+        }
+        if let avg = sevenDayAverageSteps, avg > 0 {
+            lines.append("7-day average steps: \(avg)/day")
+        }
+        if streakDays > 0 {
+            lines.append("Current goal streak: \(streakDays) days")
+        }
+        if !recentWorkouts.isEmpty {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.dateFormat = "yyyy-MM-dd"
+            let workoutParts = recentWorkouts.prefix(3).map { item -> String in
+                let km = String(format: "%.2f", max(0, item.distanceMeters) / 1_000.0)
+                let mins = Int((max(0, item.elapsedSeconds) / 60.0).rounded())
+                return "\(formatter.string(from: item.startedAt)) \(item.activityRaw) \(km)km \(mins)min"
+            }
+            lines.append("Recent Stepper workouts: \(workoutParts.joined(separator: "; "))")
+        }
+        guard !lines.isEmpty else { return nil }
+        let joined = lines.joined(separator: "\n")
+        return String(joined.prefix(StepperAIProxyClient.maxContextSummaryChars))
+    }
+}
+
+nonisolated struct QuotaLimitInfo: Equatable, Sendable {
+    let dailyLimit: Int
+    let resetAt: Date?
+}
 
 @MainActor
 @Observable
 final class AICoachService: AICoachServing {
-    init() {}
+    static let activityContextConsentKey = "stepper.aiCoach.activityContextConsent"
 
-    /// Last few exchanges so the model has continuity inside a session.
+    /// Conversation turns rendered by `AICoachChatView`. Error strings are never appended here.
     private(set) var transcript: [Turn] = []
 
-    /// True while a request is in flight.
+    /// True while connecting to the proxy or streaming a response.
     private(set) var isThinking: Bool = false
 
+    /// True once SSE tokens have started arriving for the active assistant turn.
+    private(set) var isStreaming: Bool = false
+
+    /// Descriptive error shown in a dedicated banner (never inside chat bubbles).
     var lastError: String?
 
-    /// Sends a user message and returns the assistant reply.
+    /// Populated when the server returns HTTP 429 (free fair-use daily quota reached).
+    private(set) var quotaLimitReached: QuotaLimitInfo?
+
+    /// Last user prompt that failed so the UI can offer one-tap Retry without duplicating turns.
+    private(set) var retryablePrompt: String?
+
+    /// Apple Guideline 5.1.3(i): defaults to `false`. Activity summary context is ONLY sent
+    /// when the user explicitly opts in.
+    var hasConsentedToActivityContext: Bool {
+        didSet {
+            defaults.set(hasConsentedToActivityContext, forKey: Self.activityContextConsentKey)
+        }
+    }
+
+    @ObservationIgnored private let client: StepperAIProxyClient
+    @ObservationIgnored private let remoteConfig: StepperRemoteConfig
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private var activeTask: Task<Void, Never>?
+
+    init(
+        client: StepperAIProxyClient = StepperAIProxyClient(),
+        remoteConfig: StepperRemoteConfig? = nil,
+        defaults: UserDefaults = .standard
+    ) {
+        self.client = client
+        self.remoteConfig = remoteConfig ?? StepperRemoteConfig.shared
+        self.defaults = defaults
+        self.hasConsentedToActivityContext = defaults.bool(forKey: Self.activityContextConsentKey)
+    }
+
+    var isCoachEnabled: Bool {
+        remoteConfig.aiCoachEnabled
+    }
+
+    var dailyLimit: Int {
+        remoteConfig.aiDailyLimit
+    }
+
+    // MARK: - AICoachServing
+
     @discardableResult
     func ask(_ prompt: String) async -> String {
+        await ask(prompt, context: nil, localeCode: nil)
+    }
+
+    /// Sends a prompt through `stepperAiProxy` and streams tokens live into the assistant bubble.
+    @discardableResult
+    func ask(
+        _ prompt: String,
+        context: CoachContextSnapshot?,
+        localeCode: String?
+    ) async -> String {
         let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return "" }
-        transcript.append(.init(role: .user, text: trimmed))
+        guard !trimmed.isEmpty, !isThinking else { return "" }
 
-        let reply = await sendThroughBackend(history: transcript)
-        transcript.append(.init(role: .assistant, text: reply))
+        transcript.append(Turn(role: .user, text: trimmed))
+        trimTranscriptIfNeeded()
+        return await performRequest(
+            promptForRetry: trimmed,
+            context: context,
+            localeCode: localeCode
+        )
+    }
 
-        if transcript.count > 24 {
-            transcript.removeFirst(transcript.count - 24)
+    /// Retries the most recent failed prompt without adding a duplicate user turn.
+    @discardableResult
+    func retryLastFailedPrompt(
+        context: CoachContextSnapshot?,
+        localeCode: String?
+    ) async -> String {
+        guard let prompt = retryablePrompt, !isThinking else { return "" }
+        if transcript.last?.role != .user {
+            transcript.append(Turn(role: .user, text: prompt))
         }
-        return reply
+        return await performRequest(
+            promptForRetry: prompt,
+            context: context,
+            localeCode: localeCode
+        )
     }
 
     func resetConversation() {
+        activeTask?.cancel()
+        activeTask = nil
         transcript.removeAll()
+        isThinking = false
+        isStreaming = false
         lastError = nil
+        quotaLimitReached = nil
+        retryablePrompt = nil
     }
 
-    // MARK: - Backend
+    // MARK: - Streaming Execution
 
-    private func sendThroughBackend(history: [Turn]) async -> String {
-        #if canImport(FirebaseAI)
-        guard FirebaseBootstrap.isConfigured else {
-            return Self.offlineFallback
+    private func performRequest(
+        promptForRetry: String,
+        context: CoachContextSnapshot?,
+        localeCode: String?
+    ) async -> String {
+        lastError = nil
+        quotaLimitReached = nil
+        retryablePrompt = nil
+
+        guard remoteConfig.aiCoachEnabled else {
+            lastError = StepperAIProxyError.serviceUnavailable.localizedDescription
+            retryablePrompt = promptForRetry
+            return ""
         }
+
+        let resolvedLocale = resolveLocaleCode(explicit: localeCode)
+        let contextSummary: String? = hasConsentedToActivityContext
+            ? context?.formattedSummary(localeCode: resolvedLocale)
+            : nil
+
+        let historyPayload: [StepperAIProxyMessage] = transcript
+            .suffix(StepperAIProxyClient.maxMessages)
+            .map { turn in
+                StepperAIProxyMessage(
+                    role: turn.role == .user ? "user" : "assistant",
+                    content: turn.text
+                )
+            }
+
         isThinking = true
-        defer { isThinking = false }
-
-        let ai = FirebaseAI.firebaseAI(backend: .vertexAI())
-        let model = ai.generativeModel(
-            modelName: "gemini-2.5-flash",
-            systemInstruction: ModelContent(role: "system", parts: [TextPart(Self.systemPrompt)])
-        )
-
-        let contents: [ModelContent] = history.map { turn in
-            let role = turn.role == .user ? "user" : "model"
-            return ModelContent(role: role, parts: [TextPart(turn.text)])
+        isStreaming = false
+        defer {
+            isThinking = false
+            isStreaming = false
         }
+
+        var assistantTurnIndex: Int?
+        var accumulated = ""
 
         do {
-            let response = try await model.generateContent(contents)
-            let text = response.text ?? ""
-            if text.isEmpty {
-                lastError = "Empty response"
-                return Self.offlineFallback
+            let idToken = try await FirebaseAuthBridge.idToken()
+            let appCheckToken = try await FirebaseAuthBridge.appCheckToken()
+            let endpoint = remoteConfig.aiProxyURL
+
+            let stream = client.streamReply(
+                messages: historyPayload,
+                contextSummary: contextSummary,
+                localeCode: resolvedLocale,
+                endpointURL: endpoint,
+                auth: StepperAIProxyAuth(idToken: idToken, appCheckToken: appCheckToken)
+            )
+
+            for try await delta in stream {
+                if assistantTurnIndex == nil {
+                    transcript.append(Turn(role: .assistant, text: delta, isStreaming: true))
+                    assistantTurnIndex = transcript.count - 1
+                    isStreaming = true
+                } else if let idx = assistantTurnIndex, transcript.indices.contains(idx) {
+                    transcript[idx].text += delta
+                }
+                accumulated += delta
             }
-            lastError = nil
-            return text
+
+            if let idx = assistantTurnIndex, transcript.indices.contains(idx) {
+                transcript[idx].isStreaming = false
+            }
+
+            if accumulated.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if let idx = assistantTurnIndex, transcript.indices.contains(idx) {
+                    transcript.remove(at: idx)
+                }
+                throw StepperAIProxyError.emptyResponse
+            }
+
+            trimTranscriptIfNeeded()
+            return accumulated
+        } catch let proxyError as StepperAIProxyError {
+            cleanupIncompleteAssistantTurn(at: assistantTurnIndex, accumulated: accumulated)
+            handleProxyError(proxyError, prompt: promptForRetry)
+            return accumulated
+        } catch let bridgeError as FirebaseBridgeError {
+            cleanupIncompleteAssistantTurn(at: assistantTurnIndex, accumulated: accumulated)
+            switch bridgeError {
+            case .notAuthenticated:
+                lastError = StepperAIProxyError.authenticationRequired.localizedDescription
+            case .missingAppCheckToken:
+                lastError = StepperAIProxyError.appCheckUnavailable.localizedDescription
+            case .notConfigured, .invalidIdentityToken:
+                lastError = bridgeError.localizedDescription
+            }
+            retryablePrompt = promptForRetry
+            return accumulated
         } catch {
+            cleanupIncompleteAssistantTurn(at: assistantTurnIndex, accumulated: accumulated)
             lastError = error.localizedDescription
-            return Self.offlineFallback
+            retryablePrompt = promptForRetry
+            return accumulated
         }
-        #else
-        _ = history
-        return Self.offlineFallback
-        #endif
     }
 
-    // MARK: - Prompts & fallbacks
+    private func cleanupIncompleteAssistantTurn(at index: Int?, accumulated: String) {
+        guard let index, transcript.indices.contains(index) else { return }
+        if accumulated.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            transcript.remove(at: index)
+        } else {
+            transcript[index].isStreaming = false
+        }
+    }
 
-    private static let systemPrompt = """
-    You are Stepper's AI Coach — an in-app fitness coach for runners
-    and walkers. Be concise (2-4 sentences max), motivating, and specific.
-    Reply in the same language as the user. Never invent metrics that the
-    user didn't share. Refuse anything unrelated to fitness, recovery,
-    nutrition, or running form. Never give medical advice — defer to a
-    professional for injuries.
-    """
+    private func handleProxyError(_ error: StepperAIProxyError, prompt: String) {
+        switch error {
+        case .dailyQuotaReached(let limit, let resetAt):
+            quotaLimitReached = QuotaLimitInfo(dailyLimit: limit, resetAt: resetAt)
+            lastError = nil
+            retryablePrompt = nil
+        default:
+            lastError = error.localizedDescription
+            retryablePrompt = prompt
+        }
+    }
 
-    private static let offlineFallback = "AI Coach пока недоступен — попробуй позже."
+    private func trimTranscriptIfNeeded() {
+        if transcript.count > 24 {
+            transcript.removeFirst(transcript.count - 24)
+        }
+    }
+
+    private func resolveLocaleCode(explicit: String?) -> String {
+        if let explicit, !explicit.isEmpty {
+            return explicit.lowercased().hasPrefix("ru") ? "ru" : "en"
+        }
+        let preferred = Locale.preferredLanguages.first ?? Locale.current.identifier
+        return preferred.lowercased().hasPrefix("ru") ? "ru" : "en"
+    }
 
     // MARK: - Types
 
     struct Turn: Identifiable, Equatable, Sendable {
-        let id = UUID()
+        let id: UUID
         let role: Role
-        let text: String
+        var text: String
+        var isStreaming: Bool
+
+        init(
+            id: UUID = UUID(),
+            role: Role,
+            text: String,
+            isStreaming: Bool = false
+        ) {
+            self.id = id
+            self.role = role
+            self.text = text
+            self.isStreaming = isStreaming
+        }
 
         enum Role: Sendable { case user, assistant }
     }

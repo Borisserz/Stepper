@@ -2,20 +2,14 @@
 //  FirebaseBootstrap.swift
 //  Stepper
 //
-//  Single entry-point for initialising Firebase. Called from
-//  `footstepeRRApp.init()` before any other state is built. Wraps every
-//  Firebase symbol in `#if canImport` so the project compiles even before
-//  the SPM packages are added in Xcode (`FirebaseAuth`, `FirebaseFirestore`,
-//  `FirebaseAI`, `FirebaseAppCheck`). Once the packages are added the code
-//  paths activate automatically — no further wiring needed.
-//
-//  Why App Check? Vertex AI calls through `FirebaseAI` need attestation,
-//  otherwise Google bills your project for any binary that scrapes the
-//  GoogleService-Info.plist out of the .ipa. `DeviceCheck` is the
-//  zero-configuration option for iOS — no APNs, no extra entitlement.
+//  Single idempotent entry point for initialising the shared Firebase project
+//  (`serzhanovich-ecosystem-ce700`). Registers `StepperAppCheckFactory` strictly
+//  BEFORE `FirebaseApp.configure()`, enables zero-PII Crashlytics collection,
+//  and bootstraps `StepperRemoteConfig`.
 //
 
 import Foundation
+import os
 
 #if canImport(FirebaseCore)
 import FirebaseCore
@@ -23,40 +17,48 @@ import FirebaseCore
 #if canImport(FirebaseAppCheck)
 import FirebaseAppCheck
 #endif
+#if canImport(FirebaseCrashlytics)
+import FirebaseCrashlytics
+#endif
 
-enum FirebaseBootstrap {
+nonisolated enum FirebaseBootstrap {
+    private static let configuredLock = OSAllocatedUnfairLock<Bool>(initialState: false)
 
-    /// True once `configure()` has succeeded. Used by other services to
-    /// short-circuit cleanly when Firebase isn't available (e.g. unit tests
-    /// or when the SPM packages haven't been added yet).
-    static private(set) var isConfigured: Bool = false
+    /// True once `configure()` has succeeded. Safe to read from any isolation domain.
+    static var isConfigured: Bool {
+        configuredLock.withLock { $0 }
+    }
 
-    /// Idempotent. Safe to call from `App.init()`.
+    /// Idempotent. Safe to call from `AppDependencies.live()` at app startup.
     static func configure() {
         #if canImport(FirebaseCore)
-        guard FirebaseApp.app() == nil else {
-            isConfigured = true
+        if FirebaseApp.app() != nil {
+            configuredLock.withLock { $0 = true }
             return
         }
 
-        // App Check must be installed *before* `FirebaseApp.configure()` so
-        // the very first auth/firestore/AI request uses an attested token.
+        // App Check MUST be installed strictly before `FirebaseApp.configure()`
+        // so the very first Auth, Firestore, Functions, or AI Proxy call carries
+        // an attested token.
         #if canImport(FirebaseAppCheck)
-        #if DEBUG
-        // Locally we use the debug provider — the printed token must be
-        // pasted into Firebase Console → App Check → Apps → iOS → debug
-        // tokens. Without it, debug builds get 403 from Vertex.
-        AppCheck.setAppCheckProviderFactory(AppCheckDebugProviderFactory())
-        #else
-        AppCheck.setAppCheckProviderFactory(DeviceCheckProviderFactory())
-        #endif
+        AppCheck.setAppCheckProviderFactory(StepperAppCheckFactory())
         #endif
 
         FirebaseApp.configure()
-        isConfigured = true
+        configuredLock.withLock { $0 = true }
+
+        // Enable Crashlytics crash collection without ever attaching PII
+        // (no userID, email, name, or health data is set on Crashlytics).
+        #if canImport(FirebaseCrashlytics)
+        Crashlytics.crashlytics().setCrashlyticsCollectionEnabled(true)
+        #endif
+
+        Task { @MainActor in
+            StepperRemoteConfig.shared.configureDefaults()
+            await StepperRemoteConfig.shared.fetchAndActivate()
+        }
         #else
-        // Firebase SDK not yet linked — no-op so the rest of the app runs.
-        isConfigured = false
+        configuredLock.withLock { $0 = false }
         #endif
     }
 }

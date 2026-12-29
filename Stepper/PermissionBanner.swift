@@ -2,10 +2,8 @@
 //  PermissionBanner.swift
 //  Stepper
 //
-//  Reusable cyber-styled banner for permission denied / undetermined
-//  empty-states. Shown on top of MainScreenView when HealthKit isn't
-//  granting step data and on top of GPSTabView when CoreLocation is
-//  denied. Tapping the CTA opens the iOS Settings app deep-link.
+//  Daylight/OLED Kinetic Coral permission banner for HealthKit & CoreLocation
+//  denied or undetermined states. Opens iOS Settings when denied.
 //
 
 import SwiftUI
@@ -19,7 +17,7 @@ struct PermissionBanner: View {
 
         var iconName: String {
             switch self {
-            case .healthDenied, .healthNotAsked: return "heart.text.square"
+            case .healthDenied, .healthNotAsked: return "heart.text.square.fill"
             case .locationDenied, .locationNotAsked: return "location.slash.fill"
             }
         }
@@ -53,60 +51,63 @@ struct PermissionBanner: View {
 
         var accent: Color {
             switch self {
-            case .healthDenied, .healthNotAsked: return AppTheme.accentRed
-            case .locationDenied, .locationNotAsked: return AppTheme.accentCyan
+            case .healthDenied, .healthNotAsked: return StepperPalette.coral
+            case .locationDenied, .locationNotAsked: return StepperPalette.wayfinderBlue
             }
         }
     }
+
+    @Environment(\.colorScheme) private var colorScheme
 
     let kind: Kind
     let onAction: () -> Void
 
     var body: some View {
-        HStack(spacing: 14) {
+        let p = StepperPalette(isDark: colorScheme == .dark)
+
+        HStack(spacing: 12) {
             ZStack {
-                Circle().fill(kind.accent.opacity(0.18)).frame(width: 44, height: 44)
+                Circle()
+                    .fill(kind.accent.opacity(colorScheme == .dark ? 0.20 : 0.12))
+                    .frame(width: 44, height: 44)
                 Image(systemName: kind.iconName)
-                    .font(.system(size: 20, weight: .bold))
+                    .font(.title3.weight(.semibold))
                     .foregroundStyle(kind.accent)
             }
+            .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(kind.titleKey)
-                    .font(.system(size: 14, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white)
+                    .font(.subheadline.weight(.bold))
+                    .fontDesign(.rounded)
+                    .foregroundStyle(p.primaryText)
                 Text(kind.subtitleKey)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.white.opacity(0.7))
-                    .lineLimit(2)
+                    .font(.footnote)
+                    .foregroundStyle(p.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Spacer(minLength: 8)
 
-            Button(action: {
-                triggerImpact()
+            Button {
+                StepperHaptics.impact(.light)
                 onAction()
-            }) {
+            } label: {
                 Text(kind.ctaKey)
-                    .font(.system(size: 12, weight: .bold, design: .rounded))
-                    .foregroundStyle(.black)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
+                    .font(.footnote.weight(.bold))
+                    .fontDesign(.rounded)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 44)
                     .background(kind.accent, in: Capsule())
             }
+            .buttonStyle(.plain)
         }
-        .padding(14)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18))
-        .overlay(
-            RoundedRectangle(cornerRadius: 18)
-                .stroke(kind.accent.opacity(0.5), lineWidth: 1.5)
-        )
-        .shadow(color: kind.accent.opacity(0.25), radius: 12, y: 4)
+        .stepperCard(cornerRadius: 20, padding: 14)
     }
 }
 
-/// Convenience: opens iOS Settings → app entry. Use when permission was
-/// `denied` and we can't re-prompt programmatically.
+/// Opens iOS Settings → Stepper entry when permission was denied and cannot be re-prompted.
 @MainActor
 func openAppSettings() {
     guard let url = URL(string: UIApplication.openSettingsURLString) else { return }

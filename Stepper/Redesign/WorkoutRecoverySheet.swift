@@ -29,35 +29,37 @@ struct WorkoutRecoverySheet: View {
                             .fill(StepperPalette.coral.opacity(0.15))
                             .frame(width: 76, height: 76)
                         Image(systemName: session.activityType.icon)
-                            .font(.system(size: 34, weight: .bold))
+                            .font(.largeTitle.weight(.bold))
                             .foregroundStyle(StepperPalette.coral)
                     }
                     .padding(.top, 12)
+                    .accessibilityHidden(true)
 
                     VStack(spacing: 6) {
-                        Text("Незавершённая тренировка")
-                            .font(.system(size: 22, weight: .heavy, design: .rounded))
+                        Text("recovery.title")
+                            .font(.title2.weight(.heavy))
+                            .fontDesign(.rounded)
                             .foregroundStyle(p.primaryText)
                             .multilineTextAlignment(.center)
-                        Text("Приложение закрылось во время записи. Продолжить маршрут с последней сохранённой точки?")
-                            .font(.system(size: 14, weight: .medium, design: .rounded))
+                        Text("recovery.message")
+                            .font(.subheadline)
                             .foregroundStyle(p.secondaryText)
                             .multilineTextAlignment(.center)
                     }
 
                     HStack(spacing: 12) {
                         statTile(
-                            title: "Дистанция",
+                            titleKey: "metric.distance",
                             value: "\(settings.distanceUnit.format(meters: session.distanceMeters)) \(settings.distanceUnit.symbol)",
                             palette: p
                         )
                         statTile(
-                            title: "Время",
+                            titleKey: "metric.time",
                             value: formatDuration(session.elapsedSeconds),
                             palette: p
                         )
                         statTile(
-                            title: "Начало",
+                            titleKey: "recovery.started",
                             value: session.startedAt.formatted(date: .omitted, time: .shortened),
                             palette: p
                         )
@@ -71,44 +73,51 @@ struct WorkoutRecoverySheet: View {
                             StepperHaptics.impact(.medium)
                             onResume()
                         } label: {
-                            Text("Восстановить и продолжить")
-                                .font(.system(size: 16, weight: .bold, design: .rounded))
+                            Text("recovery.resume")
+                                .font(.headline.weight(.bold))
+                                .fontDesign(.rounded)
                                 .foregroundStyle(.white)
                                 .frame(maxWidth: .infinity)
-                                .padding(.vertical, 15)
+                                .frame(minHeight: 52)
                                 .background(StepperPalette.coral, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                         }
+                        .buttonStyle(.plain)
 
                         Button(role: .destructive) {
                             StepperHaptics.impact(.light)
                             onDiscard()
                         } label: {
-                            Text("Удалить черновик")
-                                .font(.system(size: 15, weight: .semibold, design: .rounded))
+                            Text("recovery.discard")
+                                .font(.subheadline.weight(.semibold))
+                                .fontDesign(.rounded)
                                 .foregroundStyle(.red)
                                 .frame(maxWidth: .infinity)
-                                .padding(.vertical, 13)
+                                .frame(minHeight: 48)
                                 .background(Color.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                         }
+                        .buttonStyle(.plain)
                     }
                     .padding(.bottom, 12)
                 }
+                .frame(maxWidth: 520)
                 .padding(.horizontal, 20)
             }
-            .navigationTitle("Восстановление")
+            .navigationTitle(Text("recovery.navTitle"))
             .navigationBarTitleDisplayMode(.inline)
         }
         .presentationDetents([.medium])
         .presentationDragIndicator(.visible)
     }
 
-    private func statTile(title: String, value: String, palette p: StepperPalette) -> some View {
+    private func statTile(titleKey: LocalizedStringKey, value: String, palette p: StepperPalette) -> some View {
         VStack(spacing: 4) {
-            Text(title)
-                .font(.system(size: 11, weight: .semibold, design: .rounded))
+            Text(titleKey)
+                .font(.caption.weight(.semibold))
+                .fontDesign(.rounded)
                 .foregroundStyle(p.secondaryText)
             Text(value)
-                .font(.system(size: 15, weight: .heavy, design: .rounded))
+                .font(.subheadline.weight(.heavy))
+                .fontDesign(.rounded)
                 .monospacedDigit()
                 .foregroundStyle(p.primaryText)
                 .lineLimit(1)

@@ -3,8 +3,8 @@
 //  Stepper
 //
 //  Lists every persisted `WorkoutSession`, newest first, with a lightweight
-//  polyline preview per row. Tapping a row opens `WorkoutDetailView` with a
-//  full-screen map. Reachable from `SettingsView` ("Workout History" row).
+//  multi-segment polyline thumbnail per row. Unified Daylight/OLED Kinetic Coral
+//  styling for iPhone & iPad.
 //
 
 import MapKit
@@ -13,7 +13,9 @@ import SwiftUI
 
 struct WorkoutHistoryView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(SettingsStore.self) private var settings
+
     @Query(
         filter: #Predicate<WorkoutSession> { !$0.isInProgress },
         sort: \WorkoutSession.startedAt,
@@ -21,26 +23,37 @@ struct WorkoutHistoryView: View {
     ) private var sessions: [WorkoutSession]
 
     var body: some View {
+        let p = StepperPalette(isDark: colorScheme == .dark)
+
         NavigationStack {
             ZStack {
-                AppTheme.bgDark.ignoresSafeArea()
+                p.canvas.ignoresSafeArea()
+
                 if sessions.isEmpty {
-                    emptyState
-                } else {
-                    List {
-                        ForEach(sessions) { session in
-                            NavigationLink(value: session.id) {
-                                WorkoutRow(session: session)
-                            }
-                            .listRowBackground(Color.white.opacity(0.05))
-                            .listRowSeparator(.hidden)
-                        }
+                    ContentUnavailableView {
+                        Label("workout.history.empty.title", systemImage: "figure.walk.motion")
+                    } description: {
+                        Text("workout.history.empty.subtitle")
                     }
-                    .listStyle(.plain)
-                    .scrollContentBackground(.hidden)
+                } else {
+                    ScrollView(showsIndicators: false) {
+                        LazyVStack(spacing: 12) {
+                            ForEach(sessions) { session in
+                                NavigationLink(value: session.id) {
+                                    WorkoutRow(session: session)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .frame(maxWidth: 760)
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                    }
                 }
             }
             .navigationTitle(Text("workout.history.title"))
+            .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: UUID.self) { id in
                 if let session = sessions.first(where: { $0.id == id }) {
                     WorkoutDetailView(session: session)
@@ -48,91 +61,108 @@ struct WorkoutHistoryView: View {
             }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { dismiss() } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.title3)
-                            .foregroundStyle(.secondary)
-                    }
+                    Button("common.done") { dismiss() }
+                        .fontWeight(.semibold)
+                        .foregroundStyle(StepperPalette.coral)
                 }
             }
-        }
-    }
-
-    private var emptyState: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "figure.run.circle")
-                .font(.system(size: 64))
-                .foregroundStyle(AppTheme.neonGreen)
-            Text("workout.history.empty.title")
-                .font(.title3.bold())
-                .foregroundStyle(.white)
-            Text("workout.history.empty.subtitle")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 32)
         }
     }
 }
 
-private struct WorkoutRow: View {
-    let session: WorkoutSession
+struct WorkoutRow: View {
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(SettingsStore.self) private var settings
+    let session: WorkoutSession
 
     var body: some View {
-        HStack(spacing: 12) {
-            RoutePreviewShape(coordinates: session.routeSegments.flatMap { $0 })
-                .stroke(AppTheme.neonGreen, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-                .background(.ultraThinMaterial)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .frame(width: 64, height: 64)
-            VStack(alignment: .leading, spacing: 4) {
+        let p = StepperPalette(isDark: colorScheme == .dark)
+        let segments = session.routeSegments
+
+        HStack(spacing: 14) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(p.subtleSurface)
+                if segments.contains(where: { $0.count >= 2 }) {
+                    RoutePreviewShape(segments: segments)
+                        .stroke(
+                            StepperPalette.coral,
+                            style: StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round)
+                        )
+                        .padding(10)
+                } else {
+                    Image(systemName: session.activityType.icon)
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(StepperPalette.coral)
+                }
+            }
+            .frame(width: 60, height: 60)
+            .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 5) {
                 Text(session.title)
-                    .font(.headline)
-                    .foregroundStyle(.white)
+                    .font(.headline.weight(.bold))
+                    .fontDesign(.rounded)
+                    .foregroundStyle(p.primaryText)
                     .lineLimit(1)
-                HStack(spacing: 10) {
-                    Label(settings.distanceUnit.format(meters: session.distanceMeters),
-                          systemImage: "ruler")
+
+                HStack(spacing: 12) {
+                    Label(
+                        "\(settings.distanceUnit.format(meters: session.distanceMeters)) \(settings.distanceUnit.symbol)",
+                        systemImage: "ruler"
+                    )
                     Label(formatDuration(session.elapsedSeconds), systemImage: "clock")
                 }
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.footnote)
+                .monospacedDigit()
+                .foregroundStyle(p.secondaryText)
+
+                Text(session.startedAt, format: .dateTime.day().month().hour().minute())
+                    .font(.caption)
+                    .foregroundStyle(p.secondaryText)
             }
-            Spacer()
-            Text(session.startedAt, format: .dateTime.day().month().hour().minute())
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+
+            Spacer(minLength: 4)
+
+            Image(systemName: "chevron.right")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(p.secondaryText)
         }
-        .padding(.vertical, 6)
+        .stepperCard(cornerRadius: 20, padding: 12)
     }
 
     private func formatDuration(_ seconds: Double) -> String {
-        let total = Int(seconds)
+        let total = Int(max(0, seconds))
         let hours = total / 3600
         let mins = (total % 3600) / 60
         if hours > 0 {
-            return "\(hours)h \(mins)m"
+            return String(format: "%d:%02d", hours, mins)
         }
-        return "\(mins)m"
+        return String(format: "%d min", max(1, mins))
     }
 }
 
 struct WorkoutDetailView: View {
     let session: WorkoutSession
+
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.modelContext) private var modelContext
     @Environment(SettingsStore.self) private var settings
     @Environment(HealthKitManager.self) private var health
     @Environment(EcosystemSyncManager.self) private var ecosystemSync
     @Environment(FirestoreSyncService.self) private var firestoreSync
-    @Environment(\.modelContext) private var modelContext
+
     @State private var cameraPosition: MapCameraPosition = .automatic
     @State private var showDeleteConfirm = false
 
     var body: some View {
+        let p = StepperPalette(isDark: colorScheme == .dark)
+
         ZStack(alignment: .bottom) {
             map
-            summaryCard
+            summaryCard(palette: p)
+                .frame(maxWidth: 600)
         }
         .navigationTitle(session.title)
         .navigationBarTitleDisplayMode(.inline)
@@ -143,17 +173,18 @@ struct WorkoutDetailView: View {
                 } label: {
                     Image(systemName: "trash")
                 }
+                .accessibilityLabel(Text("workout.detail.delete.title"))
             }
         }
         .alert(Text("workout.detail.delete.title"), isPresented: $showDeleteConfirm) {
-            Button(role: .cancel) {} label: { Text("common.cancel") }
+            Button(role: .cancel) { } label: { Text("common.cancel") }
             Button(role: .destructive) {
                 let sessionID = session.id
                 let affectedDate = session.startedAt
                 let workoutUUID = session.healthKitWorkoutUUID
                 let energyUUID = session.healthKitEnergySampleUUID
                 let distanceUUID = session.healthKitDistanceSampleUUID
-                let activity = ActivityType(rawValue: session.activityRaw) ?? .walk
+                let activity = session.activityType
 
                 modelContext.delete(session)
                 try? modelContext.save()
@@ -178,21 +209,31 @@ struct WorkoutDetailView: View {
     private var map: some View {
         let segments = session.routeSegments
         let allCoords = segments.flatMap { $0 }
+
         return Map(position: $cameraPosition, interactionModes: .all) {
             ForEach(Array(segments.enumerated()), id: \.offset) { _, segment in
                 if segment.count >= 2 {
                     MapPolyline(coordinates: segment)
-                        .stroke(AppTheme.neonGreen, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
+                        .stroke(
+                            StepperPalette.coral,
+                            style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round)
+                        )
                 }
             }
             if let start = allCoords.first {
                 Annotation("", coordinate: start) {
-                    Circle().fill(AppTheme.neonGreen).frame(width: 12, height: 12)
+                    Circle()
+                        .fill(StepperPalette.emerald)
+                        .frame(width: 14, height: 14)
+                        .overlay(Circle().stroke(.white, lineWidth: 2))
                 }
             }
-            if let end = allCoords.last {
+            if let end = allCoords.last, allCoords.count > 1 {
                 Annotation("", coordinate: end) {
-                    Circle().fill(AppTheme.accentRed).frame(width: 12, height: 12)
+                    Circle()
+                        .fill(StepperPalette.coral)
+                        .frame(width: 14, height: 14)
+                        .overlay(Circle().stroke(.white, lineWidth: 2))
                 }
             }
         }
@@ -200,30 +241,45 @@ struct WorkoutDetailView: View {
         .ignoresSafeArea(edges: .bottom)
     }
 
-    private var summaryCard: some View {
-        HStack(spacing: 16) {
-            stat(title: "workout.record.distance",
-                 value: settings.distanceUnit.format(meters: session.distanceMeters))
-            stat(title: "workout.record.duration",
-                 value: formatDuration(session.elapsedSeconds))
-            stat(title: "workout.record.calories",
-                 value: "\(Int(session.caloriesKcal))")
+    private func summaryCard(palette p: StepperPalette) -> some View {
+        HStack(spacing: 12) {
+            stat(
+                title: "workout.record.distance",
+                value: "\(settings.distanceUnit.format(meters: session.distanceMeters)) \(settings.distanceUnit.symbol)",
+                palette: p
+            )
+            stat(
+                title: "workout.record.duration",
+                value: formatDuration(session.elapsedSeconds),
+                palette: p
+            )
+            stat(
+                title: "workout.record.calories",
+                value: "\(Int(session.caloriesKcal.rounded()))",
+                palette: p
+            )
         }
-        .padding(20)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24))
+        .stepperCard(cornerRadius: 24, padding: 16)
         .padding(16)
     }
 
-    @ViewBuilder
-    private func stat(title: LocalizedStringKey, value: String) -> some View {
+    private func stat(
+        title: LocalizedStringKey,
+        value: String,
+        palette p: StepperPalette
+    ) -> some View {
         VStack(spacing: 4) {
             Text(title)
-                .font(.caption2.bold())
-                .foregroundStyle(.white.opacity(0.6))
-                .textCase(.uppercase)
+                .font(.caption.weight(.semibold))
+                .fontDesign(.rounded)
+                .foregroundStyle(p.secondaryText)
             Text(value)
-                .font(.headline.monospacedDigit())
-                .foregroundStyle(.white)
+                .font(.headline.weight(.heavy))
+                .fontDesign(.rounded)
+                .monospacedDigit()
+                .foregroundStyle(p.primaryText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
         }
         .frame(maxWidth: .infinity)
     }
@@ -231,8 +287,8 @@ struct WorkoutDetailView: View {
     private func fitCamera() {
         let coords = session.routeSegments.flatMap { $0 }
         guard !coords.isEmpty else { return }
-        let lats = coords.map { $0.latitude }
-        let lons = coords.map { $0.longitude }
+        let lats = coords.map(\.latitude)
+        let lons = coords.map(\.longitude)
         guard let minLat = lats.min(), let maxLat = lats.max(),
               let minLon = lons.min(), let maxLon = lons.max() else { return }
         let center = CLLocationCoordinate2D(
@@ -247,7 +303,7 @@ struct WorkoutDetailView: View {
     }
 
     private func formatDuration(_ seconds: Double) -> String {
-        let total = Int(seconds)
+        let total = Int(max(0, seconds))
         let hours = total / 3600
         let mins = (total % 3600) / 60
         let secs = total % 60
@@ -258,31 +314,33 @@ struct WorkoutDetailView: View {
     }
 }
 
-/// Draws a polyline of normalised lat/lon coordinates inside the available
-/// rect. Cheap to render — used as a thumbnail in the history list instead
-/// of a full `Map` view per row.
-private struct RoutePreviewShape: Shape {
-    let coordinates: [CLLocationCoordinate2D]
+/// Draws multi-segment normalized lat/lon polylines inside the available rect
+/// without connecting across pause/resume breaks.
+struct RoutePreviewShape: Shape {
+    let segments: [[CLLocationCoordinate2D]]
 
     func path(in rect: CGRect) -> Path {
         var path = Path()
-        guard coordinates.count >= 2 else { return path }
-        let lats = coordinates.map { $0.latitude }
-        let lons = coordinates.map { $0.longitude }
+        let allCoords = segments.flatMap { $0 }
+        guard allCoords.count >= 2 else { return path }
+
+        let lats = allCoords.map(\.latitude)
+        let lons = allCoords.map(\.longitude)
         guard let minLat = lats.min(), let maxLat = lats.max(),
               let minLon = lons.min(), let maxLon = lons.max() else { return path }
         let dLat = max(maxLat - minLat, 1e-6)
         let dLon = max(maxLon - minLon, 1e-6)
 
-        for (idx, coord) in coordinates.enumerated() {
-            let x = CGFloat((coord.longitude - minLon) / dLon) * rect.width
-            // Latitudes increase northward but UIKit y grows downward.
-            let y = rect.height - CGFloat((coord.latitude - minLat) / dLat) * rect.height
-            let point = CGPoint(x: x, y: y)
-            if idx == 0 {
-                path.move(to: point)
-            } else {
-                path.addLine(to: point)
+        for segment in segments where segment.count >= 2 {
+            for (idx, coord) in segment.enumerated() {
+                let x = CGFloat((coord.longitude - minLon) / dLon) * rect.width
+                let y = rect.height - CGFloat((coord.latitude - minLat) / dLat) * rect.height
+                let point = CGPoint(x: x, y: y)
+                if idx == 0 {
+                    path.move(to: point)
+                } else {
+                    path.addLine(to: point)
+                }
             }
         }
         return path
