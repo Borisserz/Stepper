@@ -1,0 +1,143 @@
+// ============================================================================
+// ADDITIVE MASTER FIRESTORE RULES MERGE SNIPPET — STEPPER
+// ============================================================================
+// DO NOT DEPLOY THIS FILE STANDALONE!
+// Shared Firebase project: `serzhanovich-ecosystem-ce700`
+//
+// `Stepper/firebase.json` intentionally omits the `"firestore"` section so
+// Stepper can NEVER accidentally overwrite production rules for WorkoutTracker,
+// FoodTracker, FitRPG, or Yoga Coach.
+//
+// HOW TO MERGE:
+// 1. Open the master `firestore.rules` for `serzhanovich-ecosystem-ce700`
+//    (see `/Users/borisserzhanovich/projects/FoodTracker/firestore.rules` for
+//    the shared helper functions already defined: `isAuthenticated()`,
+//    `isOwner(userId)`, `hasRequiredFields(data, fields)`,
+//    `hasOnlyAllowedFields(data, fields)`, `validStringLength(data, field, minLen, maxLen)`).
+// 2. Paste the Stepper validator helper(s) into the "Domain Validators" section.
+// 3. Paste the "STEPPER RULES" `match` blocks immediately BEFORE the final
+//    root default-deny `match /{document=**} { allow read, write: if false; }`.
+// 4. Verify in Firebase Rules Simulator / Emulator, then publish ONLY from the
+//    master rules workflow after explicit approval.
+//
+// ISOLATION GUARANTEE:
+// - Touches ONLY `users/{userId}/stepper_workouts/{sessionId}` and
+//   `users/{userId}/stepper_ai_usage/{dayKey}`.
+// - Does NOT open or modify root `users/{userId}` or any sibling collections.
+// ============================================================================
+
+    // ------------------------------------------------------------------------
+    // STEPPER DOMAIN VALIDATORS (paste under Domain Validators in master rules)
+    // ------------------------------------------------------------------------
+
+    function isValidStepperUuid(value) {
+      return value is string
+             && value.matches('^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$');
+    }
+
+    function isValidStepperOptionalNumber(data, field, minVal, maxVal) {
+      return !(field in data)
+             || data[field] == null
+             || (data[field] is number
+                 && data[field] >= minVal
+                 && data[field] <= maxVal);
+    }
+
+    function isValidStepperOptionalString(data, field, maxLen) {
+      return !(field in data)
+             || data[field] == null
+             || (data[field] is string
+                 && data[field].size() <= maxLen);
+    }
+
+    function isValidStepperWorkout(data, sessionId) {
+      return isValidStepperUuid(sessionId)
+             && hasOnlyAllowedFields(data, [
+                  "id",
+                  "activityRaw",
+                  "title",
+                  "startedAt",
+                  "endedAt",
+                  "createdAt",
+                  "updatedAt",
+                  "distanceMeters",
+                  "elapsedSeconds",
+                  "caloriesKcal",
+                  "avgPaceSecPerKm",
+                  "elevationGainMeters",
+                  "encodedPolyline",
+                  "segmentBreaksJSON",
+                  "pointCount",
+                  "schemaVersion"
+                ])
+             && hasRequiredFields(data, [
+                  "id",
+                  "activityRaw",
+                  "title",
+                  "startedAt",
+                  "endedAt",
+                  "createdAt",
+                  "updatedAt",
+                  "distanceMeters",
+                  "elapsedSeconds",
+                  "caloriesKcal"
+                ])
+             && data.id is string
+             && data.id == sessionId
+             && data.activityRaw is string
+             && data.activityRaw in ["walk", "run", "hike", "ride"]
+             && validStringLength(data, "title", 1, 120)
+             && data.startedAt is timestamp
+             && data.endedAt is timestamp
+             && data.endedAt >= data.startedAt
+             && data.createdAt is timestamp
+             && data.updatedAt is timestamp
+             && data.distanceMeters is number
+             && data.distanceMeters >= 0
+             && data.distanceMeters <= 500000
+             && data.elapsedSeconds is number
+             && data.elapsedSeconds >= 0
+             && data.elapsedSeconds <= 259200
+             && data.caloriesKcal is number
+             && data.caloriesKcal >= 0
+             && data.caloriesKcal <= 25000
+             && isValidStepperOptionalNumber(data, "avgPaceSecPerKm", 1, 7200)
+             && isValidStepperOptionalNumber(data, "elevationGainMeters", 0, 20000)
+             && isValidStepperOptionalString(data, "encodedPolyline", 65536)
+             && isValidStepperOptionalString(data, "segmentBreaksJSON", 4096)
+             && (!("pointCount" in data)
+                 || data.pointCount == null
+                 || (data.pointCount is int
+                     && data.pointCount >= 0
+                     && data.pointCount <= 100000))
+             && (!("schemaVersion" in data)
+                 || (data.schemaVersion is int
+                     && data.schemaVersion >= 1
+                     && data.schemaVersion <= 10));
+    }
+
+    // =====================================================
+    // STEPPER RULES (paste immediately before default deny)
+    // =====================================================
+
+    // === Recorded GPS workouts (owner-only, compressed polyline <= 64 KB) ===
+    match /users/{userId}/stepper_workouts/{sessionId} {
+      allow read: if isOwner(userId);
+
+      allow create: if isOwner(userId)
+                    && isValidStepperWorkout(request.resource.data, sessionId);
+
+      allow update: if isOwner(userId)
+                    && isValidStepperWorkout(request.resource.data, sessionId)
+                    && request.resource.data.id == resource.data.id
+                    && request.resource.data.createdAt == resource.data.createdAt;
+
+      allow delete: if isOwner(userId);
+    }
+
+    // === Daily AI Coach fair-use quota counters (server-only Admin SDK writes) ===
+    match /users/{userId}/stepper_ai_usage/{dayKey} {
+      allow read: if isOwner(userId)
+                  && dayKey.matches('^\\d{4}-\\d{2}-\\d{2}$');
+      allow write: if false;
+    }

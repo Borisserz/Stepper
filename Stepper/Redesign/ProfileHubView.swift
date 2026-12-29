@@ -4,11 +4,10 @@
 //
 //  Tab 4 — «Профиль»:
 //  - Clean Athlete Profile Card + Animated 3D Pixar Max Goal Card (Profile_ThumbsUp)
-//  - Brushed-Titanium Stepper Pro Banner -> wired to real PremiumPaywallScreen (StoreKit 2)
-//  - 1-Tap Daily Step Goal Selector (6k / 8k / 10k / 12k) synced to @AppStorage("dailyStepGoal")
+//  - 1-Tap Daily Step Goal Selector (6k / 8k / 10k / 12k) synced to UserProfileStore
 //  - Live 3D Miniature Sneaker row -> Widgets & Dynamic Island Preview Sheet
 //  - Complete Apple-Review-Compliant Settings (Theme, Units, Language, Haptics, HealthKit,
-//    Workout History, Sign In with Apple, Sign Out, Account Deletion, Restore Purchases, Legal)
+//    Workout History, Sign In with Apple, Sign Out, Account Deletion, Legal)
 //
 
 import AuthenticationServices
@@ -19,19 +18,17 @@ struct ProfileHubView: View {
     @Environment(AccountManager.self) private var account
     @Environment(SettingsStore.self) private var settings
     @Environment(HealthKitManager.self) private var health
-    @Environment(SubscriptionManager.self) private var subscriptions
+    @Environment(UserProfileStore.self) private var userProfile
 
     @AppStorage("dailyStepGoal") private var dailyGoal: Double = 10000
     @AppStorage("stepper.appearanceMode") private var appearanceRaw: String = StepperAppearanceMode.auto.rawValue
 
-    @State private var showPaywall: Bool = false
     @State private var showWidgetsSheet: Bool = false
     @State private var showHistory: Bool = false
     @State private var showHub: Bool = false
     @State private var showDeleteConfirm: Bool = false
     @State private var isDeleting: Bool = false
     @State private var legalSheet: LegalSheetKind?
-    @State private var restoreAlertText: String?
 
     private let goalPresets: [(Int, String)] = [
         (6000, "6k"),
@@ -95,7 +92,7 @@ struct ProfileHubView: View {
                                 .foregroundStyle(p.secondaryText)
                         }
                         Spacer()
-                        Text(subscriptions.isPremium ? "PRO" : "Базовый")
+                        Text("Полный доступ")
                             .font(.system(size: 12, weight: .heavy, design: .rounded))
                             .foregroundStyle(StepperPalette.emerald)
                             .padding(.horizontal, 10)
@@ -113,61 +110,6 @@ struct ProfileHubView: View {
                         ],
                         pose: .profile
                     )
-
-                    // BRUSHED-TITANIUM STEPPER PRO BANNER (Wired to StoreKit 2 PremiumPaywallScreen!)
-                    if !subscriptions.isPremium {
-                        Button {
-                            triggerImpact(style: .medium)
-                            showPaywall = true
-                        } label: {
-                            HStack(spacing: 12) {
-                                VStack(alignment: .leading, spacing: 5) {
-                                    Text("STEPPER PRO · 7 ДНЕЙ БЕСПЛАТНО")
-                                        .font(.system(size: 10, weight: .heavy, design: .rounded))
-                                        .tracking(0.8)
-                                        .foregroundStyle(StepperPalette.coralGlow)
-                                    Text("4 3D-острова, Походка и AI-коуч")
-                                        .font(.system(size: 17, weight: .heavy, design: .rounded))
-                                        .foregroundStyle(.white)
-                                        .multilineTextAlignment(.leading)
-                                    HStack(spacing: 6) {
-                                        ForEach(["3D-острова", "Походка", "AI-коуч"], id: \.self) { tag in
-                                            Text(tag)
-                                                .font(.system(size: 10, weight: .bold, design: .rounded))
-                                                .foregroundStyle(Color.white.opacity(0.85))
-                                                .padding(.horizontal, 8)
-                                                .padding(.vertical, 4)
-                                                .background(Color.white.opacity(0.12), in: Capsule())
-                                        }
-                                    }
-                                }
-                                Spacer()
-                                Text("Открыть")
-                                    .font(.system(size: 13, weight: .heavy, design: .rounded))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 9)
-                                    .background(StepperPalette.coral, in: Capsule())
-                            }
-                            .padding(16)
-                            .background(
-                                LinearGradient(
-                                    colors: [
-                                        Color(red: 0.11, green: 0.115, blue: 0.145),
-                                        Color(red: 0.19, green: 0.135, blue: 0.115)
-                                    ],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                ),
-                                in: RoundedRectangle(cornerRadius: 24, style: .continuous)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                                    .strokeBorder(StepperPalette.pastelOat.opacity(0.18), lineWidth: 1)
-                            )
-                        }
-                        .buttonStyle(.plain)
-                    }
 
                     // 1-TAP DAILY STEP GOAL SELECTOR
                     VStack(alignment: .leading, spacing: 12) {
@@ -196,6 +138,7 @@ struct ProfileHubView: View {
                                     triggerImpact(style: .light)
                                     withAnimation(.spring(response: 0.35, dampingFraction: 0.78)) {
                                         dailyGoal = Double(target)
+                                        userProfile.dailyStepGoal = Double(target)
                                     }
                                 } label: {
                                     Text(title)
@@ -294,11 +237,6 @@ struct ProfileHubView: View {
         .fullScreenCover(isPresented: $showHub) {
             RoutesAndChallengesHub()
         }
-        .fullScreenCover(isPresented: $showPaywall) {
-            PremiumPaywallScreen {
-                showPaywall = false
-            }
-        }
         .sheet(item: $legalSheet) { kind in
             LegalSheet(kind: kind)
         }
@@ -313,14 +251,6 @@ struct ProfileHubView: View {
             Button("Отмена", role: .cancel) { }
         } message: {
             Text("Все облачные и локальные данные тренировок будут удалены без возможности восстановления.")
-        }
-        .alert("Покупки", isPresented: Binding(
-            get: { restoreAlertText != nil },
-            set: { if !$0 { restoreAlertText = nil } }
-        )) {
-            Button("ОК", role: .cancel) { restoreAlertText = nil }
-        } message: {
-            Text(restoreAlertText ?? "")
         }
     }
 
@@ -417,7 +347,7 @@ struct ProfileHubView: View {
 
     private func accountAndLegalCard(palette p: StepperPalette) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Аккаунт, подписка и документы")
+            Text("Аккаунт и документы")
                 .font(.system(size: 15, weight: .heavy, design: .rounded))
                 .foregroundStyle(p.primaryText)
 
@@ -425,7 +355,7 @@ struct ProfileHubView: View {
                 SignInWithAppleButton { request in
                     account.configureAppleRequest(request)
                 } onCompletion: { result in
-                    account.handleAppleResult(result)
+                    Task { await account.handleAppleResult(result) }
                 }
                 .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
                 .frame(height: 46)
@@ -455,23 +385,6 @@ struct ProfileHubView: View {
                     }
                     .disabled(isDeleting)
                 }
-            }
-
-            Button {
-                Task {
-                    await subscriptions.restore()
-                    if let err = subscriptions.lastError {
-                        restoreAlertText = err
-                    } else if subscriptions.isPremium {
-                        restoreAlertText = "Подписка Stepper Pro активна и восстановлена!"
-                    } else {
-                        restoreAlertText = "Активных покупок для этого Apple ID не найдено."
-                    }
-                }
-            } label: {
-                Label("Восстановить покупки", systemImage: "arrow.clockwise")
-                    .font(.system(size: 14, weight: .semibold, design: .rounded))
-                    .foregroundStyle(StepperPalette.wayfinderBlue)
             }
 
             Divider()

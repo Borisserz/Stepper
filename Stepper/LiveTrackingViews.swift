@@ -108,7 +108,7 @@ struct FriendChallengeCard: View {
 
 struct FriendRoutePreviewSheet: View {
     let route: FriendRoutePreview; let avatarColor: Color
-    @Environment(\.dismiss) var dismiss; @EnvironmentObject var routeManager: RouteManager
+    @Environment(\.dismiss) var dismiss
     var body: some View {
         ZStack {
             AppTheme.bgDark.ignoresSafeArea()
@@ -119,7 +119,7 @@ struct FriendRoutePreviewSheet: View {
                 VStack(spacing: 20) {
                     VStack(alignment: .leading, spacing: 5) { Text(route.title).font(.system(size: 32, weight: .black, design: .rounded)).foregroundColor(.white); Text(route.desc).font(.subheadline).foregroundColor(.gray) }.frame(maxWidth: .infinity, alignment: .leading)
                     HStack { VStack { Text("Дистанция").font(.caption).foregroundColor(.gray); Text(String(format: "%.1f км", route.distance)).font(.title2.bold()).foregroundColor(AppTheme.accentCyan) }; Spacer(); VStack { Text("Автор").font(.caption).foregroundColor(.gray); Image(systemName: "person.fill").font(.title2).foregroundColor(avatarColor) } }.padding().background(.ultraThinMaterial).cornerRadius(20).overlay(RoundedRectangle(cornerRadius: 20).stroke(AnyShapeStyle(AppTheme.glassGradient), lineWidth: 1))
-                    Button("Перейти на маршрут 🗺️") { triggerImpact(style: .heavy); let mappedRoute = CustomRoute(name: route.title, points: route.points, activity: .walk, distance: route.distance, isUserCreated: false, desc: route.desc, popularity: 1); routeManager.previewRoute = mappedRoute; routeManager.showLiveTracking = false }.font(.title3.bold()).padding().frame(maxWidth: .infinity).background(AppTheme.neonGreen).foregroundColor(.black).cornerRadius(20).buttonStyle(BouncyButton())
+                    Button("Закрыть") { triggerImpact(style: .medium); dismiss() }.font(.title3.bold()).padding().frame(maxWidth: .infinity).background(AppTheme.neonGreen).foregroundColor(.black).cornerRadius(20).buttonStyle(BouncyButton())
                 }.padding(25).background(.ultraThinMaterial).cornerRadius(30).overlay(RoundedRectangle(cornerRadius: 30).stroke(avatarColor.opacity(0.3), lineWidth: 1)).padding(.bottom, 20)
             }
         }

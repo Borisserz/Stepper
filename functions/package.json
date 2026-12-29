@@ -1,0 +1,16 @@
+{
+  "name": "stepper-ai-proxy",
+  "description": "Isolated OpenRouter AI Coach proxy and scoped user data deletion for Stepper on serzhanovich-ecosystem-ce700",
+  "engines": {
+    "node": "22"
+  },
+  "main": "index.js",
+  "scripts": {
+    "test": "node --test test_proxy.js"
+  },
+  "dependencies": {
+    "firebase-admin": "^12.6.0",
+    "firebase-functions": "^5.1.0"
+  },
+  "private": true
+}

@@ -74,10 +74,12 @@ struct ExpeditionsIslandsSheet: View {
     }
 
     private var walkedKm: Double {
+        if health.lifetimeDistanceMeters > 0 {
+            return health.lifetimeDistanceMeters / 1000.0
+        }
         let recentSteps = health.recentDailySteps.values.reduce(0, +)
         let today = health.todaySteps ?? 0
         let totalSteps = max(recentSteps, today)
-        // Average stride ~0.74m -> real cumulative km walked!
         return (totalSteps * 0.74) / 1000.0
     }
 

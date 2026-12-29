@@ -14,10 +14,10 @@ import SwiftUI
 
 struct WalkGPSTabView: View {
     @Environment(\.colorScheme) private var colorScheme
-    @EnvironmentObject private var routeManager: RouteManager
     @Environment(HealthKitManager.self) private var health
     @Environment(SettingsStore.self) private var settings
-    @StateObject private var locManager = LocationManager()
+    @Environment(LocationManager.self) private var locManager
+    @Environment(WorkoutRecorder.self) private var recorder
 
     @State private var cameraPosition: MapCameraPosition = .userLocation(fallback: .automatic)
     @State private var isSatelliteMode: Bool = false
@@ -25,14 +25,14 @@ struct WalkGPSTabView: View {
     @State private var showRecordWorkout: Bool = false
     @State private var showExpeditions: Bool = false
     @State private var showHub: Bool = false
-    @State private var headingDeg: Double = 62
 
-    private var userCoord: CLLocationCoordinate2D {
-        locManager.location?.coordinate ?? CLLocationCoordinate2D(latitude: 55.731, longitude: 37.603)
+    private var userCoord: CLLocationCoordinate2D? {
+        locManager.location?.coordinate
     }
 
-    private var rivalCoord: CLLocationCoordinate2D {
-        CLLocationCoordinate2D(latitude: userCoord.latitude + 0.0012, longitude: userCoord.longitude + 0.0014)
+    private var rivalCoord: CLLocationCoordinate2D? {
+        guard let userCoord else { return nil }
+        return CLLocationCoordinate2D(latitude: userCoord.latitude + 0.0012, longitude: userCoord.longitude + 0.0014)
     }
 
     var body: some View {
@@ -44,17 +44,19 @@ struct WalkGPSTabView: View {
                 ZStack {
                     Map(position: $cameraPosition, interactionModes: .all) {
                         UserAnnotation()
-                        Annotation("Макс", coordinate: rivalCoord) {
-                            VStack(spacing: 2) {
-                                MaxMascot3DView(pose: .walk, interactive: false, isMapRunner: true)
-                                    .frame(width: 58, height: 68)
-                                Text("Макс")
-                                    .font(.system(size: 10, weight: .heavy, design: .rounded))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 3)
-                                    .background(StepperPalette.coral, in: Capsule())
-                                    .shadow(color: StepperPalette.coral.opacity(0.45), radius: 5)
+                        if let rivalCoord {
+                            Annotation("Макс", coordinate: rivalCoord) {
+                                VStack(spacing: 2) {
+                                    MaxMascot3DView(pose: .walk, interactive: false, isMapRunner: true)
+                                        .frame(width: 58, height: 68)
+                                    Text("Макс")
+                                        .font(.system(size: 10, weight: .heavy, design: .rounded))
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 3)
+                                        .background(StepperPalette.coral, in: Capsule())
+                                        .shadow(color: StepperPalette.coral.opacity(0.45), radius: 5)
+                                }
                             }
                         }
                     }
@@ -77,7 +79,11 @@ struct WalkGPSTabView: View {
                             Button {
                                 triggerImpact(style: .light)
                                 withAnimation {
-                                    cameraPosition = .camera(MapCamera(centerCoordinate: userCoord, distance: 700, heading: 0, pitch: 45))
+                                    if let userCoord {
+                                        cameraPosition = .camera(MapCamera(centerCoordinate: userCoord, distance: 700, heading: 0, pitch: 45))
+                                    } else {
+                                        cameraPosition = .userLocation(fallback: .automatic)
+                                    }
                                 }
                             } label: {
                                 Image(systemName: "location.fill")
@@ -107,7 +113,7 @@ struct WalkGPSTabView: View {
 
                         HStack {
                             Spacer()
-                            WayfinderCompassView(headingDegrees: headingDeg, size: 50)
+                            WayfinderCompassView(headingDegrees: locManager.headingDegrees ?? 0, size: 50)
                                 .padding(.trailing, 14)
                                 .padding(.bottom, 12)
                         }
@@ -253,9 +259,17 @@ struct WalkGPSTabView: View {
         }
         .onAppear {
             locManager.requestAuth()
+            if recorder.state == .idle {
+                locManager.setMode(.mapPreview)
+            }
+        }
+        .onDisappear {
+            if recorder.state == .idle {
+                locManager.setMode(.idle)
+            }
         }
         .fullScreenCover(isPresented: $showRecordWorkout) {
-            RecordWorkoutView()
+            RecordWorkoutView(initialActivity: selectedActivity)
         }
         .sheet(isPresented: $showExpeditions) {
             ExpeditionsIslandsSheet()

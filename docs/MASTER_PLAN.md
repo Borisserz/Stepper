@@ -1,5 +1,17 @@
 # Stepper — Мастер-план доработки до продуктового максимума (App Store Featured Level)
 
+## Approved Decision Log (2026-12-29)
+
+Зафиксированные Борисом решения, определяющие реализацию всех волн:
+
+- **1A — Бэкенд AI-коуча:** Изолированная Firebase Cloud Function codebase `"stepper"` (`stepperAiProxy` + `stepperDeleteUserData`) в `serzhanovich-ecosystem-ce700` поверх существующего `OPENROUTER_API_KEY` (`:free` primary + бюджетный `deepseek/deepseek-chat` fallback, SSE-стриминг, App Check + Firebase Auth + строгая серверная квота `20` сообщ./день UTC, `firebase.json` строго без ключа `"firestore"`).
+- **2A — Поддержка iPad:** Universal (`TARGETED_DEVICE_FAMILY = "1,2"`) с адаптивными iPad-лейаутами.
+- **3A — Провайдеры входа и бренд:** Только **Sign in with Apple + Guest** (без Google Sign-In), единый публичный бренд **`Stepper`** (`CFBundleDisplayName = Stepper`, без `footstepeR`/`footstepeRR` в UI и legal-документах).
+- **4 = Full Free — Монетизация и поддержка:** Приложение **100% Free** (StoreKit 2, подписки, paywall, `SubscriptionManager`, `PremiumPaywallScreen`, `Stepper.storekit` и `docs/storekit-setup.md` полностью удалены; все функции открыты всем пользователям; fair-use лимит AI-коуча `20` сообщ./день). Официальный email поддержки: **`barys.serzhanovich@gmail.com`**.
+- **5A — Интеграция с соседними приложениями:** Точечные патчи в `FoodTracker` (отдельная строка `"Stepper"` в `BurnedDetailsCard`, чтение `stepper_activity_*` с нулевым двойным счётом, `stepper://` в `LSApplicationQueriesSchemes`) и `WorkoutTracker` (карточка `Stepper` в `SisterAppsCatalog` + `stepper://`).
+
+---
+
 ## Goal Description
 
 Довести iOS-приложение **Stepper** (`/Users/borisserzhanovich/projects/Stepper`, текущая база: `feature/ecosystem-sync-and-docs` поверх коммита коллеги `193e83d`) от стадии **Alpha / Pre-Beta (~48%)** до флагманского продукта уровня App Store Featured, глубоко интегрированного в экосистему `Stepper ↔ FoodTracker ↔ WorkoutTracker` (`serzhanovich-ecosystem-ce700`, общая App Group `group.com.borisdev.WorkoutTracker`).
@@ -44,9 +56,9 @@ flowchart LR
 
 ---
 
-## Open Questions
+## Open Questions *(Resolved — see Approved Decision Log above: `1A, 2A, 3A, 4=Full Free, 5A`)*
 
-Перед стартом Wave 1 зафиксируй решения по **5 развилкам** (можно ответить просто цифрами/буквами, например: `1A, 2A, 3A, 4A, 5A`):
+Историческая фиксация 5 развилок, по которым приняты решения **`1A, 2A, 3A, 4 = Full Free, 5A`**:
 
 1. **Бэкенд AI-коуча:**
    - **1A (Рекомендую):** Изолированная Cloud Function `"stepper"` (`stepperAiProxy`) в `serzhanovich-ecosystem-ce700` поверх уже существующего `OPENROUTER_API_KEY` (SSE-стриминг, серверные квоты Free 5 / Pro 50 сообщ./день, Remote Config kill-switch, ~\$0.0001/запрос, нулевой риск счёта Vertex AI).

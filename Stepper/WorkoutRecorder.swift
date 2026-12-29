@@ -2,15 +2,17 @@
 //  WorkoutRecorder.swift
 //  Stepper
 //
-//  Owns the lifecycle of a single in-progress GPS workout: collects location
-//  samples, accumulates distance/duration, supports pause/resume, persists to
-//  SwiftData, writes deduplicated `HKWorkout` + `HKWorkoutRoute` via the
-//  shared `HKHealthStore`, and updates `EcosystemSyncManager`.
+//  Production GPS workout engine with:
+//  - Constructor DI (LocationManager, HealthKitManager, PedometerService, EcosystemSync, CloudSync, UserProfileStore)
+//  - Batch GPS filtering via `GPSLocationFilter` (accuracy <= 30m, age <= 10s, teleport guard)
+//  - Pause/resume segment breaks so maps never draw straight lines over paused gaps
+//  - Filtered positive elevation gain calculation
+//  - Periodic SwiftData crash-recovery checkpoints every 20s or 25 points (`isInProgress = true`)
 //
 
 import CoreLocation
 import Foundation
-import HealthKit
+import Observation
 import SwiftData
 import SwiftUI
 
@@ -23,12 +25,11 @@ final class WorkoutRecorder {
         case paused
     }
 
-    /// Minimum moving duration required before exporting a workout to Apple Health.
-    nonisolated static let minimumHealthKitDurationSeconds: Double = 60.0
-    /// Default fallback body mass (kg) when neither Apple Health nor local onboarding weight exists.
     nonisolated static let defaultFallbackWeightKg: Double = 75.0
+    nonisolated static let checkpointIntervalSeconds: TimeInterval = 20.0
+    nonisolated static let checkpointPointBatchSize: Int = 25
 
-    // MARK: - Public state (observed by UI)
+    // MARK: - Public Observable State
 
     private(set) var state: State = .idle
     private(set) var activity: ActivityType = .walk
@@ -36,118 +37,233 @@ final class WorkoutRecorder {
     private(set) var distanceMeters: Double = 0
     /// Moving time excluding paused intervals.
     private(set) var elapsedSeconds: Double = 0
-    /// Most recent instantaneous speed in m/s (smoothed via location.speed).
+    /// Filtered cumulative positive altitude gain in metres.
+    private(set) var elevationGainMeters: Double = 0
+    /// Most recent instantaneous speed in m/s.
     private(set) var currentSpeedMps: Double = 0
+    /// Continuous route polyline segments split across pause/resume boundaries.
+    private(set) var routeSegments: [[CLLocationCoordinate2D]] = []
     /// Last surfaced error.
     var lastError: String?
 
+    // MARK: - Injected Dependencies
+
+    @ObservationIgnored private let locationManager: LocationManager
+    @ObservationIgnored private let healthManager: HealthKitManager
+    @ObservationIgnored private let pedometer: PedometerService
+    @ObservationIgnored private let ecosystemSync: any EcosystemSyncing
+    @ObservationIgnored private let cloudSync: any WorkoutCloudSyncing
+    @ObservationIgnored private let userProfile: UserProfileStore
+    @ObservationIgnored private let locationFilter: GPSLocationFilter
+
     // MARK: - Internals
 
-    private var locations: [CLLocation] = []
-    private var lastTickAt: Date?
-    private var clock: Timer?
+    @ObservationIgnored private var activeSessionID: UUID = UUID()
+    @ObservationIgnored private var locations: [CLLocation] = []
+    @ObservationIgnored private var segmentBreaks: [Int] = []
+    @ObservationIgnored private var pendingSegmentBreak: Bool = false
+    @ObservationIgnored private var lastElevationAnchorMeters: Double?
+    @ObservationIgnored private var lastTickAt: Date?
+    @ObservationIgnored private var lastCheckpointAt: Date = .distantPast
+    @ObservationIgnored private var pointsSinceLastCheckpoint: Int = 0
+    @ObservationIgnored private var persistedLocationCount: Int = 0
+    @ObservationIgnored private var checkpointSession: WorkoutSession?
+    @ObservationIgnored private weak var checkpointContext: ModelContext?
+    @ObservationIgnored private var clock: Timer?
 
-    private weak var healthManager: HealthKitManager?
-    private nonisolated let store: HKHealthStore
-
-    init(healthManager: HealthKitManager? = nil) {
+    init(
+        locationManager: LocationManager,
+        healthManager: HealthKitManager,
+        pedometer: PedometerService,
+        ecosystemSync: any EcosystemSyncing,
+        cloudSync: any WorkoutCloudSyncing,
+        userProfile: UserProfileStore,
+        locationFilter: GPSLocationFilter = GPSLocationFilter()
+    ) {
+        self.locationManager = locationManager
         self.healthManager = healthManager
-        self.store = healthManager?.store ?? HKHealthStore()
+        self.pedometer = pedometer
+        self.ecosystemSync = ecosystemSync
+        self.cloudSync = cloudSync
+        self.userProfile = userProfile
+        self.locationFilter = locationFilter
+
+        self.locationManager.onLocationBatch = { [weak self] batch in
+            self?.ingest(batch: batch)
+        }
     }
 
-    // MARK: - Convenience getters for the UI
+    // MARK: - Derived Metrics
 
     var paceSecPerKm: Double? {
         guard distanceMeters > 0 else { return nil }
         return elapsedSeconds / (distanceMeters / 1000.0)
     }
 
-    /// Resolves real body weight (Apple Health `.bodyMass` → persisted `userWeight` → 75 kg fallback).
     var effectiveBodyWeightKg: Double {
-        if let hkKg = healthManager?.latestBodyMassKg, hkKg > 20 {
+        if let hkKg = healthManager.latestBodyMassKg, hkKg > 20 {
             return hkKg
         }
-        let storedWeight = UserDefaults.standard.double(forKey: "userWeight")
-        if storedWeight > 20 {
-            return storedWeight
+        if userProfile.weightKg > 20 {
+            return userProfile.weightKg
         }
         return Self.defaultFallbackWeightKg
     }
 
     /// Standard ACSM MET calorie rate: `(MET * 3.5 * weightKg) / (200 * 60)` kcal/sec.
     private var kcalPerSecond: Double {
-        let met: Double
-        switch activity {
-        case .walk: met = 3.5
-        case .run: met = 9.0
-        case .hike: met = 5.5
-        case .ride: met = 6.8
-        }
-        return (met * 3.5 * effectiveBodyWeightKg) / (200.0 * 60.0)
+        (activity.met * 3.5 * effectiveBodyWeightKg) / (200.0 * 60.0)
     }
 
     var caloriesKcal: Double { kcalPerSecond * elapsedSeconds }
 
     // MARK: - Lifecycle
 
-    func start(activity: ActivityType) {
+    func start(activity: ActivityType, in context: ModelContext? = nil) {
         guard state == .idle else { return }
+        self.activeSessionID = UUID()
         self.activity = activity
         self.startedAt = Date()
         self.distanceMeters = 0
         self.elapsedSeconds = 0
+        self.elevationGainMeters = 0
         self.currentSpeedMps = 0
         self.locations.removeAll()
+        self.segmentBreaks.removeAll()
+        self.routeSegments.removeAll()
+        self.pendingSegmentBreak = false
+        self.lastElevationAnchorMeters = nil
         self.lastTickAt = Date()
+        self.lastCheckpointAt = Date()
+        self.pointsSinceLastCheckpoint = 0
+        self.persistedLocationCount = 0
+        self.checkpointSession = nil
+        self.checkpointContext = context
+        self.lastError = nil
         self.state = .recording
+
+        locationManager.setMode(.recording)
+        if !pedometer.isActive {
+            pedometer.startLiveUpdates()
+        }
         startClock()
+        if let context {
+            writeCheckpoint(in: context)
+        }
     }
 
     func pause() {
         guard state == .recording else { return }
+        tick()
         state = .paused
+        pendingSegmentBreak = !locations.isEmpty
         stopClock()
+        if let context = checkpointContext {
+            writeCheckpoint(in: context)
+        }
     }
 
     func resume() {
         guard state == .paused else { return }
         lastTickAt = Date()
         state = .recording
+        locationManager.setMode(.recording)
         startClock()
     }
 
-    /// Stops the recorder, persists to SwiftData, exports to HealthKit with overlap & sync dedup,
-    /// updates `EcosystemSyncManager`, and pushes to Firestore.
+    /// Restores an interrupted `isInProgress == true` SwiftData session into `.paused`
+    /// so the user can review and resume cleanly without losing previously recorded points.
+    func resumeInterruptedSession(_ session: WorkoutSession, in context: ModelContext) {
+        guard state == .idle else { return }
+        let sorted = session.sortedLocations
+        let restoredLocations = sorted.map(\.clLocation)
+
+        self.activeSessionID = session.id
+        self.activity = session.activityType
+        self.startedAt = session.startedAt
+        self.distanceMeters = session.distanceMeters
+        self.elapsedSeconds = session.elapsedSeconds
+        self.elevationGainMeters = session.elevationGainMeters
+        self.currentSpeedMps = 0
+        self.locations = restoredLocations
+        self.segmentBreaks = session.segmentBreaks
+        self.pendingSegmentBreak = !restoredLocations.isEmpty
+        self.lastElevationAnchorMeters = restoredLocations.last?.altitude
+        self.persistedLocationCount = sorted.count
+        self.pointsSinceLastCheckpoint = 0
+        self.lastCheckpointAt = Date()
+        self.checkpointSession = session
+        self.checkpointContext = context
+        self.lastError = nil
+        self.state = .paused
+
+        rebuildRouteSegments()
+        locationManager.setMode(.recording)
+    }
+
+    /// Permanently deletes an interrupted checkpoint session without saving it.
+    func discardInterruptedSession(_ session: WorkoutSession, in context: ModelContext) {
+        context.delete(session)
+        try? context.save()
+    }
+
     @discardableResult
     func stop(savingTo context: ModelContext?) async -> WorkoutSession? {
         guard state != .idle else { return nil }
+        if state == .recording {
+            tick()
+        }
         let endedAt = Date()
         stopClock()
+        locationManager.setMode(.idle)
 
         let started = startedAt ?? endedAt
-        let sessionID = UUID()
-        let summary = SummarySnapshot(
-            sessionID: sessionID,
-            activity: activity,
-            startedAt: started,
-            endedAt: endedAt,
-            distanceMeters: distanceMeters,
-            elapsedSeconds: elapsedSeconds,
-            caloriesKcal: caloriesKcal,
-            paceSecPerKm: paceSecPerKm,
-            locations: locations
-        )
+        let sessionID = activeSessionID
+        let finalActivity = activity
+        let finalDistance = distanceMeters
+        let finalElapsed = elapsedSeconds
+        let finalCalories = caloriesKcal
+        let finalElevation = elevationGainMeters
+        let finalPace = paceSecPerKm
+        let finalLocations = locations
+        let finalBreaks = segmentBreaks
+        let existingCheckpoint = checkpointSession
+        let existingPersistedCount = persistedLocationCount
+        let targetContext = context ?? checkpointContext
 
-        // Reset live state so the UI flips back to idle immediately.
-        state = .idle
-        startedAt = nil
+        resetLiveState()
 
         var saved: WorkoutSession?
-        if let context {
-            saved = persistLocally(summary, in: context)
+        if let targetContext {
+            saved = finalizeLocalSession(
+                existing: existingCheckpoint,
+                existingPersistedCount: existingPersistedCount,
+                sessionID: sessionID,
+                activity: finalActivity,
+                startedAt: started,
+                endedAt: endedAt,
+                distanceMeters: finalDistance,
+                elapsedSeconds: finalElapsed,
+                caloriesKcal: finalCalories,
+                elevationGainMeters: finalElevation,
+                paceSecPerKm: finalPace,
+                locations: finalLocations,
+                segmentBreaks: finalBreaks,
+                in: targetContext
+            )
         }
 
-        let hkOutcome = await writeToHealth(summary)
+        let hkRequest = WorkoutSaveRequest(
+            sessionID: sessionID,
+            activity: finalActivity,
+            startedAt: started,
+            endedAt: endedAt,
+            distanceMeters: finalDistance,
+            elapsedSeconds: finalElapsed,
+            caloriesKcal: finalCalories,
+            samples: finalLocations.map(WorkoutLocationSample.init(location:))
+        )
+        let hkOutcome = await healthManager.saveWorkout(hkRequest)
         if let errorMessage = hkOutcome.errorMessage {
             lastError = errorMessage
         }
@@ -157,61 +273,123 @@ final class WorkoutRecorder {
             saved.healthKitEnergySampleUUID = hkOutcome.energySampleUUID
             saved.healthKitDistanceSampleUUID = hkOutcome.distanceSampleUUID
             saved.healthKitSyncSkippedReason = hkOutcome.skippedReason
-            if let context {
+            saved.updatedAt = Date()
+            if let targetContext {
                 do {
-                    try context.save()
+                    try targetContext.save()
                 } catch {
                     lastError = error.localizedDescription
                 }
-                EcosystemSyncManager.shared.recomputeStepperDailyWorkouts(for: summary.startedAt, in: context)
+                ecosystemSync.recomputeStepperDailyWorkouts(for: started, in: targetContext)
             }
+            let dto = saved.toDTO()
+            await cloudSync.push(dto)
         }
 
-        await pushToFirestore(saved)
         return saved
     }
 
-    private func pushToFirestore(_ session: WorkoutSession?) async {
-        guard let session else { return }
-        await FirestoreSyncService.shared.push(session)
-    }
-
-    /// Discards the in-progress recording without writing anything.
-    func discard() {
+    /// Discards the active recording and removes any in-progress SwiftData checkpoint.
+    func discard(in context: ModelContext? = nil) {
         stopClock()
-        state = .idle
-        startedAt = nil
-        locations.removeAll()
-        distanceMeters = 0
-        elapsedSeconds = 0
+        locationManager.setMode(.idle)
+        if let checkpoint = checkpointSession, let targetContext = context ?? checkpointContext {
+            targetContext.delete(checkpoint)
+            try? targetContext.save()
+        }
+        resetLiveState()
     }
 
-    // MARK: - Sample ingestion
+    // MARK: - Batch GPS Ingestion
 
     func ingest(_ location: CLLocation) {
-        guard state == .recording else { return }
-        guard location.horizontalAccuracy > 0,
-              location.horizontalAccuracy < 50,
-              abs(location.timestamp.timeIntervalSinceNow) < 10 else { return }
+        ingest(batch: [location])
+    }
 
-        if let last = locations.last {
-            let delta = location.distance(from: last)
-            // Reject teleports and parked-GPS jitter under 1 m.
-            if delta > 1 && delta < 200 {
-                distanceMeters += delta
+    func ingest(batch: [CLLocation], now: Date = Date()) {
+        guard state == .recording, !batch.isEmpty else { return }
+
+        // After a pause/resume break, do not reject the first resumed fix based on distance
+        // from the pre-pause fix; treat it as the anchor of the new segment.
+        let continuityAnchor = pendingSegmentBreak ? nil : locations.last
+        let accepted = locationFilter.filter(
+            batch: batch,
+            lastAccepted: continuityAnchor,
+            activity: activity,
+            now: now
+        )
+        guard !accepted.isEmpty else { return }
+
+        for (index, loc) in accepted.enumerated() {
+            if pendingSegmentBreak && index == 0 {
+                if !locations.isEmpty {
+                    segmentBreaks.append(locations.count)
+                }
+                pendingSegmentBreak = false
+                lastElevationAnchorMeters = loc.verticalAccuracy > 0 && loc.verticalAccuracy <= 20 ? loc.altitude : nil
+            } else if let prev = locations.last {
+                distanceMeters += loc.distance(from: prev)
+                accumulateElevationGain(from: loc)
+            } else {
+                lastElevationAnchorMeters = loc.verticalAccuracy > 0 && loc.verticalAccuracy <= 20 ? loc.altitude : nil
             }
+
+            locations.append(loc)
+            currentSpeedMps = max(0, loc.speed)
+            pointsSinceLastCheckpoint += 1
         }
-        locations.append(location)
-        currentSpeedMps = max(0, location.speed)
+
+        rebuildRouteSegments()
+        maybeWriteCheckpoint()
     }
 
     // MARK: - Internals
 
+    private func resetLiveState() {
+        state = .idle
+        startedAt = nil
+        distanceMeters = 0
+        elapsedSeconds = 0
+        elevationGainMeters = 0
+        currentSpeedMps = 0
+        locations.removeAll()
+        segmentBreaks.removeAll()
+        routeSegments.removeAll()
+        pendingSegmentBreak = false
+        lastElevationAnchorMeters = nil
+        lastTickAt = nil
+        pointsSinceLastCheckpoint = 0
+        persistedLocationCount = 0
+        checkpointSession = nil
+        checkpointContext = nil
+    }
+
+    private func accumulateElevationGain(from location: CLLocation) {
+        guard location.verticalAccuracy > 0, location.verticalAccuracy <= 20 else { return }
+        if let anchor = lastElevationAnchorMeters {
+            let deltaAlt = location.altitude - anchor
+            if deltaAlt >= 1.5 {
+                elevationGainMeters += deltaAlt
+                lastElevationAnchorMeters = location.altitude
+            } else if deltaAlt <= -1.5 {
+                lastElevationAnchorMeters = location.altitude
+            }
+        } else {
+            lastElevationAnchorMeters = location.altitude
+        }
+    }
+
+    private func rebuildRouteSegments() {
+        let coords = locations.map(\.coordinate)
+        routeSegments = WorkoutSession.splitCoordinates(coords, breaks: segmentBreaks)
+    }
+
     private func startClock() {
         stopClock()
         clock = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-            let recorder = self
-            Task { @MainActor in recorder?.tick() }
+            Task { @MainActor [weak self] in
+                self?.tick()
+            }
         }
     }
 
@@ -224,57 +402,77 @@ final class WorkoutRecorder {
         guard state == .recording else { return }
         let now = Date()
         if let last = lastTickAt {
-            elapsedSeconds += now.timeIntervalSince(last)
+            elapsedSeconds += max(0, now.timeIntervalSince(last))
         }
         lastTickAt = now
+        maybeWriteCheckpoint(now: now)
     }
 
-    // MARK: - Persistence
+    // MARK: - SwiftData Checkpointing & Finalization
 
-    private struct SummarySnapshot: @unchecked Sendable {
-        let sessionID: UUID
-        let activity: ActivityType
-        let startedAt: Date
-        let endedAt: Date
-        let distanceMeters: Double
-        let elapsedSeconds: Double
-        let caloriesKcal: Double
-        let paceSecPerKm: Double?
-        let locations: [CLLocation]
+    private func maybeWriteCheckpoint(now: Date = Date()) {
+        guard let context = checkpointContext else { return }
+        let timeElapsed = now.timeIntervalSince(lastCheckpointAt) >= Self.checkpointIntervalSeconds
+        let enoughPoints = pointsSinceLastCheckpoint >= Self.checkpointPointBatchSize
+        guard timeElapsed || enoughPoints else { return }
+        writeCheckpoint(in: context, now: now)
     }
 
-    private struct HealthKitWriteOutcome: Sendable {
-        let workoutUUID: String?
-        let energySampleUUID: String?
-        let distanceSampleUUID: String?
-        let skippedReason: String?
-        let errorMessage: String?
-
-        nonisolated static func skipped(_ reason: String) -> HealthKitWriteOutcome {
-            HealthKitWriteOutcome(
-                workoutUUID: nil,
-                energySampleUUID: nil,
-                distanceSampleUUID: nil,
-                skippedReason: reason,
-                errorMessage: nil
+    private func writeCheckpoint(in context: ModelContext, now: Date = Date()) {
+        let started = startedAt ?? now
+        let session: WorkoutSession
+        if let existing = checkpointSession {
+            session = existing
+        } else {
+            let created = WorkoutSession(
+                id: activeSessionID,
+                activityRaw: activity.rawValue,
+                startedAt: started,
+                endedAt: now,
+                updatedAt: now,
+                distanceMeters: distanceMeters,
+                elapsedSeconds: elapsedSeconds,
+                caloriesKcal: caloriesKcal,
+                elevationGainMeters: elevationGainMeters,
+                avgPaceSecPerKm: paceSecPerKm,
+                title: Self.defaultTitle(for: activity, at: started),
+                encodedPolyline: PolylineCodec.encode(locations.map(\.coordinate)),
+                segmentBreaksJSON: WorkoutSession.encodeSegmentBreaks(segmentBreaks),
+                isInProgress: true
             )
+            context.insert(created)
+            checkpointSession = created
+            session = created
+        }
+
+        session.endedAt = now
+        session.updatedAt = now
+        session.distanceMeters = distanceMeters
+        session.elapsedSeconds = elapsedSeconds
+        session.caloriesKcal = caloriesKcal
+        session.elevationGainMeters = elevationGainMeters
+        session.avgPaceSecPerKm = paceSecPerKm
+        session.encodedPolyline = PolylineCodec.encode(locations.map(\.coordinate))
+        session.segmentBreaksJSON = WorkoutSession.encodeSegmentBreaks(segmentBreaks)
+        session.isInProgress = true
+
+        appendUnsavedLocations(to: session, in: context)
+
+        do {
+            try context.save()
+            lastCheckpointAt = now
+            pointsSinceLastCheckpoint = 0
+        } catch {
+            #if DEBUG
+            print("[WorkoutRecorder] checkpoint save failed: \(error.localizedDescription)")
+            #endif
         }
     }
 
-    private func persistLocally(_ s: SummarySnapshot, in context: ModelContext) -> WorkoutSession {
-        let session = WorkoutSession(
-            id: s.sessionID,
-            activityRaw: s.activity.rawValue,
-            startedAt: s.startedAt,
-            endedAt: s.endedAt,
-            distanceMeters: s.distanceMeters,
-            elapsedSeconds: s.elapsedSeconds,
-            caloriesKcal: s.caloriesKcal,
-            avgPaceSecPerKm: s.paceSecPerKm,
-            title: Self.defaultTitle(for: s.activity, at: s.startedAt)
-        )
-        context.insert(session)
-        for loc in s.locations {
+    private func appendUnsavedLocations(to session: WorkoutSession, in context: ModelContext) {
+        guard persistedLocationCount < locations.count else { return }
+        for index in persistedLocationCount..<locations.count {
+            let loc = locations[index]
             let sample = WorkoutLocation(
                 latitude: loc.coordinate.latitude,
                 longitude: loc.coordinate.longitude,
@@ -287,6 +485,81 @@ final class WorkoutRecorder {
             session.locations.append(sample)
             context.insert(sample)
         }
+        persistedLocationCount = locations.count
+    }
+
+    // swiftlint:disable:next function_parameter_count
+    private func finalizeLocalSession(
+        existing: WorkoutSession?,
+        existingPersistedCount: Int,
+        sessionID: UUID,
+        activity: ActivityType,
+        startedAt: Date,
+        endedAt: Date,
+        distanceMeters: Double,
+        elapsedSeconds: Double,
+        caloriesKcal: Double,
+        elevationGainMeters: Double,
+        paceSecPerKm: Double?,
+        locations: [CLLocation],
+        segmentBreaks: [Int],
+        in context: ModelContext
+    ) -> WorkoutSession {
+        let polyline = locations.isEmpty ? nil : PolylineCodec.encode(locations.map(\.coordinate))
+        let breaksJSON = WorkoutSession.encodeSegmentBreaks(segmentBreaks)
+
+        let session: WorkoutSession
+        if let existing {
+            session = existing
+            session.endedAt = endedAt
+            session.updatedAt = endedAt
+            session.distanceMeters = distanceMeters
+            session.elapsedSeconds = elapsedSeconds
+            session.caloriesKcal = caloriesKcal
+            session.elevationGainMeters = elevationGainMeters
+            session.avgPaceSecPerKm = paceSecPerKm
+            session.encodedPolyline = polyline
+            session.segmentBreaksJSON = breaksJSON
+            session.isInProgress = false
+        } else {
+            let created = WorkoutSession(
+                id: sessionID,
+                activityRaw: activity.rawValue,
+                startedAt: startedAt,
+                endedAt: endedAt,
+                updatedAt: endedAt,
+                distanceMeters: distanceMeters,
+                elapsedSeconds: elapsedSeconds,
+                caloriesKcal: caloriesKcal,
+                elevationGainMeters: elevationGainMeters,
+                avgPaceSecPerKm: paceSecPerKm,
+                title: Self.defaultTitle(for: activity, at: startedAt),
+                encodedPolyline: polyline,
+                segmentBreaksJSON: breaksJSON,
+                isInProgress: false
+            )
+            context.insert(created)
+            session = created
+        }
+
+        let startIdx = existing == nil ? 0 : existingPersistedCount
+        if startIdx < locations.count {
+            for index in startIdx..<locations.count {
+                let loc = locations[index]
+                let sample = WorkoutLocation(
+                    latitude: loc.coordinate.latitude,
+                    longitude: loc.coordinate.longitude,
+                    altitudeMeters: loc.altitude,
+                    horizontalAccuracy: loc.horizontalAccuracy,
+                    speed: max(0, loc.speed),
+                    timestamp: loc.timestamp
+                )
+                sample.session = session
+                session.locations.append(sample)
+                context.insert(sample)
+            }
+        }
+
         do {
             try context.save()
         } catch {
@@ -300,152 +573,5 @@ final class WorkoutRecorder {
         formatter.dateStyle = .medium
         formatter.timeStyle = .short
         return "\(activity.rawValue) · \(formatter.string(from: start))"
-    }
-
-    // MARK: - HealthKit write
-
-    private nonisolated func writeToHealth(_ s: SummarySnapshot) async -> HealthKitWriteOutcome {
-        guard HKHealthStore.isHealthDataAvailable() else {
-            return .skipped("healthkit_unavailable")
-        }
-        guard s.elapsedSeconds >= Self.minimumHealthKitDurationSeconds else {
-            return .skipped("duration_under_60s")
-        }
-
-        let workoutType = HKObjectType.workoutType()
-        guard store.authorizationStatus(for: workoutType) == .sharingAuthorized else {
-            return .skipped("workout_write_unauthorized")
-        }
-
-        // Prevent double-counting when Apple Watch or WorkoutTracker already recorded an overlapping session.
-        let overlapsExternal = await HealthKitManager.hasOverlappingExternalWorkout(
-            in: store,
-            start: s.startedAt,
-            end: s.endedAt,
-            overlapThreshold: 0.70
-        )
-        if overlapsExternal {
-            return .skipped("overlapping_external_workout")
-        }
-
-        let config = HKWorkoutConfiguration()
-        config.activityType = s.activity.healthKitActivityType
-        config.locationType = .outdoor
-
-        let builder = HKWorkoutBuilder(healthStore: store, configuration: config, device: .local())
-        let routeBuilder: HKWorkoutRouteBuilder?
-        if store.authorizationStatus(for: HKSeriesType.workoutRoute()) == .sharingAuthorized {
-            routeBuilder = HKWorkoutRouteBuilder(healthStore: store, device: .local())
-        } else {
-            routeBuilder = nil
-        }
-
-        let baseSyncID = "com.borisdev.Stepper.workout.\(s.sessionID.uuidString)"
-
-        do {
-            try await builder.beginCollection(at: s.startedAt)
-
-            // Filter every quantity sample by its own `.sharingAuthorized` status so partial grants never fail the workout.
-            var samples: [HKSample] = []
-            var distanceSampleUUID: String?
-            var energySampleUUID: String?
-
-            if s.distanceMeters > 0,
-               let distanceType = HKQuantityType.quantityType(forIdentifier: distanceIdentifier(for: s.activity)),
-               store.authorizationStatus(for: distanceType) == .sharingAuthorized {
-                let quantity = HKQuantity(unit: .meter(), doubleValue: s.distanceMeters)
-                let sample = HKQuantitySample(
-                    type: distanceType,
-                    quantity: quantity,
-                    start: s.startedAt,
-                    end: s.endedAt,
-                    metadata: [
-                        HKMetadataKeySyncIdentifier: "\(baseSyncID).distance",
-                        HKMetadataKeySyncVersion: 1
-                    ]
-                )
-                samples.append(sample)
-                distanceSampleUUID = sample.uuid.uuidString
-            }
-
-            if s.caloriesKcal > 0,
-               let energyType = HKQuantityType.quantityType(forIdentifier: .activeEnergyBurned),
-               store.authorizationStatus(for: energyType) == .sharingAuthorized {
-                let quantity = HKQuantity(unit: .kilocalorie(), doubleValue: s.caloriesKcal)
-                let sample = HKQuantitySample(
-                    type: energyType,
-                    quantity: quantity,
-                    start: s.startedAt,
-                    end: s.endedAt,
-                    metadata: [
-                        HKMetadataKeySyncIdentifier: "\(baseSyncID).energy",
-                        HKMetadataKeySyncVersion: 1
-                    ]
-                )
-                samples.append(sample)
-                energySampleUUID = sample.uuid.uuidString
-            }
-
-            if !samples.isEmpty {
-                try await builder.addSamples(samples)
-            }
-
-            try await builder.addMetadata([
-                HKMetadataKeyWorkoutBrandName: EcosystemSyncManager.healthKitBrandName,
-                HKMetadataKeySyncIdentifier: baseSyncID,
-                HKMetadataKeySyncVersion: 1,
-                HKMetadataKeyIndoorWorkout: false
-            ])
-
-            try await builder.endCollection(at: s.endedAt)
-            let workout = try await builder.finishWorkout()
-
-            // Route is optional — failures here shouldn't lose the saved workout.
-            if let routeBuilder, !s.locations.isEmpty, let workout {
-                do {
-                    try await routeBuilder.insertRouteData(s.locations)
-                    _ = try await routeBuilder.finishRoute(with: workout, metadata: nil)
-                } catch {
-                    #if DEBUG
-                    print("[WorkoutRecorder] Route export warning: \(error.localizedDescription)")
-                    #endif
-                }
-            }
-
-            return HealthKitWriteOutcome(
-                workoutUUID: workout?.uuid.uuidString,
-                energySampleUUID: energySampleUUID,
-                distanceSampleUUID: distanceSampleUUID,
-                skippedReason: nil,
-                errorMessage: nil
-            )
-        } catch {
-            return HealthKitWriteOutcome(
-                workoutUUID: nil,
-                energySampleUUID: nil,
-                distanceSampleUUID: nil,
-                skippedReason: nil,
-                errorMessage: error.localizedDescription
-            )
-        }
-    }
-
-    private nonisolated func distanceIdentifier(for activity: ActivityType) -> HKQuantityTypeIdentifier {
-        switch activity {
-        case .ride: return .distanceCycling
-        default: return .distanceWalkingRunning
-        }
-    }
-}
-
-extension ActivityType {
-    /// Maps the activity enum onto Apple's `HKWorkoutActivityType`.
-    nonisolated var healthKitActivityType: HKWorkoutActivityType {
-        switch self {
-        case .walk: return .walking
-        case .run: return .running
-        case .hike: return .hiking
-        case .ride: return .cycling
-        }
     }
 }

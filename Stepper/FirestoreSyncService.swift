@@ -2,102 +2,100 @@
 //  FirestoreSyncService.swift
 //  Stepper
 //
-//  Pushes `WorkoutSession` SwiftData entities to Firestore at
-//  `users/{uid}/workouts/{sessionId}` on save, and pulls them on first
-//  launch on a fresh device. SwiftData stays the source of truth for
-//  offline UX; Firestore is the cloud backup. Conflict resolution:
-//  last-write-wins keyed by `startedAt` (workout sessions are immutable
-//  after they finish in practice, so collisions are rare).
+//  Pushes strictly `Sendable` `WorkoutSessionDTO` snapshots to Firestore at
+//  `users/{uid}/stepper_workouts/{sessionId}` and pulls them on fresh installs.
+//  SwiftData remains the offline source of truth; Firestore is the cloud backup.
 //
-//  Wrapped in `#if canImport(FirebaseFirestore)` so the project compiles
-//  before the SPM package is added.
+//  Wrapped in `#if canImport(FirebaseFirestore)` so Wave 1 compiles cleanly
+//  before Firebase SPM linking in Wave B2.
 //
 
-import Foundation
-import SwiftData
 import CoreLocation
+import Foundation
+import Observation
+import SwiftData
 
 #if canImport(FirebaseFirestore)
 import FirebaseFirestore
 #endif
 
-@MainActor
-final class FirestoreSyncService {
-    static let shared = FirestoreSyncService()
-    private init() {}
+@Observable
+nonisolated final class FirestoreSyncService: WorkoutCloudSyncing, @unchecked Sendable {
+    private static let collectionName = "stepper_workouts"
 
-    /// Pushes a single workout to Firestore. Silently no-ops when Firebase
-    /// isn't configured or the user isn't signed in — local persistence
-    /// already happened in `WorkoutRecorder.persistLocally`.
-    func push(_ session: WorkoutSession) async {
+    init() {}
+
+    /// Pushes a single workout DTO to Firestore.
+    func push(_ dto: WorkoutSessionDTO) async {
         #if canImport(FirebaseFirestore)
         guard FirebaseBootstrap.isConfigured,
-              let uid = FirebaseAuthBridge.currentUID else { return }
+              let uid = await MainActor.run(body: { FirebaseAuthBridge.currentUID }) else { return }
         let db = Firestore.firestore()
         let docRef = db.collection("users").document(uid)
-            .collection("workouts").document(session.id.uuidString)
+            .collection(Self.collectionName).document(dto.id.uuidString)
 
         do {
-            try await docRef.setData(Self.encode(session: session), merge: true)
+            try await docRef.setData(Self.encode(dto: dto), merge: true)
         } catch {
-            // Pure best-effort — local SwiftData copy is the source of
-            // truth, so we don't surface errors to the user.
             #if DEBUG
             print("[FirestoreSync] push failed: \(error)")
             #endif
         }
         #else
-        _ = session
+        _ = dto
         #endif
     }
 
-    /// Pulls every workout for the current user that the local store doesn't
-    /// already have. Called once on app launch when a SwiftData store is
-    /// empty (e.g. fresh install, restored device).
-    func pullIfNeeded(into context: ModelContext) async {
+    /// Fetches all cloud workout DTOs for the current user.
+    func fetchAll() async -> [WorkoutSessionDTO] {
         #if canImport(FirebaseFirestore)
         guard FirebaseBootstrap.isConfigured,
-              let uid = FirebaseAuthBridge.currentUID else { return }
+              let uid = await MainActor.run(body: { FirebaseAuthBridge.currentUID }) else { return [] }
+        let db = Firestore.firestore()
+        do {
+            let snapshot = try await db.collection("users").document(uid)
+                .collection(Self.collectionName).getDocuments()
+            return snapshot.documents.compactMap { doc in
+                Self.decode(documentID: doc.documentID, data: doc.data())
+            }
+        } catch {
+            #if DEBUG
+            print("[FirestoreSync] fetchAll failed: \(error)")
+            #endif
+            return []
+        }
+        #else
+        return []
+        #endif
+    }
 
-        // Fast bail-out: if SwiftData already has rows, assume we're up to
-        // date — the user can pull-to-refresh from the history screen later.
+    /// Pulls workouts on fresh installs / restored devices when local SwiftData is empty.
+    @MainActor
+    func pullIfNeeded(into context: ModelContext) async {
         let descriptor = FetchDescriptor<WorkoutSession>()
         if let existing = try? context.fetch(descriptor), !existing.isEmpty {
             return
         }
 
-        let db = Firestore.firestore()
-        let snapshot: QuerySnapshot
-        do {
-            snapshot = try await db.collection("users").document(uid)
-                .collection("workouts").getDocuments()
-        } catch {
-            #if DEBUG
-            print("[FirestoreSync] pull failed: \(error)")
-            #endif
-            return
-        }
+        let dtos = await fetchAll()
+        guard !dtos.isEmpty else { return }
 
-        for doc in snapshot.documents {
-            guard let session = Self.decode(documentID: doc.documentID,
-                                            data: doc.data()) else { continue }
+        for dto in dtos {
+            let session = WorkoutSession.fromDTO(dto)
             context.insert(session)
         }
         try? context.save()
-        #else
-        _ = context
-        #endif
     }
 
-    /// Deletes a single cloud workout document when the user removes a session locally.
+    /// Deletes a single cloud workout document when removed locally.
     func delete(sessionID: UUID) async {
         #if canImport(FirebaseFirestore)
         guard FirebaseBootstrap.isConfigured,
-              let uid = FirebaseAuthBridge.currentUID else { return }
+              let uid = await MainActor.run(body: { FirebaseAuthBridge.currentUID }) else { return }
         let db = Firestore.firestore()
         do {
             try await db.collection("users").document(uid)
-                .collection("workouts").document(sessionID.uuidString).delete()
+                .collection(Self.collectionName).document(sessionID.uuidString).delete()
         } catch {
             #if DEBUG
             print("[FirestoreSync] delete session failed: \(error)")
@@ -108,24 +106,21 @@ final class FirestoreSyncService {
         #endif
     }
 
-    /// Wipes every Stepper cloud workout for the current user. Called by
-    /// `AccountManager.deleteAccount` so Stepper's cloud data is removed per Apple
-    /// Guideline 5.1.1(v) without deleting sibling subcollections under `users/{uid}`
-    /// on the shared `serzhanovich-ecosystem-ce700` Firebase project.
+    /// Wipes every Stepper cloud workout for the current user without touching sibling collections.
     func deleteAllForCurrentUser() async {
         #if canImport(FirebaseFirestore)
         guard FirebaseBootstrap.isConfigured,
-              let uid = FirebaseAuthBridge.currentUID else { return }
+              let uid = await MainActor.run(body: { FirebaseAuthBridge.currentUID }) else { return }
         let db = Firestore.firestore()
         do {
             let snapshot = try await db.collection("users").document(uid)
-                .collection("workouts").getDocuments()
+                .collection(Self.collectionName).getDocuments()
             for doc in snapshot.documents {
                 try? await doc.reference.delete()
             }
         } catch {
             #if DEBUG
-            print("[FirestoreSync] delete failed: \(error)")
+            print("[FirestoreSync] deleteAll failed: \(error)")
             #endif
         }
         #endif
@@ -134,34 +129,33 @@ final class FirestoreSyncService {
     // MARK: - Codec
 
     #if canImport(FirebaseFirestore)
-    /// Mirrors the SwiftData schema as a flat Firestore document. We don't
-    /// use `Codable` because `@Model` types can't conform safely with
-    /// relationships, and Firestore wants its own primitive map.
-    static func encode(session: WorkoutSession) -> [String: Any] {
-        [
-            "id": session.id.uuidString,
-            "activityRaw": session.activityRaw,
-            "startedAt": Timestamp(date: session.startedAt),
-            "endedAt": Timestamp(date: session.endedAt),
-            "distanceMeters": session.distanceMeters,
-            "elapsedSeconds": session.elapsedSeconds,
-            "caloriesKcal": session.caloriesKcal,
-            "avgPaceSecPerKm": session.avgPaceSecPerKm as Any,
-            "title": session.title,
-            "locations": session.locations.map { loc in
-                [
-                    "lat": loc.latitude,
-                    "lon": loc.longitude,
-                    "alt": loc.altitudeMeters,
-                    "acc": loc.horizontalAccuracy,
-                    "spd": loc.speed,
-                    "ts": Timestamp(date: loc.timestamp)
-                ]
-            }
+    static func encode(dto: WorkoutSessionDTO) -> [String: Any] {
+        var payload: [String: Any] = [
+            "id": dto.id.uuidString,
+            "activityRaw": dto.activityRaw,
+            "startedAt": Timestamp(date: dto.startedAt),
+            "endedAt": Timestamp(date: dto.endedAt),
+            "updatedAt": Timestamp(date: dto.updatedAt),
+            "distanceMeters": dto.distanceMeters,
+            "elapsedSeconds": dto.elapsedSeconds,
+            "caloriesKcal": dto.caloriesKcal,
+            "elevationGainMeters": dto.elevationGainMeters,
+            "title": dto.title,
+            "segmentBreaks": dto.segmentBreaks
         ]
+        if let pace = dto.avgPaceSecPerKm {
+            payload["avgPaceSecPerKm"] = pace
+        }
+        if let polyline = dto.encodedPolyline {
+            payload["encodedPolyline"] = polyline
+        }
+        if let hkWorkout = dto.healthKitWorkoutUUID {
+            payload["healthKitWorkoutUUID"] = hkWorkout
+        }
+        return payload
     }
 
-    static func decode(documentID: String, data: [String: Any]) -> WorkoutSession? {
+    static func decode(documentID: String, data: [String: Any]) -> WorkoutSessionDTO? {
         guard let activityRaw = data["activityRaw"] as? String,
               let startedAt = (data["startedAt"] as? Timestamp)?.dateValue(),
               let endedAt = (data["endedAt"] as? Timestamp)?.dateValue(),
@@ -173,36 +167,40 @@ final class FirestoreSyncService {
         }
 
         let id = UUID(uuidString: documentID) ?? UUID()
-        let session = WorkoutSession(
+        let updatedAt = (data["updatedAt"] as? Timestamp)?.dateValue() ?? endedAt
+        let elevation = data["elevationGainMeters"] as? Double ?? 0
+        let breaks = data["segmentBreaks"] as? [Int] ?? []
+        var polyline = data["encodedPolyline"] as? String
+
+        // Backward compatibility with legacy raw `locations` array if present.
+        if (polyline == nil || polyline?.isEmpty == true),
+           let locArr = data["locations"] as? [[String: Any]] {
+            let coords: [CLLocationCoordinate2D] = locArr.compactMap { dict in
+                guard let lat = dict["lat"] as? Double,
+                      let lon = dict["lon"] as? Double else { return nil }
+                return CLLocationCoordinate2D(latitude: lat, longitude: lon)
+            }
+            if !coords.isEmpty {
+                polyline = PolylineCodec.encode(coords)
+            }
+        }
+
+        return WorkoutSessionDTO(
             id: id,
             activityRaw: activityRaw,
             startedAt: startedAt,
             endedAt: endedAt,
+            updatedAt: updatedAt,
             distanceMeters: distance,
             elapsedSeconds: elapsed,
             caloriesKcal: calories,
+            elevationGainMeters: elevation,
             avgPaceSecPerKm: data["avgPaceSecPerKm"] as? Double,
-            title: title
+            title: title,
+            encodedPolyline: polyline,
+            segmentBreaks: breaks,
+            healthKitWorkoutUUID: data["healthKitWorkoutUUID"] as? String
         )
-
-        if let locArr = data["locations"] as? [[String: Any]] {
-            session.locations = locArr.compactMap { dict in
-                guard let lat = dict["lat"] as? Double,
-                      let lon = dict["lon"] as? Double,
-                      let alt = dict["alt"] as? Double,
-                      let acc = dict["acc"] as? Double,
-                      let spd = dict["spd"] as? Double,
-                      let ts = (dict["ts"] as? Timestamp)?.dateValue() else { return nil }
-                let location = WorkoutLocation(
-                    latitude: lat, longitude: lon,
-                    altitudeMeters: alt, horizontalAccuracy: acc,
-                    speed: spd, timestamp: ts
-                )
-                location.session = session
-                return location
-            }
-        }
-        return session
     }
     #endif
 }

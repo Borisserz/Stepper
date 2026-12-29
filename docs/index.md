@@ -1,14 +1,14 @@
 ---
 layout: default
-title: footstepeR
+title: Stepper
 ---
 
-# footstepeR
+# Stepper
 
-A native iOS fitness tracker with a cyberpunk aesthetic.
+A 100% free native iOS step tracker, GPS route recorder, Apple Health companion, and AI walking & running coach.
 
-- [Privacy Policy](privacy-policy.html) — what data we collect and why.
-- [Terms of Service](terms-of-service.html) — the legal stuff.
-- [Support](support.html) — how to get help.
+- [Privacy Policy](privacy-policy.html) — what data Stepper uses, how it is protected, and your rights.
+- [Terms of Service](terms-of-service.html) — terms of use and non-medical fitness disclaimer.
+- [Support](support.html) — troubleshooting, FAQ, and developer contact.
 
-Contact: **support@footsteper.app**
+Contact: **barys.serzhanovich@gmail.com**

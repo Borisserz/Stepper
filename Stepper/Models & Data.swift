@@ -4,12 +4,6 @@ import CoreLocation
 struct CustomRoute: Identifiable { let id = UUID(); let name: String; let points: [CLLocationCoordinate2D]; let activity: ActivityType; let distance: Double; let isUserCreated: Bool; let desc: String; let popularity: Int }
 struct ClubModel: Identifiable, Hashable { let id = UUID(); let name: String; let desc: String; var hashtags: String = "#cyber #run"; var members: Int; let color: Color; let icon: String; var points: Int = 10000; var isOwner: Bool = false; var hqLevel: Int = 1 }
 
-enum ActivityType: String, CaseIterable {
-    case walk = "Walk", run = "Run", hike = "Hike", ride = "Ride"
-    var burnRate: Double { switch self { case .walk: return 0.08; case .run: return 0.25; case .hike: return 0.15; case .ride: return 0.18 } }
-    var icon: String { switch self { case .walk: return "figure.walk"; case .run: return "figure.run"; case .hike: return "figure.hiking"; case .ride: return "bicycle" } }
-}
-
 struct League: Identifiable, Equatable { let id = UUID(); let name: String; let pointsReq: Int; let color: Color; let motivation: String }
 let leagues = [ League(name: "Бронза", pointsReq: 0, color: .orange, motivation: "Начало пути!"), League(name: "Золото", pointsReq: 5000, color: AppTheme.gold, motivation: "Держи темп! 🏆"), League(name: "Бриллиант", pointsReq: 15000, color: AppTheme.accentCyan, motivation: "Ты машина! 💎"), League(name: "Чемпионы", pointsReq: 50000, color: AppTheme.accentPurple, motivation: "Легенда! 👑") ]
 

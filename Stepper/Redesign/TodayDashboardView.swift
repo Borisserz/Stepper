@@ -19,7 +19,9 @@ struct TodayDashboardView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(HealthKitManager.self) private var health
     @Environment(SettingsStore.self) private var settings
-    @StateObject private var locManager = LocationManager()
+    @Environment(LocationManager.self) private var locManager
+    @Environment(PedometerService.self) private var pedometer
+    @Environment(UserProfileStore.self) private var userProfile
 
     @AppStorage("dailyStepGoal") private var dailyGoal: Double = 10000
     @AppStorage("stepper.appearanceMode") private var appearanceRaw: String = StepperAppearanceMode.auto.rawValue
@@ -33,8 +35,10 @@ struct TodayDashboardView: View {
     @State private var showAICoachSheet: Bool = false
     @State private var selectedDayDetail: Date?
 
-    private var stepsToday: Int { Int((health.todaySteps ?? 0).rounded()) }
-    private var goalInt: Int { max(1000, Int(dailyGoal.rounded())) }
+    private var stepsToday: Int {
+        max(Int((health.todaySteps ?? 0).rounded()), pedometer.liveTodaySteps)
+    }
+    private var goalInt: Int { max(1000, Int(userProfile.dailyStepGoal.rounded())) }
 
     private var activeIsland: ExpeditionIsland {
         ExpeditionIsland.all.first(where: { $0.id == activeIslandID }) ?? ExpeditionIsland.all[0]

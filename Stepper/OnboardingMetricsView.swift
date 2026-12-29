@@ -44,38 +44,54 @@ struct UserMetrics {
 
 struct OnboardingMetricsView: View {
     var onComplete: () -> Void
-    
+
+    @Environment(UserProfileStore.self) private var userProfile
+
     enum Step {
         case metrics
         case activity
         case finish
     }
-    
+
     @State private var step: Step = .metrics
     @State private var metrics = UserMetrics()
-    
+
     var body: some View {
         ZStack {
             Color(red: 0.02, green: 0.03, blue: 0.06).ignoresSafeArea()
-            
+
             if step == .metrics || step == .activity {
                 AnimatedCyberBackground()
             }
-            
+
             VStack {
                 switch step {
                 case .metrics:
                     MetricsScreen(metrics: $metrics, onNext: { navigate(to: .activity) })
                         .transition(pushTransition)
                 case .activity:
-                    ActivityScreen(metrics: $metrics, onNext: { navigate(to: .finish) })
+                    ActivityScreen(metrics: $metrics, onNext: {
+                        userProfile.apply(metrics: metrics)
+                        navigate(to: .finish)
+                    })
                         .transition(pushTransition)
                 case .finish:
-                    FinishScreen(onCalculationComplete: onComplete)
+                    FinishScreen(onCalculationComplete: {
+                        userProfile.apply(metrics: metrics)
+                        onComplete()
+                    })
                 }
             }
             .frame(maxWidth: 430)
             .animation(.spring(response: 0.5, dampingFraction: 0.8), value: step)
+        }
+        .onAppear {
+            metrics = UserMetrics(
+                age: userProfile.age,
+                height: userProfile.heightCm,
+                weight: Int(userProfile.weightKg.rounded()),
+                activityLevel: userProfile.activityLevel
+            )
         }
         .preferredColorScheme(.dark)
     }
@@ -289,6 +305,7 @@ private struct FinishScreen: View {
     @State private var isAbsorbing = false
     @State private var fadeOutToNext = false
     @State private var engine = AICalibrationEngine()
+    @State private var calibrationTask: Task<Void, Never>?
     
     var body: some View {
         ZStack {
@@ -353,22 +370,38 @@ private struct FinishScreen: View {
                 animateUI = true
             }
         }
+        .onDisappear {
+            calibrationTask?.cancel()
+            calibrationTask = nil
+        }
     }
-    
+
     private func startAICalibration() {
+        calibrationTask?.cancel()
         CyberHapticManager.playLightImpact()
         withAnimation(.easeIn(duration: 1.5)) {
             isAbsorbing = true
         }
         engine.startCalibration()
-        
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { CyberHapticManager.playLightImpact() }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { CyberHapticManager.playMediumImpact() }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
+
+        calibrationTask = Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            guard !Task.isCancelled else { return }
+            CyberHapticManager.playLightImpact()
+
+            try? await Task.sleep(for: .seconds(1.0))
+            guard !Task.isCancelled else { return }
+            CyberHapticManager.playMediumImpact()
+
+            try? await Task.sleep(for: .seconds(0.5))
+            guard !Task.isCancelled else { return }
             CyberHapticManager.playHeavyImpact()
             withAnimation(.easeInOut(duration: 1.0)) { fadeOutToNext = true }
+
+            try? await Task.sleep(for: .seconds(1.0))
+            guard !Task.isCancelled else { return }
+            onCalculationComplete()
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) { onCalculationComplete() }
     }
 }
 

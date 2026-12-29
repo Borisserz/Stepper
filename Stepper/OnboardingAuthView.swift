@@ -11,16 +11,9 @@ import SwiftUI
 struct OnboardingAuthView: View {
     var onComplete: () -> Void
 
-    enum Step {
-        case welcome
-        case googleSignUp
-    }
-
     @Environment(\.openURL) var openURL
     @Environment(AccountManager.self) private var account
-    @State private var step: Step = .welcome
     @State private var showGuestModal = false
-    @State private var showGoogleAlert = false
 
     var body: some View {
         ZStack {
@@ -28,32 +21,21 @@ struct OnboardingAuthView: View {
             FloatingCyberShapes()
 
             VStack {
-                switch step {
-                case .welcome:
-                    WelcomeStepView(
-                        onAppleRequest: { request in
-                            account.configureAppleRequest(request)
-                        },
-                        onAppleCompletion: { result in
-                            account.handleAppleResult(result)
+                WelcomeStepView(
+                    onAppleRequest: { request in
+                        account.configureAppleRequest(request)
+                    },
+                    onAppleCompletion: { result in
+                        Task {
+                            await account.handleAppleResult(result)
                             if account.isSignedIn { onComplete() }
-                        },
-                        onGoogleTap: { showGoogleAlert = true },
-                        onGuestTap: { showGuestModal = true }
-                    )
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
-
-                case .googleSignUp:
-                    GoogleRegistrationView(
-                        onBack: { withAnimation(.spring(response: 0.45, dampingFraction: 0.9)) { step = .welcome } },
-                        onComplete: onComplete
-                    )
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
-                }
+                        }
+                    },
+                    onGuestTap: { showGuestModal = true }
+                )
             }
             .frame(maxWidth: 420)
         }
-        .animation(.easeInOut(duration: 0.28), value: step)
         .sheet(isPresented: $showGuestModal) {
             GuestWarningView(
                 onStayGuest: {
@@ -63,17 +45,12 @@ struct OnboardingAuthView: View {
                 },
                 onSignIn: {
                     showGuestModal = false
-                    onComplete()
                 }
             )
             .presentationDetents([.fraction(0.48), .medium])
             .presentationDragIndicator(.visible)
             .background(Color(red: 0.05, green: 0.06, blue: 0.1).ignoresSafeArea())
         }
-        .alert("Инициализация Google", isPresented: $showGoogleAlert) {
-            Button("Войти") { step = .googleSignUp }
-            Button("Отмена", role: .cancel) { }
-        } message: { Text("Точка входа Google Sign In.") }
     }
 }
 
@@ -119,7 +96,6 @@ private struct PolygonShape: Shape {
 private struct WelcomeStepView: View {
     let onAppleRequest: (ASAuthorizationAppleIDRequest) -> Void
     let onAppleCompletion: (Result<ASAuthorization, Error>) -> Void
-    let onGoogleTap: () -> Void
     let onGuestTap: () -> Void
     @State private var buttonPulse = false
 
@@ -149,7 +125,6 @@ private struct WelcomeStepView: View {
                     .scaleEffect(buttonPulse ? 1.02 : 1.0)
                     .shadow(color: .cyan.opacity(0.2), radius: 10, x: 0, y: 5)
 
-                SignInButton(title: "Войти через Google", subtitle: "Глобальная сеть", icon: "globe", accent: Color.purple, action: onGoogleTap)
                 Button(action: onGuestTap) {
                     Text("Локальный режим (Гость)")
                         .font(.system(size: 14, weight: .bold, design: .monospaced))
@@ -169,13 +144,6 @@ private struct WelcomeStepView: View {
     }
 }
 
-private struct SignInButton: View {
-    let title: String; let subtitle: String; let icon: String; let accent: Color; let action: () -> Void
-    var body: some View {
-        Button(action: action) { HStack(spacing: 14) { ZStack { RoundedRectangle(cornerRadius: 10).fill(accent.opacity(0.15)).frame(width: 40, height: 40); Image(systemName: icon).font(.system(size: 18, weight: .bold)).foregroundStyle(accent) }; VStack(alignment: .leading, spacing: 2) { Text(title).font(.system(size: 14, weight: .bold, design: .monospaced)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.8); Text(subtitle).font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.5)).lineLimit(1) }; Spacer(minLength: 0); Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(.white.opacity(0.3)) }.padding(.horizontal, 16).padding(.vertical, 12).frame(maxWidth: .infinity).background(Color(red: 0.1, green: 0.12, blue: 0.18).opacity(0.8)).clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous)).overlay { RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(LinearGradient(colors: [accent.opacity(0.6), .clear], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.5) }.shadow(color: accent.opacity(0.15), radius: 10, x: 0, y: 5) }
-    }
-}
-
 private struct GuestWarningView: View {
     let onStayGuest: () -> Void; let onSignIn: () -> Void
     var body: some View {
@@ -187,36 +155,4 @@ private struct GuestWarningView: View {
         }
     }
     private func bullet(_ text: String) -> some View { HStack(alignment: .center, spacing: 10) { Circle().fill(Color.purple).frame(width: 6, height: 6).shadow(color: .purple, radius: 4); Text(text).font(.system(size: 13, design: .rounded)).foregroundStyle(.white.opacity(0.9)).minimumScaleFactor(0.8) } }
-}
-
-private struct GoogleRegistrationView: View {
-    @State private var fullName = ""; @State private var email = ""; @State private var password = ""
-    let onBack: () -> Void; let onComplete: () -> Void
-    
-    var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 16) {
-                Button(action: onBack) { HStack(spacing: 6) { Image(systemName: "chevron.left"); Text("Терминал") }.font(.system(size: 14, weight: .bold, design: .monospaced)).foregroundStyle(.cyan).padding(.horizontal, 12).padding(.vertical, 8).background(Color.cyan.opacity(0.1)).clipShape(RoundedRectangle(cornerRadius: 8)) }.padding(.top, 10)
-                Text("Создание профиля").font(.system(size: 28, weight: .black, design: .monospaced)).foregroundStyle(.white).minimumScaleFactor(0.8).lineLimit(1).padding(.top, 8)
-                Text("Введи идентификационные данные для создания защищенного узла связи с сервером.").font(.system(size: 13, design: .rounded)).lineSpacing(2).foregroundStyle(.white.opacity(0.7))
-                VStack(spacing: 12) {
-                    TextField("Позывной (Имя)", text: $fullName).fieldCyberStyle()
-                    #if os(iOS)
-                    TextField("Шифр-канал (Email)", text: $email).keyboardType(.emailAddress).textInputAutocapitalization(.never).fieldCyberStyle()
-                    #else
-                    TextField("Шифр-канал (Email)", text: $email).fieldCyberStyle()
-                    #endif
-                    SecureField("Код доступа (Пароль)", text: $password).fieldCyberStyle()
-                }.padding(.vertical, 8)
-                
-                Button { CyberHapticManager.playSuccess(); onComplete() } label: { Text("ИНИЦИАЛИЗИРОВАТЬ").font(.system(size: 15, weight: .black, design: .monospaced)).foregroundStyle(.black).frame(maxWidth: .infinity).padding(.vertical, 16).background(LinearGradient(colors: [.cyan, .purple.opacity(0.8)], startPoint: .leading, endPoint: .trailing)).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous)).shadow(color: .cyan.opacity(0.4), radius: 10, y: 5) }.padding(.top, 10)
-                Text("Инициализируя связь, ты принимаешь директивы использования и протокол конфиденциальности.").font(.system(size: 10, design: .rounded)).foregroundStyle(.white.opacity(0.4)).multilineTextAlignment(.center).frame(maxWidth: .infinity).padding(.top, 8)
-                Spacer(minLength: 40)
-            }.padding(.horizontal, 24)
-        }
-    }
-}
-
-private extension View {
-    func fieldCyberStyle() -> some View { self.font(.system(size: 15, design: .monospaced)).padding(.horizontal, 16).padding(.vertical, 14).background(Color(red: 0.05, green: 0.06, blue: 0.1)).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous)).overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.cyan.opacity(0.3), lineWidth: 1) }.foregroundStyle(.cyan).accentColor(.cyan) }
 }

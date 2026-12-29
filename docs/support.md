@@ -1,52 +1,63 @@
-# footstepeR — Support
+# Stepper — Support
 
-Need help with footstepeR? You're in the right place.
+Need help with Stepper? Below are answers to common questions and how to reach the developer directly.
+
+---
 
 ## Contact
 
-**Email:** support@footsteper.app *(replace with your real address before App
-Store submission)*
+**Email:** barys.serzhanovich@gmail.com  
+**Developer:** Boris Serzhanovich
 
-We respond within 2 business days.
+We typically respond within 2 business days.
 
-## Frequently asked questions
+---
+
+## Frequently Asked Questions
+
+### Is Stepper really free?
+
+Yes. Stepper is **100% free** with no subscriptions, paywalls, or in-app purchases. All step tracking, GPS route recording, Apple Health sync, analytics, and widgets are unlocked for everyone. The AI Coach includes a generous daily fair-use limit (20 messages per day, resetting at 00:00 UTC) so the service stays fast and reliable for all users.
 
 ### Why aren't my steps showing?
 
-footstepeR reads steps from Apple Health. Open Settings → Privacy → Health →
-footstepeR and make sure all toggles are enabled. If you are using a device
-without Health access (rare), the app falls back to Core Motion, which still
-needs Settings → Privacy → Motion & Fitness → footstepeR to be enabled.
+Stepper reads daily steps from Apple Health and live pedometer data from Core Motion:
 
-### How do I cancel my subscription?
+1. Open iOS **Settings → Health → Data Access & Devices → Stepper** and turn on the toggles you want to share.
+2. Open iOS **Settings → Privacy & Security → Motion & Fitness** and enable **Stepper**.
+3. Return to Stepper and pull down on the Today tab to refresh.
 
-iOS Settings → Apple ID → Subscriptions → footstepeR → Cancel. Refunds are
-handled by Apple.
+### How does Stepper sync with FoodTracker and WorkoutTracker?
 
-### How do I delete my account?
+Stepper writes recorded walks, runs, hikes, and rides to Apple Health and shares an optional on-device daily summary via a shared App Group so **FoodTracker** and **WorkoutTracker** display your Stepper activity accurately with zero double-counting. No extra account setup is required on the same device.
 
-In the app: Settings → Account → Delete Account. This permanently removes your
-data from our cloud database and from this device.
+### How does the AI Coach use my activity data?
 
-### The AI Coach is silent. What happened?
+By default, the AI Coach only sees the messages you type or dictate. You can optionally opt in to attach a short summary of your recent activity (such as today's steps and distance) for more tailored walking and running guidance, and you can turn that off at any time. The AI Coach is for general fitness guidance only and never provides medical advice.
 
-Make sure microphone and speech recognition are allowed:
-Settings → Privacy → Microphone → footstepeR and
-Settings → Privacy → Speech Recognition → footstepeR.
-The Coach also requires an internet connection.
+### Voice input in the AI Coach isn't working. What should I check?
 
-### My GPS route is jagged.
+Make sure both permissions are enabled:
 
-Run on a device that has been outdoors for a minute so it can lock onto enough
-satellites. Indoors, GPS is unreliable. Make sure
-Settings → Privacy → Location Services → footstepeR is set to "While Using" or
-"Always".
+- iOS **Settings → Privacy & Security → Microphone → Stepper**
+- iOS **Settings → Privacy & Security → Speech Recognition → Stepper**
 
-### Bug or feature request?
+The AI Coach also requires an active internet connection.
 
-Email us with:
-- iPhone model and iOS version.
-- App version (Settings → About).
-- A short description and a screenshot if possible.
+### My GPS route looks jagged or inaccurate.
 
-We read everything.
+GPS works best outdoors with a clear view of the sky. Wait a few seconds outdoors before starting a workout so your iPhone can lock onto satellites, and confirm iOS **Settings → Privacy & Security → Location Services → Stepper** is set to **While Using the App** or **Always** with **Precise Location** enabled.
+
+### How do I delete my account and cloud data?
+
+Open Stepper and go to **Profile / Settings → Account → Delete Account**. This permanently removes your Stepper cloud workouts, AI usage counters, and local data from your device without affecting your data in sibling apps (**FoodTracker**, **WorkoutTracker**, **Yoga Coach**, **FitRPG**). If you need manual assistance with a data request, email **barys.serzhanovich@gmail.com**.
+
+---
+
+## Reporting a Bug or Requesting a Feature
+
+Email **barys.serzhanovich@gmail.com** with:
+
+- Your iPhone or iPad model and iOS/iPadOS version.
+- Stepper version (found in **Profile / Settings → About**).
+- Short steps to reproduce the issue (and a screenshot if helpful).

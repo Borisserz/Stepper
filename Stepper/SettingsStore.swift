@@ -77,6 +77,13 @@ final class SettingsStore {
         didSet { defaults.set(notificationsEnabled, forKey: Keys.notifications) }
     }
 
+    var resolvedLocale: Locale {
+        if let id = language.localeID {
+            return Locale(identifier: id)
+        }
+        return .current
+    }
+
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {

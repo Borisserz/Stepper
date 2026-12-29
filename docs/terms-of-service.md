@@ -1,94 +1,90 @@
-# Terms of Service — footstepeR
+# Terms of Service — Stepper
 
-**Effective date:** 2026-04-27
+**Effective date:** 2026-12-29  
+**Developer:** Boris Serzhanovich  
+**Contact:** barys.serzhanovich@gmail.com
 
-By installing or using footstepeR ("the app") you agree to these Terms. If you
-do not agree, do not use the app.
+By downloading or using Stepper ("the app"), you agree to these Terms of Service. If you do not agree, do not use the app.
 
 ---
 
 ## 1. Eligibility
 
-You must be at least 13 years old. If you are under 18 you confirm that a
-parent or legal guardian has reviewed and approved these Terms on your behalf.
+You must be at least 13 years old to use Stepper. If you are under 18, you confirm that a parent or legal guardian has reviewed and agreed to these Terms on your behalf.
 
-## 2. Your account
+---
 
-- You are responsible for keeping your account credentials (Apple ID / Google
-  account) secure.
-- One person — one account. Sharing accounts is not allowed.
-- We may suspend or delete accounts that violate these Terms.
+## 2. 100% Free App & Fair-Use Limits
 
-## 3. Acceptable use
+Stepper is provided **100% free of charge**, with no paid subscriptions, no paywalls, and no in-app purchases.
 
-You will **not**:
+To keep the optional AI Coach reliable and available for everyone, Stepper enforces a server-side daily fair-use message limit (default 20 messages per day, resetting daily at 00:00 UTC). We may adjust fair-use limits or temporarily pause the AI Coach for maintenance or abuse prevention.
 
-- Reverse-engineer, decompile, or modify the app.
-- Use the app to harass, threaten, or impersonate anyone.
-- Submit fake step counts, location data, or workout records.
-- Attempt to break, overload, or probe our backend.
-- Use the AI Coach for medical, legal, or emergency advice.
+---
 
-## 4. Health & safety disclaimer
+## 3. Your Account
 
-footstepeR is a **fitness and lifestyle** app. It is **not** a medical device,
-not certified by the FDA, EMA, or any regulator, and the AI Coach is not a
-healthcare professional. Always consult a doctor before changing your physical
-activity, especially if you have a medical condition. Stop and seek help if you
-feel unwell during a workout.
+- You can use Stepper in **Guest mode** or sign in with **Sign in with Apple**.
+- You are responsible for keeping your Apple ID and device secure.
+- You may stop using the app or delete your account and Stepper cloud data at any time from inside the app (**Profile / Settings → Account → Delete Account**).
 
-## 5. Subscriptions
+---
 
-The app offers paid subscriptions through Apple's In-App Purchase system.
+## 4. Health & Non-Medical Safety Disclaimer
 
-- Subscriptions auto-renew unless cancelled at least 24 hours before the end of
-  the current period.
-- You can manage and cancel subscriptions in iOS Settings → Apple ID →
-  Subscriptions.
-- All purchases are processed by Apple under its standard EULA.
-- Refunds follow Apple's policy and must be requested through Apple, not
-  through us.
+Stepper is a general **fitness, walking, running, and lifestyle** application.
 
-If a free trial is offered, charges begin automatically when the trial ends
-unless you cancel before the trial expires.
+- Stepper is **not** a medical device and is not cleared or certified by the FDA, EMA, or any medical regulator.
+- The **AI Coach** is an automated software assistant, **not** a doctor, physical therapist, or healthcare professional. It cannot diagnose medical conditions, prescribe treatment, or guarantee joint safety or injury prevention.
+- Always consult a qualified healthcare professional before starting or significantly changing an exercise routine, especially if you have an existing health condition.
+- Stop exercising immediately and seek medical help if you experience chest pain, dizziness, shortness of breath, sharp joint pain, or feel unwell.
 
-## 6. Intellectual property
+---
 
-The app, its source code, designs, logos, and content are owned by Boris
-Serzhanovich. You receive a non-exclusive, non-transferable, revocable licence
-to use the app on devices you own or control.
+## 5. Acceptable Use
 
-## 7. Third-party services
+You agree **not** to:
 
-The app uses third-party services (Apple, Google Firebase, Google Vertex AI,
-Apple MapKit). We are not responsible for outages or changes in those
-services.
+- Reverse-engineer, decompile, or tamper with the app or its security controls.
+- Bypass or attempt to circumvent App Check, authentication, or AI Coach fair-use rate limits.
+- Overload, probe, or disrupt our Firebase Cloud Functions or backend infrastructure.
+- Use the AI Coach for medical, emergency, illegal, or abusive content.
 
-## 8. Termination
+We may restrict or terminate access if these Terms are violated.
 
-You can stop using the app at any time and delete your account from
-Settings → Account → Delete Account. We may terminate your access if you
-violate these Terms.
+---
 
-## 9. Disclaimer & limitation of liability
+## 6. Intellectual Property
 
-THE APP IS PROVIDED "AS IS" WITHOUT WARRANTIES OF ANY KIND. TO THE MAXIMUM
-EXTENT PERMITTED BY LAW, BORIS SERZHANOVICH IS NOT LIABLE FOR INDIRECT,
-INCIDENTAL, OR CONSEQUENTIAL DAMAGES, OR FOR LOSS OF DATA, REVENUE, OR PROFIT
-ARISING FROM YOUR USE OF THE APP. AGGREGATE LIABILITY IS LIMITED TO THE AMOUNT
-YOU PAID US IN THE 12 MONTHS BEFORE THE CLAIM.
+Stepper, including its source code, UI designs, 3D assets, branding, and documentation, is owned by Boris Serzhanovich. You are granted a personal, non-exclusive, non-transferable, revocable license to use the app on Apple devices you own or control in accordance with Apple's standard App Store terms.
 
-## 10. Governing law
+---
 
-These Terms are governed by the laws of the country where the developer
-resides, without regard to its conflict-of-laws rules. Disputes will be
-resolved in the courts of that jurisdiction.
+## 7. Third-Party Services
 
-## 11. Changes
+Stepper integrates with third-party platforms and services, including Apple (Sign in with Apple, HealthKit, Core Motion, MapKit), Google Firebase (Authentication, Firestore, Cloud Functions, App Check, Crashlytics, Remote Config), and OpenRouter (via our Firebase Cloud Functions proxy). We are not responsible for outages, rate limits, or changes in those third-party services.
 
-We may update these Terms; material changes will be announced in the app. By
-continuing to use the app after a change you accept the new Terms.
+---
 
-## 12. Contact
+## 8. Disclaimer & Limitation of Liability
 
-**Email:** support@footsteper.app
+THE APP IS PROVIDED "AS IS" AND "AS AVAILABLE" WITHOUT WARRANTIES OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING ACCURACY OF GPS, STEP, CALORIE, OR AI COACH ESTIMATES. TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, BORIS SERZHANOVICH IS NOT LIABLE FOR ANY INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, OR PUNITIVE DAMAGES, OR ANY LOSS OF DATA OR PERSONAL INJURY ARISING FROM YOUR USE OF THE APP.
+
+---
+
+## 9. Governing Law
+
+These Terms are governed by applicable laws in the developer's jurisdiction, without regard to conflict-of-law principles, except where mandatory consumer protection laws in your country of residence apply.
+
+---
+
+## 10. Changes to These Terms
+
+We may update these Terms from time to time. Material updates will be posted here with a revised effective date and noted in the app. Continued use of Stepper after changes take effect constitutes acceptance of the updated Terms.
+
+---
+
+## 11. Contact
+
+**Developer:** Boris Serzhanovich  
+**Email:** barys.serzhanovich@gmail.com

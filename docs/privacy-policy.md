@@ -1,122 +1,104 @@
-# Privacy Policy — footstepeR
+# Privacy Policy — Stepper
 
-**Effective date:** 2026-04-27  
-**Contact:** support@footsteper.app *(replace before App Store submission)*
+**Effective date:** 2026-12-29  
+**Developer:** Boris Serzhanovich  
+**Contact:** barys.serzhanovich@gmail.com
 
-footstepeR ("we", "us", "the app") respects your privacy. This Privacy Policy
-explains what data the app collects, how we use it, with whom we share it, and
-the rights you have over your data.
-
----
-
-## 1. Data we collect
-
-| Category | Data | Source | Purpose |
-|----------|------|--------|---------|
-| **Account** | Email, name, optional avatar | You, when you sign up via Sign in with Apple or Google | Identify your account, sync data across devices, social features |
-| **Fitness & Health** | Step count, distance, calories, heart rate, workout type and duration | Apple Health (HealthKit) / Core Motion (only if you grant permission) | Display your activity, calculate goals, render charts |
-| **Location** | Precise GPS coordinates while you use the GPS Tracking feature | Your device, only after you grant Location permission and start a workout | Draw your route on the map, calculate pace and distance |
-| **Voice (AI Coach)** | Audio captured by the microphone, transcribed text | Your device, only when you tap the mic button | Send your question to the AI Coach and return an answer |
-| **Usage analytics** | Anonymous events such as "screen viewed", crash reports | Automatic | Detect bugs and improve the app |
-
-We do **not** collect financial information, contacts, browsing history, or any
-data the app does not need to function.
+Stepper ("we", "us", "the app") is a 100% free iOS walking, running, and daily activity tracker. This Privacy Policy explains what data Stepper collects, how we use it, which services process it, and how you can delete your data at any time.
 
 ---
 
-## 2. How we use your data
+## 1. Data We Collect and Process
 
-- **App functionality** — track your workouts, render maps, calculate
-  statistics, sync between your devices.
-- **AI Coach** — your transcribed text (and optionally a short summary of your
-  recent fitness data) is sent to our AI provider, Google Vertex AI, solely to
-  generate the coach's response. Audio is **not** stored after transcription.
-- **Account management** — authentication, password-less sign-in, account
-  deletion.
-- **Bug fixing & analytics** — anonymous, aggregated.
+- **Account Information (optional):** When you choose **Sign in with Apple**, we receive the user identifier, name, and email address (or Apple private relay email) you authorize. You may also use Stepper in **Guest mode** without creating an account. Account session metadata is stored securely in the iOS Keychain.
+- **Health & Fitness Data (only with your permission):** If you grant access to **Apple Health (HealthKit)** and **Motion & Fitness (Core Motion)**, Stepper reads step counts, distance, active energy burned, heart rate, walking metrics, and workout history, and writes workouts and routes you record in Stepper back to Apple Health.
+- **Location Data (only with your permission):** Precise GPS coordinates are accessed only while you view the Walk map or actively record a GPS workout, solely to draw your route, calculate distance, pace, and elevation gain, and save the workout.
+- **AI Coach Messages & Optional Voice Input:** When you send a message to the AI Coach, your message text is transmitted to our backend proxy to generate a response. If you tap the microphone button, audio is transcribed for that request and is **not** stored by Stepper after transcription.
+- **Optional Activity Summary for AI Coach (Explicit Opt-In):** Per Apple App Store Guideline 5.1.3(i), Stepper sends an optional short summary of your recent activity (such as today's steps or distance) to the AI Coach **only if you explicitly opt in** inside the app. You can revoke this opt-in at any time in the AI Coach or Settings.
+- **Crash Diagnostics & Remote Configuration:** Firebase Crashlytics collects anonymous crash logs and device state when the app crashes so we can fix bugs. Firebase Remote Config fetches non-personal feature flags and fair-use service configuration. Stepper does **not** use third-party advertising or behavioral analytics SDKs.
 
-We do **not** sell your data, share it with advertisers, or use it for tracking
-across other apps and websites.
+We do **not** collect financial/payment data (Stepper is 100% free), contacts, photos, or browsing history.
 
 ---
 
-## 3. Third-party services
+## 2. Apple Health (HealthKit) Commitment
 
-| Service | Purpose | Data shared |
-|---------|---------|-------------|
-| Apple Sign in with Apple | Authentication | Email (optional, may be relay), name |
-| Google Firebase Authentication | Authentication | Email, name, hashed user ID |
-| Google Firebase Firestore | Cloud database | Workout records, club membership |
-| Google Vertex AI (Gemini) | AI Coach responses | Transcribed text, optional fitness summary |
-| Apple MapKit | Map rendering | Coordinates (processed on-device) |
-
-Each provider has its own privacy policy. Data sent to these services is
-encrypted in transit (TLS 1.2+) and at rest.
+- Data obtained from Apple Health (HealthKit) is used **solely** to provide health, fitness, and activity tracking functionality inside Stepper.
+- We **never** sell HealthKit data, **never** use HealthKit data for advertising, marketing, or data brokerage, and **never** share HealthKit data with third parties for profiling.
+- Health or activity summaries are never sent to the AI Coach unless you explicitly opt in to share a brief activity summary for coaching responses.
 
 ---
 
-## 4. Data retention and deletion
+## 3. On-Device Ecosystem Sync (App Groups)
 
-- We keep your account data while your account is active.
-- You can **delete your account** at any time from
-  Settings → Account → Delete Account. This removes:
-  - Your authentication record.
-  - All workouts, routes, and club memberships from the cloud database.
-  - Local data on your device when you uninstall the app.
-- Crash and analytics data is retained for 90 days.
+Stepper uses local iOS App Groups on your device:
 
----
+- To power your Home Screen, Lock Screen, and Control Center widgets.
+- To share an optional, on-device daily activity summary (steps, distance, workout calories) with sibling apps developed by Boris Serzhanovich (**FoodTracker** and **WorkoutTracker**) installed on the same device so your daily activity stays in sync without double-counting.
 
-## 5. Children's privacy
-
-footstepeR is rated 4+ but is **not** directed at children under 13. We do not
-knowingly collect personal data from children under 13. If you believe we have
-collected such data, contact us and we will delete it.
+App Group data stays locally on your device and is cleared if you delete your Stepper data or uninstall the app.
 
 ---
 
-## 6. International users
+## 4. Third-Party Services
 
-Data is stored on Google Cloud servers in the European Union and the United
-States. By using the app you consent to this transfer.
+Stepper relies on the following providers to deliver core features. All network traffic is encrypted in transit (TLS 1.2+):
+
+- **Apple Sign in with Apple:** Privacy-preserving authentication (Apple user ID, optional name and email/relay).
+- **Apple HealthKit, Core Motion & Apple MapKit:** On-device health storage, pedometer metrics, and map rendering.
+- **Google Firebase (Authentication, Cloud Firestore, Cloud Functions, App Check, Crashlytics, Remote Config):**
+  - Authentication and App Check (App Attest / DeviceCheck) verify legitimate requests and protect backend quotas.
+  - Cloud Firestore stores your signed-in workout backups (`users/{uid}/stepper_workouts/*` as compressed route polylines) and server-managed daily AI Coach fair-use quota counters (`users/{uid}/stepper_ai_usage/*`).
+  - Cloud Functions host the `stepperAiProxy` and `stepperDeleteUserData` endpoints.
+  - Crashlytics collects crash diagnostics; Remote Config delivers non-personal app settings.
+- **OpenRouter (via Firebase Cloud Functions proxy):** Processes your AI Coach chat prompts (and optional user-consented activity summary) strictly to generate coaching replies. No OpenRouter API keys are stored on your device.
+
+We do **not** sell your personal data or track you across third-party apps or websites.
 
 ---
 
-## 7. Your rights (GDPR / CCPA)
+## 5. Data Retention and In-App Account Deletion
 
-If you reside in the EU, the UK, or California you have the right to:
+- Local workouts and preferences remain on your device until you delete them or uninstall Stepper.
+- Cloud workout backups are retained while your account is active so you can restore your workouts on a new device.
+- You can permanently delete your Stepper account and cloud data at any time inside the app via **Profile / Settings → Account → Delete Account**. This removes:
+  - All Stepper cloud workouts (`stepper_workouts`) and AI fair-use usage counters (`stepper_ai_usage`) via our scoped cloud deletion function.
+  - Your local SwiftData workouts, Keychain session data, preferences, AI chat history, and Stepper App Group entries.
+  - Data belonging to sibling apps (**FoodTracker**, **WorkoutTracker**, **Yoga Coach**, **FitRPG**) on the shared Firebase project is **never** touched by Stepper's scoped cloud cleanup.
+- Crash diagnostics in Firebase Crashlytics are automatically retained for up to 90 days.
 
-- Access the data we hold about you.
-- Rectify inaccurate data.
-- Erase your data (right to be forgotten).
-- Restrict or object to processing.
-- Receive your data in a portable format.
+---
 
-Email **support@footsteper.app** with your request. We respond within 30 days.
+## 6. Children's Privacy
+
+Stepper is not directed at children under 13, and we do not knowingly collect personal data from children under 13. If you believe a child has provided personal data, contact **barys.serzhanovich@gmail.com** and we will promptly delete it.
+
+---
+
+## 7. International Data Transfers & Your Rights (GDPR / CCPA)
+
+Cloud services (Firebase and OpenRouter) may process data in the United States and the European Union under their respective privacy and security safeguards. Depending on where you live (including the EU, UK, and California), you have the right to access, correct, export, restrict, or delete your personal data.
+
+To exercise any privacy right or ask a question, email **barys.serzhanovich@gmail.com**. We respond within 30 days.
 
 ---
 
 ## 8. Security
 
-We use industry-standard measures:
-
-- TLS encryption for all network traffic.
-- At-rest encryption on managed cloud infrastructure.
-- Authentication tokens stored in iOS Keychain, never in plain UserDefaults.
-- The app never stores third-party API keys on the device.
-
-No system is 100 % secure; we cannot guarantee absolute protection.
+- All network requests use TLS encryption.
+- Authentication session data is stored in the iOS Keychain rather than plain preferences.
+- Backend endpoints require both Firebase App Check attestation and Firebase Authentication tokens.
+- Third-party AI API keys never ship inside the iOS app binary.
 
 ---
 
-## 9. Changes to this policy
+## 9. Changes to This Policy
 
-We will post any change here and update the "Effective date". Material changes
-will be announced inside the app.
+We may update this Privacy Policy as Stepper evolves. Any changes will be posted here with an updated effective date, and material changes will be highlighted inside the app.
 
 ---
 
 ## 10. Contact
 
-**Email:** support@footsteper.app  
-**Developer:** Boris Serzhanovich
+**Developer:** Boris Serzhanovich  
+**Email:** barys.serzhanovich@gmail.com

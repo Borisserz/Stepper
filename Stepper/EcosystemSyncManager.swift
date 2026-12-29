@@ -177,13 +177,12 @@ nonisolated struct WorkoutTrackerWidgetSummary: Codable, Equatable, Sendable {
 
 @MainActor
 @Observable
-final class EcosystemSyncManager {
-    static let shared = EcosystemSyncManager()
-
+final class EcosystemSyncManager: EcosystemSyncing {
     nonisolated static let ecosystemSuiteName = "group.com.borisdev.WorkoutTracker"
     nonisolated static let stepperSuiteName = "group.com.borisdev.FootStepper"
     nonisolated static let healthKitBrandName = "Stepper"
     nonisolated static let sourceBundleID = "com.borisdev.Stepper"
+    nonisolated static let stepsWidgetKind = "StepsRingWidget"
 
     nonisolated static let stepperNamespacePrefix = "stepper_"
     nonisolated static let activityKeyPrefix = StepperDailyActivityPayload.keyPrefix
@@ -206,15 +205,19 @@ final class EcosystemSyncManager {
     private(set) var sharedWaterLitersToday: Double?
     private(set) var workoutTrackerWidgetSummary: WorkoutTrackerWidgetSummary?
 
-    private var defaultEcosystemDefaults: UserDefaults? {
-        UserDefaults(suiteName: Self.ecosystemSuiteName)
-    }
+    @ObservationIgnored private let injectedEcosystemDefaults: UserDefaults?
+    @ObservationIgnored private let injectedStepperDefaults: UserDefaults?
+    @ObservationIgnored private let standardDefaults: UserDefaults
 
-    private var defaultStepperDefaults: UserDefaults? {
-        UserDefaults(suiteName: Self.stepperSuiteName)
+    init(
+        ecosystemDefaults: UserDefaults? = UserDefaults(suiteName: EcosystemSyncManager.ecosystemSuiteName),
+        stepperDefaults: UserDefaults? = UserDefaults(suiteName: EcosystemSyncManager.stepperSuiteName),
+        standardDefaults: UserDefaults = .standard
+    ) {
+        self.injectedEcosystemDefaults = ecosystemDefaults
+        self.injectedStepperDefaults = stepperDefaults
+        self.standardDefaults = standardDefaults
     }
-
-    private init() {}
 
     // MARK: - Date Key Formatting (matches FoodTracker & WorkoutTracker exact format)
 
@@ -284,8 +287,8 @@ final class EcosystemSyncManager {
         stepperDefaults: UserDefaults? = nil
     ) {
         let dayKey = Self.dateKey(for: date)
-        let ecoDefaults = ecosystemDefaults ?? defaultEcosystemDefaults
-        let ownDefaults = stepperDefaults ?? defaultStepperDefaults
+        let ecoDefaults = ecosystemDefaults ?? injectedEcosystemDefaults
+        let ownDefaults = stepperDefaults ?? injectedStepperDefaults
 
         let workoutStats: DailyWorkoutAggregate
         if let context {
@@ -317,8 +320,8 @@ final class EcosystemSyncManager {
 
         writePayload(payload, to: ecoDefaults, referenceDate: date)
 
-        let island = activeIslandID ?? UserDefaults.standard.string(forKey: "stepper.activeIslandID") ?? "kyoto"
-        let unitRaw = distanceUnitRaw ?? UserDefaults.standard.string(forKey: "settings.distanceUnit") ?? DistanceUnit.kilometres.rawValue
+        let island = activeIslandID ?? standardDefaults.string(forKey: "stepper.activeIslandID") ?? "kyoto"
+        let unitRaw = distanceUnitRaw ?? standardDefaults.string(forKey: "settings.distanceUnit") ?? DistanceUnit.kilometres.rawValue
         let last7 = buildLast7StepPoints(for: date, todaySteps: steps, recentDailySteps: recentDailySteps)
         let widgetSnapshot = StepperWidgetSnapshot(
             dateKey: dayKey,
@@ -347,12 +350,12 @@ final class EcosystemSyncManager {
         in context: ModelContext,
         ecosystemDefaults: UserDefaults? = nil
     ) {
-        let ecoDefaults = ecosystemDefaults ?? defaultEcosystemDefaults
+        let ecoDefaults = ecosystemDefaults ?? injectedEcosystemDefaults
         let dayKey = Self.dateKey(for: date)
         let stats = computeStepperWorkouts(for: date, in: context)
         let existing = readStepperActivityPayload(for: date, ecosystemDefaults: ecoDefaults)
 
-        let rawGoal = UserDefaults.standard.double(forKey: "dailyStepGoal")
+        let rawGoal = standardDefaults.double(forKey: "dailyStepGoal")
         let defaultGoal = rawGoal >= 1_000 ? Int(rawGoal.rounded()) : 10_000
         let resolvedGoal = existing?.stepGoal ?? defaultGoal
 
@@ -378,7 +381,7 @@ final class EcosystemSyncManager {
         for date: Date,
         ecosystemDefaults: UserDefaults? = nil
     ) -> StepperDailyActivityPayload? {
-        guard let defaults = ecosystemDefaults ?? defaultEcosystemDefaults else { return nil }
+        guard let defaults = ecosystemDefaults ?? injectedEcosystemDefaults else { return nil }
         let key = Self.stepperActivityKey(for: date)
         guard let data = defaults.data(forKey: key) else { return nil }
         return try? JSONDecoder().decode(StepperDailyActivityPayload.self, from: data)
@@ -391,7 +394,7 @@ final class EcosystemSyncManager {
         for date: Date = Date(),
         ecosystemDefaults: UserDefaults? = nil
     ) -> Int {
-        guard let defaults = ecosystemDefaults ?? defaultEcosystemDefaults else { return 0 }
+        guard let defaults = ecosystemDefaults ?? injectedEcosystemDefaults else { return 0 }
         return max(0, defaults.integer(forKey: Self.workoutCaloriesKey(for: date)))
     }
 
@@ -400,7 +403,7 @@ final class EcosystemSyncManager {
         for date: Date = Date(),
         ecosystemDefaults: UserDefaults? = nil
     ) -> Double? {
-        guard let defaults = ecosystemDefaults ?? defaultEcosystemDefaults else { return nil }
+        guard let defaults = ecosystemDefaults ?? injectedEcosystemDefaults else { return nil }
         let key = Self.waterLitersKey(for: date)
         guard defaults.object(forKey: key) != nil else { return nil }
         return max(0, defaults.double(forKey: key))
@@ -410,7 +413,7 @@ final class EcosystemSyncManager {
     func fetchWorkoutTrackerWidgetSummary(
         ecosystemDefaults: UserDefaults? = nil
     ) -> WorkoutTrackerWidgetSummary? {
-        guard let defaults = ecosystemDefaults ?? defaultEcosystemDefaults,
+        guard let defaults = ecosystemDefaults ?? injectedEcosystemDefaults,
               let data = defaults.data(forKey: Self.workoutTrackerWidgetDataKey) else {
             return nil
         }
@@ -432,14 +435,14 @@ final class EcosystemSyncManager {
         ecosystemDefaults: UserDefaults? = nil,
         stepperDefaults: UserDefaults? = nil
     ) {
-        if let ecoDefaults = ecosystemDefaults ?? defaultEcosystemDefaults {
+        if let ecoDefaults = ecosystemDefaults ?? injectedEcosystemDefaults {
             for key in ecoDefaults.dictionaryRepresentation().keys
                 where key.hasPrefix(Self.stepperNamespacePrefix) {
                 ecoDefaults.removeObject(forKey: key)
             }
         }
 
-        if let ownDefaults = stepperDefaults ?? defaultStepperDefaults {
+        if let ownDefaults = stepperDefaults ?? injectedStepperDefaults {
             for key in ownDefaults.dictionaryRepresentation().keys
                 where key.hasPrefix(Self.stepperNamespacePrefix) {
                 ownDefaults.removeObject(forKey: key)
@@ -469,7 +472,7 @@ final class EcosystemSyncManager {
         }
         let descriptor = FetchDescriptor<WorkoutSession>(
             predicate: #Predicate<WorkoutSession> {
-                $0.startedAt >= dayStart && $0.startedAt < dayEnd
+                $0.startedAt >= dayStart && $0.startedAt < dayEnd && !$0.isInProgress
             }
         )
         let sessions = (try? context.fetch(descriptor)) ?? []
@@ -527,7 +530,7 @@ final class EcosystemSyncManager {
 
     private func reloadWidgets() {
         #if canImport(WidgetKit)
-        WidgetCenter.shared.reloadAllTimelines()
+        WidgetCenter.shared.reloadTimelines(ofKind: Self.stepsWidgetKind)
         #endif
     }
 }

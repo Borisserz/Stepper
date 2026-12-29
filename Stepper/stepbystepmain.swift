@@ -31,97 +31,6 @@ enum ActiveSheet: String, Identifiable {
 enum TooltipType {
     case calories, time, distance
 }
-class SpeechManager: ObservableObject {
-    @Published var recognizedText = ""
-    @Published var isRecording = false
-    /// Set when the user denied either Speech Recognition or Microphone
-    /// permission so the chat UI can surface a graceful alert with a
-    /// deep-link into Settings instead of silently doing nothing.
-    @Published var permissionDenied = false
-
-    private var speechRecognizer = SFSpeechRecognizer(locale: Locale(identifier: "ru-RU"))
-    private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
-    private var recognitionTask: SFSpeechRecognitionTask?
-    private let audioEngine = AVAudioEngine()
-
-    func startRecording() {
-        SFSpeechRecognizer.requestAuthorization { [weak self] status in
-            guard let self else { return }
-            switch status {
-            case .authorized:
-                AVAudioApplication.requestRecordPermission { granted in
-                    DispatchQueue.main.async {
-                        if granted {
-                            self.setupRecording()
-                        } else {
-                            self.permissionDenied = true
-                        }
-                    }
-                }
-            case .denied, .restricted:
-                DispatchQueue.main.async { self.permissionDenied = true }
-            case .notDetermined:
-                // The system did not present the prompt this run; bail out
-                // quietly so the next tap retries.
-                break
-            @unknown default:
-                DispatchQueue.main.async { self.permissionDenied = true }
-            }
-        }
-    }
-
-    private func setupRecording() {
-        if audioEngine.isRunning { stopRecording(); return }
-        
-        recognizedText = ""
-        let audioSession = AVAudioSession.sharedInstance()
-        try? audioSession.setCategory(.record, mode: .measurement, options: .duckOthers)
-        try? audioSession.setActive(true, options: .notifyOthersOnDeactivation)
-        
-        recognitionRequest = SFSpeechAudioBufferRecognitionRequest()
-        guard let recognitionRequest = recognitionRequest else { return }
-        recognitionRequest.shouldReportPartialResults = true
-        
-        let inputNode = audioEngine.inputNode
-        let recordingFormat = inputNode.outputFormat(forBus: 0)
-        inputNode.installTap(onBus: 0, bufferSize: 1024, format: recordingFormat) { buffer, _ in
-            self.recognitionRequest?.append(buffer)
-        }
-        
-        audioEngine.prepare()
-        try? audioEngine.start()
-        isRecording = true
-        
-        recognitionTask = speechRecognizer?.recognitionTask(with: recognitionRequest) { result, error in
-            if let result = result {
-                DispatchQueue.main.async { self.recognizedText = result.bestTranscription.formattedString }
-            }
-            if error != nil || result?.isFinal == true {
-                self.stopRecording()
-            }
-        }
-    }
-
-    func stopRecording() {
-        audioEngine.stop()
-        audioEngine.inputNode.removeTap(onBus: 0)
-        recognitionRequest?.endAudio()
-        recognitionTask?.cancel()
-        isRecording = false
-        try? AVAudioSession.sharedInstance().setActive(false)
-    }
-}
-// MARK: - HAPTICS ENGINE
-func triggerImpact(style: UIImpactFeedbackGenerator.FeedbackStyle = .medium) {
-    let generator = UIImpactFeedbackGenerator(style: style)
-    generator.prepare()
-    generator.impactOccurred()
-}
-func triggerNotification(type: UINotificationFeedbackGenerator.FeedbackType) {
-    let generator = UINotificationFeedbackGenerator()
-    generator.prepare()
-    generator.notificationOccurred(type)
-}
 
 // MARK: - COMBINE DEBOUNCER
 class SearchDebouncer: ObservableObject {
@@ -135,12 +44,11 @@ class SearchDebouncer: ObservableObject {
     }
 }
 
-
 // MARK: - MAIN SCREEN
 struct MainScreenView: View {
     @Environment(\.scenePhase) var scenePhase
     @Environment(HealthKitManager.self) private var health
-    @StateObject private var locManager = LocationManager()
+    @Environment(LocationManager.self) private var locManager
     @StateObject private var debouncer = SearchDebouncer()
 
     /// Live step total from HealthKit. Falls back to 0 when the user has
@@ -419,7 +327,7 @@ struct AIHelperSearchBar: View {
     let pl = ["Ask AI...", "Marathon plan..."]
     
     // Подключаем микрофон
-    @StateObject private var speech = SpeechManager()
+    @State private var speech = SpeechManager()
     @State private var micPulse = false
     
     var body: some View {
@@ -521,7 +429,6 @@ struct WidgetCard: View {
     }
 }
 
-
 struct LiveStatusPill: View {
     var isGpsActive: Bool; @State private var p = false
     var body: some View {
@@ -545,7 +452,7 @@ struct ShimmerModifier: ViewModifier {
 // MARK: - ЭКРАН РЕАЛЬНОЙ КАРТЫ
 struct MapTrackerSheet: View {
     @Environment(\.dismiss) var dismiss
-    @ObservedObject var locManager: LocationManager
+    let locManager: LocationManager
     
     // Камера будет автоматически следить за пользователем
     @State private var position: MapCameraPosition = .userLocation(fallback: .automatic)
@@ -1730,9 +1637,9 @@ struct AIChatView: View {
     
     @State private var selectedTab = "Чат"
     @State private var inputText = ""
-    @State private var coach = AICoachService.shared
+    @Environment(AICoachService.self) private var coach
 
-    @StateObject private var speech = SpeechManager() // Микрофон чата
+    @State private var speech = SpeechManager() // Микрофон чата
 
     let tabs = ["Чат", "История"]
 
@@ -1854,7 +1761,7 @@ struct AIChatView: View {
         }
         .alert(
             Text("ai.coach.mic.denied.title"),
-            isPresented: $speech.permissionDenied
+            isPresented: Binding(get: { speech.permissionDenied }, set: { speech.permissionDenied = $0 })
         ) {
             Button(role: .cancel) { } label: { Text("common.cancel") }
             Button {
@@ -2019,7 +1926,7 @@ struct TooltipCloudView: View {
 // MARK: - РОУТЕР
 struct SheetRouter: View {
     let sheet: ActiveSheet
-    @ObservedObject var locManager: LocationManager
+    let locManager: LocationManager
     var body: some View {
         Group {
             switch sheet {

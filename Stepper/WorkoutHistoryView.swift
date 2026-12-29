@@ -14,7 +14,11 @@ import SwiftUI
 struct WorkoutHistoryView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(SettingsStore.self) private var settings
-    @Query(sort: \WorkoutSession.startedAt, order: .reverse) private var sessions: [WorkoutSession]
+    @Query(
+        filter: #Predicate<WorkoutSession> { !$0.isInProgress },
+        sort: \WorkoutSession.startedAt,
+        order: .reverse
+    ) private var sessions: [WorkoutSession]
 
     var body: some View {
         NavigationStack {
@@ -77,7 +81,7 @@ private struct WorkoutRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            RoutePreviewShape(coordinates: session.locations.map { $0.coordinate })
+            RoutePreviewShape(coordinates: session.routeSegments.flatMap { $0 })
                 .stroke(AppTheme.neonGreen, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
                 .background(.ultraThinMaterial)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
@@ -120,6 +124,7 @@ struct WorkoutDetailView: View {
     @Environment(SettingsStore.self) private var settings
     @Environment(HealthKitManager.self) private var health
     @Environment(EcosystemSyncManager.self) private var ecosystemSync
+    @Environment(FirestoreSyncService.self) private var firestoreSync
     @Environment(\.modelContext) private var modelContext
     @State private var cameraPosition: MapCameraPosition = .automatic
     @State private var showDeleteConfirm = false
@@ -161,7 +166,7 @@ struct WorkoutDetailView: View {
                         distanceSampleUUID: distanceUUID,
                         activity: activity
                     )
-                    await FirestoreSyncService.shared.delete(sessionID: sessionID)
+                    await firestoreSync.delete(sessionID: sessionID)
                 }
 
                 dismiss()
@@ -171,19 +176,23 @@ struct WorkoutDetailView: View {
     }
 
     private var map: some View {
-        Map(position: $cameraPosition, interactionModes: .all) {
-            if !session.locations.isEmpty {
-                MapPolyline(coordinates: session.locations.map { $0.coordinate })
-                    .stroke(AppTheme.neonGreen, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
-                if let start = session.locations.first {
-                    Annotation("", coordinate: start.coordinate) {
-                        Circle().fill(AppTheme.neonGreen).frame(width: 12, height: 12)
-                    }
+        let segments = session.routeSegments
+        let allCoords = segments.flatMap { $0 }
+        return Map(position: $cameraPosition, interactionModes: .all) {
+            ForEach(Array(segments.enumerated()), id: \.offset) { _, segment in
+                if segment.count >= 2 {
+                    MapPolyline(coordinates: segment)
+                        .stroke(AppTheme.neonGreen, style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round))
                 }
-                if let end = session.locations.last {
-                    Annotation("", coordinate: end.coordinate) {
-                        Circle().fill(AppTheme.accentRed).frame(width: 12, height: 12)
-                    }
+            }
+            if let start = allCoords.first {
+                Annotation("", coordinate: start) {
+                    Circle().fill(AppTheme.neonGreen).frame(width: 12, height: 12)
+                }
+            }
+            if let end = allCoords.last {
+                Annotation("", coordinate: end) {
+                    Circle().fill(AppTheme.accentRed).frame(width: 12, height: 12)
                 }
             }
         }
@@ -220,7 +229,7 @@ struct WorkoutDetailView: View {
     }
 
     private func fitCamera() {
-        let coords = session.locations.map { $0.coordinate }
+        let coords = session.routeSegments.flatMap { $0 }
         guard !coords.isEmpty else { return }
         let lats = coords.map { $0.latitude }
         let lons = coords.map { $0.longitude }
@@ -246,13 +255,6 @@ struct WorkoutDetailView: View {
             return String(format: "%d:%02d:%02d", hours, mins, secs)
         }
         return String(format: "%02d:%02d", mins, secs)
-    }
-}
-
-extension WorkoutLocation {
-    /// Converts the persisted lat/lon pair into a `CLLocationCoordinate2D`.
-    var coordinate: CLLocationCoordinate2D {
-        CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
     }
 }
 

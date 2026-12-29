@@ -1,106 +1,81 @@
-# Firebase setup
+# Firebase Setup & Isolation Guide — Stepper
 
-This PR wires Firebase Auth, Firestore, App Check and Vertex AI (via
-`FirebaseAI`). Before the app can talk to any of these services, three
-short manual steps are required in Xcode and the Firebase Console.
+Stepper runs inside the shared Firebase project **`serzhanovich-ecosystem-ce700`** alongside `WorkoutTracker`, `FoodTracker`, `FitRPG`, and `Yoga Coach`.
 
----
-
-## 1. Add Firebase iOS SDK packages
-
-In Xcode 26+:
-
-1. **File → Add Package Dependencies…**
-2. Paste `https://github.com/firebase/firebase-ios-sdk` and click *Add Package*.
-3. When the product list appears, tick the following targets and add them
-   to `Stepper`:
-    - `FirebaseAuth`
-    - `FirebaseFirestore`
-    - `FirebaseAI`
-    - `FirebaseAppCheck`
-    - `FirebaseAnalytics` (optional, useful for funnel debugging)
-4. Wait for SPM resolution to finish, then build (`⌘B`).
-
-The Swift code in this PR is wrapped in `#if canImport(FirebaseCore)`
-guards, so the project compiles even before this step. The Firebase code
-paths only activate after the packages are linked.
-
-## 2. Firebase Console — one-time configuration
-
-In your project (`serzhanovich-ecosystem-ce700`):
-
-### 2.1 Authentication
-
-- **Authentication → Sign-in method → Apple → Enable**
-- Service ID / Team ID can stay blank for native iOS — Apple's identity
-  token + raw nonce is enough.
-
-### 2.2 Firestore
-
-- **Build → Firestore Database → Create database**
-- Pick a regional location (`eur3` recommended for EU+CIS users, `nam5`
-  for North America).
-- Start in **production mode**.
-- Replace the default rules with the contents of
-  [`firestore.rules`](./firestore.rules) (committed in this PR), then
-  *Publish*.
-
-### 2.3 App Check
-
-- **Build → App Check → Apps → iOS app → Register → DeviceCheck.**
-- Once registered, App Check will start enforcing. For development on
-  simulator (no DeviceCheck attestation), the SDK uses
-  `AppCheckDebugProviderFactory`. The first run prints a debug token to
-  the Xcode console:
-
-  ```
-  [Firebase/AppCheck][I-FAA002001] Firebase App Check Debug Token:
-  ABCDEFGH-1234-5678-...
-  ```
-
-  Paste that token into **App Check → Apps → iOS → ⋮ → Manage debug
-  tokens → Add debug token**.
-
-### 2.4 Vertex AI
-
-- **Build → AI → Get started → Vertex AI**
-- Click *Enable Vertex AI*. This turns on the `aiplatform.googleapis.com`
-  API in the underlying GCP project automatically.
-- The default region (`us-central1`) is fine; latency to EU is ~150 ms.
-- Pick **billing**: Vertex requires a billing account on the GCP project.
-  `gemini-2.5-flash` is currently $0.10 / 1M input tokens — a typical
-  user message + response burns ~500 tokens, so cost per chat reply is
-  fractions of a cent.
-
-## 3. `GoogleService-Info.plist`
-
-Already committed at `Stepper/GoogleService-Info.plist` and auto-bundled
-by the synchronized file group (no manual `Copy Bundle Resources` step
-needed).
-
-If you ever rotate the iOS app credentials, replace the file in place —
-the bundle ID inside it (`com.borisdev.Stepper`) and the
-`GOOGLE_APP_ID` keep `FirebaseApp.configure()` aligned with the project.
+> **CRITICAL SAFETY RULE:** NEVER deploy Firestore security rules from the `Stepper` repository, and NEVER run a bare `firebase deploy` here.
+> - `firebase.json` intentionally contains **ONLY** the isolated `"functions"` codebase `"stepper"` and **NO `"firestore"` key**.
+> - Always deploy Stepper Cloud Functions strictly with `--only functions:stepper`.
+> - Legacy `docs/firestore.rules` is deprecated and must **NEVER** be deployed (it would overwrite sibling app rules on `serzhanovich-ecosystem-ce700`).
 
 ---
 
-## What this enables
+## 1. iOS SDK Packages (Swift Package Manager)
 
-| Surface | What changed |
-| --- | --- |
-| Sign in with Apple | `AccountManager` now bridges to `FirebaseAuth.signIn(with: OAuthCredential)`. Your Firebase users dashboard will start filling up. |
-| Account deletion | `AccountManager.deleteAccount()` wipes the Firebase user, the SIWA refresh token, all `users/{uid}/workouts` documents, and the local SwiftData copy. Apple Guideline 5.1.1(v) compliant. |
-| Workout history | `WorkoutRecorder.stop` writes the new `WorkoutSession` to `users/{uid}/workouts/{sessionId}` in parallel with the HealthKit write. On a fresh device the app pulls the entire collection back on launch. |
-| AI Coach (`AICoachChatView`) | First tab inside the existing Neural Core hub. Real Gemini 2.5 Flash responses through `FirebaseAI` — never embeds the service-account JSON in the binary. |
+In Xcode, add `https://github.com/firebase/firebase-ios-sdk` (`>= 12.12.1`) and link these products to the `Stepper` target:
 
-## Threat model
+- `FirebaseAuth`
+- `FirebaseFirestore`
+- `FirebaseFunctions`
+- `FirebaseAppCheck`
+- `FirebaseCrashlytics`
+- `FirebaseRemoteConfig`
 
-- Vertex billing is gated by App Check (`DeviceCheck` on prod, debug
-  provider in DEBUG). Without a valid attestation token, `FirebaseAI`
-  refuses to dispatch the request.
-- Firestore rules below restrict every read/write to documents owned by
-  the authenticated user (`request.auth.uid == userId`).
-- The `GoogleService-Info.plist` is **not** a secret (it's a public
-  identifier + API key gated by AppCheck). Apple ships these in millions
-  of `.ipa`s. The danger is the *service-account JSON* — that one stays
-  on Google's side, never in this repo or the binary.
+Do **not** link `FirebaseAnalytics` or `FirebaseAI` (Stepper uses our own OpenRouter Cloud Function proxy with server-side fair-use quotas instead of direct client-billed Vertex AI).
+
+---
+
+## 2. Isolated Cloud Functions Codebase (`functions/`)
+
+`firebase.json` defines a single isolated codebase `"stepper"` in `functions/`:
+
+- **`stepperAiProxy`** (`onRequest` v2, `us-central1`, `256MiB`, `timeoutSeconds: 60`, `maxInstances: 10`, secret `OPENROUTER_API_KEY`):
+  - Verifies **Firebase App Check** (`X-Firebase-AppCheck`, allowlisted to Stepper's iOS App ID) and **Firebase Auth ID Token** (`Authorization: Bearer <token>`, revocation-checked).
+  - Enforces a transactional **daily fair-use quota** in `users/{uid}/stepper_ai_usage/{yyyy-MM-dd}` (default `20` messages/day for every user since Stepper is 100% Free; returns HTTP `429` with `retryAfter` UTC midnight if exceeded).
+  - Validates message turns (`<= 12`), per-message length (`<= 1500` chars), optional user-consented `contextSummary` (`<= 1200` chars), and `locale` (`"en"` | `"ru"`).
+  - Applies a strict non-medical system prompt (Apple Guideline 1.4.1).
+  - Calls OpenRouter with `stream: true`, `max_tokens: 550`, primary `:free` models + automatic `deepseek/deepseek-chat` budget fallback, streaming SSE chunks back to the iOS client.
+- **`stepperDeleteUserData`** (`onCall` v2, `us-central1`, `enforceAppCheck: true`):
+  - Deletes **only** `users/{uid}/stepper_workouts/*` and `users/{uid}/stepper_ai_usage/*`.
+  - **Never** deletes root `users/{uid}` or sibling collections (`WorkoutTracker`, `FoodTracker`, `FitRPG`, `Yoga Coach`).
+
+### Local Verification (No Live Deploy)
+
+```bash
+cd functions
+npm install
+npm test
+```
+
+### Safe Deployment Command (Only When Explicitly Approved)
+
+Stepper reuses the existing `OPENROUTER_API_KEY` secret in Google Cloud Secret Manager on `serzhanovich-ecosystem-ce700`.
+
+```bash
+firebase deploy --project serzhanovich-ecosystem-ce700 --only functions:stepper
+```
+
+Verify the CLI output lists **only** `stepper:stepperAiProxy` and `stepper:stepperDeleteUserData` and does **not** touch `foodtracker:*` or `default:*` functions.
+
+---
+
+## 3. Merging Additive Firestore Rules into Master Rules
+
+Stepper stores cloud data in two strictly isolated per-user subcollections:
+
+1. `users/{userId}/stepper_workouts/{sessionId}` — owner-only read/create/update/delete, strict UUID validation, field allowlist, numeric bounds, `encodedPolyline.size() <= 65536`, immutable `id` and `createdAt` on update.
+2. `users/{userId}/stepper_ai_usage/{dayKey}` — owner-only read (`YYYY-MM-DD`), **`allow write: if false`** (server-side Admin SDK writes only).
+
+### Merge Procedure
+
+1. Open the master `firestore.rules` for `serzhanovich-ecosystem-ce700` (maintained alongside the ecosystem rules in `/Users/borisserzhanovich/projects/FoodTracker/firestore.rules` or the Firebase Console Rules tab).
+2. Copy the validator functions and `match` blocks from [`docs/firestore-master-merge-snippet.rules`](./firestore-master-merge-snippet.rules) immediately **before** the root default-deny rule (`match /{document=**} { allow read, write: if false; }`).
+3. Confirm existing `WorkoutTracker`, `FoodTracker`, `FitRPG`, and `Yoga Coach` rules remain intact.
+4. Test with the Firebase Rules Simulator and publish from the master rules workflow only during an approved release window.
+
+---
+
+## 4. App Check & Authentication Configuration
+
+1. **Authentication:** Enable **Sign in with Apple** in Firebase Console → Authentication → Sign-in method. (Google Sign-In is not used by Stepper.)
+2. **App Check:** Register `com.borisdev.Stepper` (`1:667537183554:ios:9b4de022c499d2bc786edb`) with **App Attest** for Release builds. For Simulator development, register the debug token printed by `AppCheckDebugProviderFactory` under App Check → Manage debug tokens.
+3. **`GoogleService-Info.plist`:** Located at `Stepper/GoogleService-Info.plist` (`com.borisdev.Stepper`, `IS_ANALYTICS_ENABLED = False`, `IS_ADS_ENABLED = False`). Never commit service-account JSON keys or raw API keys to the repository.

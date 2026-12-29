@@ -11,7 +11,7 @@
 import SwiftUI
 
 struct AICoachChatView: View {
-    @State private var coach = AICoachService.shared
+    @Environment(AICoachService.self) private var coach
     @State private var draft: String = ""
     @FocusState private var inputFocused: Bool
 

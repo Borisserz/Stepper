@@ -19,15 +19,17 @@ struct RecordWorkoutView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(WorkoutRecorder.self) private var recorder
     @Environment(SettingsStore.self) private var settings
+    @Environment(LocationManager.self) private var locManager
 
-    @StateObject private var locManager = LocationManager()
-
-    @State private var selectedActivity: ActivityType = .walk
+    @State private var selectedActivity: ActivityType
     @State private var cameraPosition: MapCameraPosition = .userLocation(fallback: .automatic)
     @State private var showDiscardConfirm = false
     @State private var showFinishConfirm = false
-    @State private var routeCoordinates: [CLLocationCoordinate2D] = []
     @State private var saveError: String?
+
+    init(initialActivity: ActivityType = .walk) {
+        _selectedActivity = State(initialValue: initialActivity)
+    }
 
     var body: some View {
         ZStack {
@@ -43,19 +45,21 @@ struct RecordWorkoutView: View {
             .padding(.horizontal)
             .padding(.bottom, 24)
         }
-        .onAppear { locManager.requestAuth() }
-        .onReceive(locManager.$location) { newValue in
-            guard let loc = newValue else { return }
-            recorder.ingest(loc)
-            if recorder.state == .recording {
-                routeCoordinates.append(loc.coordinate)
+        .onAppear {
+            locManager.requestAuth()
+            if recorder.state == .idle {
+                locManager.setMode(.mapPreview)
+            }
+        }
+        .onDisappear {
+            if recorder.state == .idle {
+                locManager.setMode(.idle)
             }
         }
         .alert(Text("workout.record.discard.title"), isPresented: $showDiscardConfirm) {
             Button(role: .cancel) { } label: { Text("common.cancel") }
             Button(role: .destructive) {
-                recorder.discard()
-                routeCoordinates.removeAll()
+                recorder.discard(in: modelContext)
                 dismiss()
             } label: { Text("workout.record.discard.confirm") }
         } message: {
@@ -83,9 +87,11 @@ struct RecordWorkoutView: View {
     private var mapBackground: some View {
         Map(position: $cameraPosition) {
             UserAnnotation()
-            if routeCoordinates.count >= 2 {
-                MapPolyline(coordinates: routeCoordinates)
-                    .stroke(AppTheme.neonGreen, style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round))
+            ForEach(Array(recorder.routeSegments.enumerated()), id: \.offset) { _, segment in
+                if segment.count >= 2 {
+                    MapPolyline(coordinates: segment)
+                        .stroke(AppTheme.neonGreen, style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round))
+                }
             }
         }
         .mapStyle(.standard(elevation: .realistic, pointsOfInterest: .all))
@@ -177,8 +183,7 @@ struct RecordWorkoutView: View {
                 switch recorder.state {
                 case .idle:
                     primaryButton(titleKey: "workout.record.start", color: AppTheme.neonGreen) {
-                        recorder.start(activity: selectedActivity)
-                        routeCoordinates.removeAll()
+                        recorder.start(activity: selectedActivity, in: modelContext)
                     }
                 case .recording:
                     secondaryButton(titleKey: "workout.record.pause") {
@@ -260,7 +265,6 @@ struct RecordWorkoutView: View {
         // Surface the recorder's last error directly instead.
         recorder.lastError = nil
         _ = await recorder.stop(savingTo: modelContext)
-        routeCoordinates.removeAll()
         if let err = recorder.lastError {
             saveError = err
             return

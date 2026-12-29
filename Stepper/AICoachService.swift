@@ -2,20 +2,13 @@
 //  AICoachService.swift
 //  Stepper
 //
-//  Real AI Coach backed by Vertex AI Gemini through the Firebase AI Logic
-//  SDK (FirebaseAI). Replaces the mock responses inside `AICoreViews`.
-//
-//  Why FirebaseAI and not OpenAI / Anthropic / a Cloud Function:
-//   - service account credentials never leave Google's network.
-//   - App Check (DeviceCheck on prod, Debug provider on simulator) gates
-//     every call so a stolen GoogleService-Info.plist can't be abused.
-//   - billing is on the user's own Vertex project; no Cognition relay.
-//
-//  Wrapped in `#if canImport(FirebaseAI)` so the project keeps compiling
-//  before the SPM package is added.
+//  Injectable AI Coach service (zero singleton). Keeps `#if canImport(FirebaseAI)`
+//  guards compiling cleanly in Wave 1 until the OpenRouter Cloud Function proxy
+//  and Firebase SPM linking land in Wave B2.
 //
 
 import Foundation
+import Observation
 
 #if canImport(FirebaseAI)
 import FirebaseAI
@@ -23,35 +16,30 @@ import FirebaseAI
 
 @MainActor
 @Observable
-final class AICoachService {
-    static let shared = AICoachService()
-    private init() {}
+final class AICoachService: AICoachServing {
+    init() {}
 
     /// Last few exchanges so the model has continuity inside a session.
-    /// Cleared when the user opens a new conversation. Capped at 12 turns
-    /// to stay well below the 1M token context window for `gemini-2.5-flash`.
     private(set) var transcript: [Turn] = []
 
-    /// True while a request is in flight. Drives the typing indicator in
-    /// `AICoreHubView`.
+    /// True while a request is in flight.
     private(set) var isThinking: Bool = false
 
     var lastError: String?
 
-    /// Sends a user message; returns the assistant reply (also appended to
-    /// `transcript`). When Firebase AI isn't configured, falls back to a
-    /// canned offline response so the UI is never broken.
+    /// Sends a user message and returns the assistant reply.
     @discardableResult
     func ask(_ prompt: String) async -> String {
         let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return "" }
         transcript.append(.init(role: .user, text: trimmed))
 
-        let reply = await sendThroughFirebaseAI(history: transcript)
+        let reply = await sendThroughBackend(history: transcript)
         transcript.append(.init(role: .assistant, text: reply))
 
-        // Trim oldest pairs once we exceed the soft cap.
-        if transcript.count > 24 { transcript.removeFirst(transcript.count - 24) }
+        if transcript.count > 24 {
+            transcript.removeFirst(transcript.count - 24)
+        }
         return reply
     }
 
@@ -62,7 +50,7 @@ final class AICoachService {
 
     // MARK: - Backend
 
-    private func sendThroughFirebaseAI(history: [Turn]) async -> String {
+    private func sendThroughBackend(history: [Turn]) async -> String {
         #if canImport(FirebaseAI)
         guard FirebaseBootstrap.isConfigured else {
             return Self.offlineFallback
@@ -76,7 +64,6 @@ final class AICoachService {
             systemInstruction: ModelContent(role: "system", parts: [TextPart(Self.systemPrompt)])
         )
 
-        // Map our local transcript into Firebase AI ModelContent.
         let contents: [ModelContent] = history.map { turn in
             let role = turn.role == .user ? "user" : "model"
             return ModelContent(role: role, parts: [TextPart(turn.text)])
@@ -104,7 +91,7 @@ final class AICoachService {
     // MARK: - Prompts & fallbacks
 
     private static let systemPrompt = """
-    You are footstepeR's AI Kinetic Core — an in-app fitness coach for runners
+    You are Stepper's AI Coach — an in-app fitness coach for runners
     and walkers. Be concise (2-4 sentences max), motivating, and specific.
     Reply in the same language as the user. Never invent metrics that the
     user didn't share. Refuse anything unrelated to fitness, recovery,
@@ -116,11 +103,11 @@ final class AICoachService {
 
     // MARK: - Types
 
-    struct Turn: Identifiable, Equatable {
+    struct Turn: Identifiable, Equatable, Sendable {
         let id = UUID()
         let role: Role
         let text: String
 
-        enum Role { case user, assistant }
+        enum Role: Sendable { case user, assistant }
     }
 }
