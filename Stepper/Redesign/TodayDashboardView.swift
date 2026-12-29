@@ -68,6 +68,7 @@ struct TodayDashboardView: View {
                             VStack(spacing: 16) {
                                 heroKineticCard(palette: p)
                                 quickActionsRow(palette: p)
+                                ConnectedEcosystemCard()
                             }
                             .frame(maxWidth: .infinity)
 
@@ -84,6 +85,7 @@ struct TodayDashboardView: View {
                         streakCard(palette: p)
                         expeditionPortalButton(palette: p)
                         quickActionsRow(palette: p)
+                        ConnectedEcosystemCard()
                     }
                 }
                 .frame(maxWidth: 940)
@@ -98,6 +100,16 @@ struct TodayDashboardView: View {
         .task {
             locManager.requestAuth()
             await health.requestAuthorization()
+            if router.shouldPresentExpeditions {
+                router.shouldPresentExpeditions = false
+                showExpeditionsSheet = true
+            }
+        }
+        .onChange(of: router.shouldPresentExpeditions) { _, shouldPresent in
+            if shouldPresent {
+                router.shouldPresentExpeditions = false
+                showExpeditionsSheet = true
+            }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {

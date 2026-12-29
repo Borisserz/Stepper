@@ -22,6 +22,9 @@ final class AppRouter {
 
     var flowState: AppFlowState
     var selectedTab: Int = 0
+    var pendingWorkoutLaunch: ActivityType?
+    var shouldPresentActiveWorkout: Bool = false
+    var shouldPresentExpeditions: Bool = false
 
     private(set) var hasCompletedOnboarding: Bool {
         didSet { defaults.set(hasCompletedOnboarding, forKey: Self.onboardingCompletedKey) }
@@ -55,6 +58,37 @@ final class AppRouter {
     func handleSignOut() {
         hasCompletedOnboarding = false
         selectedTab = 0
+        pendingWorkoutLaunch = nil
+        shouldPresentActiveWorkout = false
+        shouldPresentExpeditions = false
         flowState = .auth
+    }
+
+    func handle(_ deepLink: StepperDeepLink) {
+        guard flowState == .main else { return }
+        switch deepLink {
+        case .today:
+            selectedTab = 0
+        case .progress:
+            selectedTab = 2
+        case .expeditions:
+            selectedTab = 0
+            shouldPresentExpeditions = true
+        case .activeWorkout:
+            selectedTab = 1
+            shouldPresentActiveWorkout = true
+        case .startWorkout(let kind):
+            selectedTab = 1
+            pendingWorkoutLaunch = Self.activityType(for: kind)
+        }
+    }
+
+    private static func activityType(for kind: StepperWorkoutKind) -> ActivityType {
+        switch kind {
+        case .walk: return .walk
+        case .run: return .run
+        case .hike: return .hike
+        case .ride: return .ride
+        }
     }
 }

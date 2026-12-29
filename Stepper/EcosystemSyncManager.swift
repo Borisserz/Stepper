@@ -86,119 +86,19 @@ nonisolated struct StepperDailyActivityPayload: Codable, Equatable, Sendable {
     }
 }
 
-/// Snapshot persisted to `group.com.borisdev.FootStepper` under `stepper_widget_snapshot_v1`
-/// for Stepper Home/Lock Screen widgets and Live Activities.
-nonisolated struct StepperWidgetSnapshot: Codable, Equatable, Sendable {
-    struct DailyStepPoint: Codable, Equatable, Sendable {
-        let dateKey: String
-        let steps: Int
-
-        init(dateKey: String, steps: Int) {
-            self.dateKey = dateKey
-            self.steps = max(0, steps)
-        }
-    }
-
-    static let currentSchemaVersion = 1
-
-    let schemaVersion: Int
-    let dateKey: String
-    let updatedAt: Date
-    let todaySteps: Int
-    let stepGoal: Int
-    let todayDistanceMeters: Double
-    let todayActiveCalories: Int
-    let streakDays: Int
-    let last7Days: [DailyStepPoint]
-    let activeIslandID: String
-    let distanceUnitRaw: String
-
-    init(
-        schemaVersion: Int = Self.currentSchemaVersion,
-        dateKey: String,
-        updatedAt: Date = Date(),
-        todaySteps: Int,
-        stepGoal: Int,
-        todayDistanceMeters: Double,
-        todayActiveCalories: Int,
-        streakDays: Int,
-        last7Days: [DailyStepPoint],
-        activeIslandID: String,
-        distanceUnitRaw: String
-    ) {
-        self.schemaVersion = schemaVersion
-        self.dateKey = dateKey
-        self.updatedAt = updatedAt
-        self.todaySteps = max(0, todaySteps)
-        self.stepGoal = max(1, stepGoal)
-        self.todayDistanceMeters = max(0, todayDistanceMeters)
-        self.todayActiveCalories = max(0, todayActiveCalories)
-        self.streakDays = max(0, streakDays)
-        self.last7Days = last7Days
-        self.activeIslandID = activeIslandID
-        self.distanceUnitRaw = distanceUnitRaw
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        schemaVersion = try container.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? Self.currentSchemaVersion
-        dateKey = try container.decodeIfPresent(String.self, forKey: .dateKey) ?? ""
-        updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt) ?? .distantPast
-        todaySteps = max(0, try container.decodeIfPresent(Int.self, forKey: .todaySteps) ?? 0)
-        stepGoal = max(1, try container.decodeIfPresent(Int.self, forKey: .stepGoal) ?? 10_000)
-        todayDistanceMeters = max(0, try container.decodeIfPresent(Double.self, forKey: .todayDistanceMeters) ?? 0)
-        todayActiveCalories = max(0, try container.decodeIfPresent(Int.self, forKey: .todayActiveCalories) ?? 0)
-        streakDays = max(0, try container.decodeIfPresent(Int.self, forKey: .streakDays) ?? 0)
-        last7Days = try container.decodeIfPresent([DailyStepPoint].self, forKey: .last7Days) ?? []
-        activeIslandID = try container.decodeIfPresent(String.self, forKey: .activeIslandID) ?? "kyoto"
-        distanceUnitRaw = try container.decodeIfPresent(String.self, forKey: .distanceUnitRaw) ?? DistanceUnit.kilometres.rawValue
-    }
-}
-
-/// Read-only projection of WorkoutTracker's `widget_data` JSON payload (`WidgetDataShared.swift`).
-nonisolated struct WorkoutTrackerWidgetSummary: Codable, Equatable, Sendable {
-    let streak: Int
-    let weeklyTarget: Int
-    let totalVolumeTons: Double
-
-    init(streak: Int, weeklyTarget: Int, totalVolumeTons: Double) {
-        self.streak = max(0, streak)
-        self.weeklyTarget = max(1, weeklyTarget)
-        self.totalVolumeTons = max(0, totalVolumeTons)
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        streak = max(0, try container.decodeIfPresent(Int.self, forKey: .streak) ?? 0)
-        weeklyTarget = max(1, try container.decodeIfPresent(Int.self, forKey: .weeklyTarget) ?? 3)
-        totalVolumeTons = max(0, try container.decodeIfPresent(Double.self, forKey: .totalVolumeTons) ?? 0)
-    }
-}
-
 @MainActor
 @Observable
 final class EcosystemSyncManager: EcosystemSyncing {
-    nonisolated static let ecosystemSuiteName = "group.com.borisdev.WorkoutTracker"
-    nonisolated static let stepperSuiteName = "group.com.borisdev.FootStepper"
-    nonisolated static let healthKitBrandName = "Stepper"
-    nonisolated static let sourceBundleID = "com.borisdev.Stepper"
-    nonisolated static let stepsWidgetKind = "StepsRingWidget"
+    nonisolated static let ecosystemSuiteName = StepperSharedConstants.ecosystemSuiteName
+    nonisolated static let stepperSuiteName = StepperSharedConstants.stepperSuiteName
+    nonisolated static let healthKitBrandName = StepperSharedConstants.healthKitBrandName
+    nonisolated static let sourceBundleID = StepperSharedConstants.sourceBundleID
+    nonisolated static let stepsWidgetKind = StepperSharedConstants.stepsWidgetKind
 
     nonisolated static let stepperNamespacePrefix = "stepper_"
     nonisolated static let activityKeyPrefix = StepperDailyActivityPayload.keyPrefix
-    nonisolated static let widgetSnapshotKey = "stepper_widget_snapshot_v1"
+    nonisolated static let widgetSnapshotKey = StepperSharedConstants.widgetSnapshotKey
     nonisolated static let retentionDays = 35
-
-    // Read-only sibling keys on `group.com.borisdev.WorkoutTracker` (NEVER written by Stepper).
-    private nonisolated static let workoutCaloriesPrefix = "workout_calories_"
-    private nonisolated static let waterLitersPrefix = "water_liters_"
-    private nonisolated static let workoutTrackerWidgetDataKey = "widget_data"
-
-    private nonisolated static let gregorianCalendar: Calendar = {
-        var cal = Calendar(identifier: .gregorian)
-        cal.locale = Locale(identifier: "en_US_POSIX")
-        return cal
-    }()
 
     /// Cached read-only ecosystem telemetry for today.
     private(set) var workoutTrackerCaloriesToday: Int = 0
@@ -219,41 +119,14 @@ final class EcosystemSyncManager: EcosystemSyncing {
         self.standardDefaults = standardDefaults
     }
 
-    // MARK: - Date Key Formatting (matches FoodTracker & WorkoutTracker exact format)
+    // MARK: - Date Key Formatting (delegated to shared EcosystemReadHelper)
 
     nonisolated static func dateKey(for date: Date, timeZone: TimeZone = .current) -> String {
-        var cal = gregorianCalendar
-        cal.timeZone = timeZone
-        let comps = cal.dateComponents([.year, .month, .day], from: date)
-        return String(format: "%04d-%02d-%02d", comps.year ?? 0, comps.month ?? 0, comps.day ?? 0)
+        EcosystemReadHelper.dateKey(for: date, timeZone: timeZone)
     }
 
     nonisolated static func date(fromDateKey suffix: String, timeZone: TimeZone = .current) -> Date? {
-        let parts = suffix.split(separator: "-")
-        guard parts.count == 3,
-              parts[0].count == 4,
-              parts[1].count == 2,
-              parts[2].count == 2,
-              let year = Int(parts[0]),
-              let month = Int(parts[1]),
-              let day = Int(parts[2]) else {
-            return nil
-        }
-        var cal = gregorianCalendar
-        cal.timeZone = timeZone
-        var comps = DateComponents()
-        comps.year = year
-        comps.month = month
-        comps.day = day
-        comps.hour = 0
-        comps.minute = 0
-        comps.second = 0
-        guard let date = cal.date(from: comps) else { return nil }
-        let roundTrip = cal.dateComponents([.year, .month, .day], from: date)
-        guard roundTrip.year == year, roundTrip.month == month, roundTrip.day == day else {
-            return nil
-        }
-        return date
+        EcosystemReadHelper.date(fromDateKey: suffix, timeZone: timeZone)
     }
 
     nonisolated static func stepperActivityKey(for date: Date) -> String {
@@ -261,11 +134,11 @@ final class EcosystemSyncManager: EcosystemSyncing {
     }
 
     nonisolated static func workoutCaloriesKey(for date: Date) -> String {
-        "\(workoutCaloriesPrefix)\(dateKey(for: date))"
+        EcosystemReadHelper.workoutCaloriesKey(for: date)
     }
 
     nonisolated static func waterLitersKey(for date: Date) -> String {
-        "\(waterLitersPrefix)\(dateKey(for: date))"
+        EcosystemReadHelper.waterLitersKey(for: date)
     }
 
     // MARK: - Stepper Write Surface (strictly `stepper_*` namespace only)
@@ -394,8 +267,10 @@ final class EcosystemSyncManager: EcosystemSyncing {
         for date: Date = Date(),
         ecosystemDefaults: UserDefaults? = nil
     ) -> Int {
-        guard let defaults = ecosystemDefaults ?? injectedEcosystemDefaults else { return 0 }
-        return max(0, defaults.integer(forKey: Self.workoutCaloriesKey(for: date)))
+        EcosystemReadHelper.fetchWorkoutTrackerCalories(
+            for: date,
+            defaults: ecosystemDefaults ?? injectedEcosystemDefaults
+        )
     }
 
     /// Reads shared daily hydration in liters (`water_liters_yyyy-MM-dd`). Read-only.
@@ -403,21 +278,19 @@ final class EcosystemSyncManager: EcosystemSyncing {
         for date: Date = Date(),
         ecosystemDefaults: UserDefaults? = nil
     ) -> Double? {
-        guard let defaults = ecosystemDefaults ?? injectedEcosystemDefaults else { return nil }
-        let key = Self.waterLitersKey(for: date)
-        guard defaults.object(forKey: key) != nil else { return nil }
-        return max(0, defaults.double(forKey: key))
+        EcosystemReadHelper.fetchSharedWaterLiters(
+            for: date,
+            defaults: ecosystemDefaults ?? injectedEcosystemDefaults
+        )
     }
 
     /// Reads WorkoutTracker's `widget_data` snapshot defensively. Read-only.
     func fetchWorkoutTrackerWidgetSummary(
         ecosystemDefaults: UserDefaults? = nil
     ) -> WorkoutTrackerWidgetSummary? {
-        guard let defaults = ecosystemDefaults ?? injectedEcosystemDefaults,
-              let data = defaults.data(forKey: Self.workoutTrackerWidgetDataKey) else {
-            return nil
-        }
-        return try? JSONDecoder().decode(WorkoutTrackerWidgetSummary.self, from: data)
+        EcosystemReadHelper.fetchWorkoutTrackerSummary(
+            defaults: ecosystemDefaults ?? injectedEcosystemDefaults
+        )
     }
 
     /// Refreshes observable read-only ecosystem metrics for UI display.

@@ -22,13 +22,16 @@ struct RecordWorkoutView: View {
     @Environment(LocationManager.self) private var locManager
 
     @State private var selectedActivity: ActivityType
+    private let autoStart: Bool
+    @State private var didAutoStart = false
     @State private var cameraPosition: MapCameraPosition = .userLocation(fallback: .automatic)
     @State private var showDiscardConfirm = false
     @State private var showFinishConfirm = false
     @State private var saveError: String?
 
-    init(initialActivity: ActivityType = .walk) {
+    init(initialActivity: ActivityType = .walk, autoStart: Bool = false) {
         _selectedActivity = State(initialValue: initialActivity)
+        self.autoStart = autoStart
     }
 
     var body: some View {
@@ -54,7 +57,10 @@ struct RecordWorkoutView: View {
         }
         .onAppear {
             locManager.requestAuth()
-            if recorder.state == .idle {
+            if autoStart && !didAutoStart && recorder.state == .idle {
+                didAutoStart = true
+                recorder.start(activity: selectedActivity, in: modelContext)
+            } else if recorder.state == .idle {
                 locManager.setMode(.mapPreview)
             }
         }

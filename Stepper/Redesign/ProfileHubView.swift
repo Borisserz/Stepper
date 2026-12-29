@@ -26,6 +26,8 @@ struct ProfileHubView: View {
     @Environment(SettingsStore.self) private var settings
     @Environment(HealthKitManager.self) private var health
     @Environment(UserProfileStore.self) private var userProfile
+    @Environment(PedometerService.self) private var pedometer
+    @Environment(StepperNotificationManager.self) private var notifications
 
     @AppStorage("stepper.appearanceMode") private var appearanceRaw: String = StepperAppearanceMode.auto.rawValue
 
@@ -106,6 +108,7 @@ struct ProfileHubView: View {
                             .frame(maxWidth: .infinity)
 
                             VStack(spacing: 16) {
+                                ConnectedEcosystemCard()
                                 preferencesCard(palette: p)
                                 accountAndLegalCard(palette: p)
                             }
@@ -116,6 +119,7 @@ struct ProfileHubView: View {
                         maxGuideCard
                         dailyGoalCard(palette: p)
                         navigationRowsCard(palette: p)
+                        ConnectedEcosystemCard()
                         preferencesCard(palette: p)
                         accountAndLegalCard(palette: p)
                     }
@@ -127,7 +131,7 @@ struct ProfileHubView: View {
             }
         }
         .sheet(isPresented: $showWidgetsSheet) {
-            WidgetsPreviewSheet()
+            WidgetsSetupGuideSheet()
         }
         .sheet(isPresented: $showHistory) {
             WorkoutHistoryView()
@@ -499,12 +503,47 @@ struct ProfileHubView: View {
             }
             .tint(StepperPalette.coral)
 
-            Toggle(isOn: $settings.notificationsEnabled) {
-                Label("settings.notifications", systemImage: "bell.fill")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(p.primaryText)
+            Toggle(
+                isOn: Binding(
+                    get: { settings.notificationsEnabled },
+                    set: { newValue in
+                        let currentSteps = max(Int((health.todaySteps ?? 0).rounded()), pedometer.liveTodaySteps)
+                        let goal = max(1_000, Int(userProfile.dailyStepGoal.rounded()))
+                        let streak = health.currentStreakDays(goal: userProfile.dailyStepGoal)
+                        Task {
+                            await notifications.setEnabled(
+                                newValue,
+                                settings: settings,
+                                currentSteps: currentSteps,
+                                stepGoal: goal,
+                                streakDays: streak
+                            )
+                        }
+                    }
+                )
+            ) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Label("settings.notifications", systemImage: "bell.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(p.primaryText)
+                    Text(notifications.isSystemDenied ? "settings.notifications.deniedHint" : "settings.notifications.hint")
+                        .font(.caption)
+                        .foregroundStyle(p.secondaryText)
+                }
             }
             .tint(StepperPalette.coral)
+
+            if notifications.isSystemDenied {
+                Button {
+                    openAppSettings()
+                } label: {
+                    Text("permission.cta.openSettings")
+                        .font(.caption.weight(.bold))
+                        .fontDesign(.rounded)
+                        .foregroundStyle(StepperPalette.coral)
+                }
+                .buttonStyle(.plain)
+            }
         }
         .stepperCard(cornerRadius: 24, padding: 16)
     }
@@ -604,139 +643,5 @@ struct ProfileHubView: View {
             }
         }
         .stepperCard(cornerRadius: 24, padding: 16)
-    }
-}
-
-// MARK: - Honest Widgets & Live Activity Visual Preview Sheet
-
-struct WidgetsPreviewSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(HealthKitManager.self) private var health
-    @Environment(UserProfileStore.self) private var userProfile
-    @Environment(PedometerService.self) private var pedometer
-
-    var body: some View {
-        let p = StepperPalette(isDark: colorScheme == .dark)
-        let steps = max(Int((health.todaySteps ?? 0).rounded()), pedometer.liveTodaySteps)
-        let goal = max(1_000, Int(userProfile.dailyStepGoal.rounded()))
-        let progress = min(1.0, Double(steps) / Double(goal))
-        let pct = Int((progress * 100).rounded())
-
-        NavigationStack {
-            ZStack {
-                p.canvas.ignoresSafeArea()
-
-                ScrollView(showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 18) {
-                        HStack(spacing: 10) {
-                            Image(systemName: "info.circle.fill")
-                                .foregroundStyle(StepperPalette.wayfinderBlue)
-                            Text("widgets.preview.notice")
-                                .font(.footnote)
-                                .foregroundStyle(p.secondaryText)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .stepperCard(cornerRadius: 18, padding: 14)
-
-                        Text("widgets.preview.homeScreen")
-                            .font(.caption.weight(.heavy))
-                            .fontDesign(.rounded)
-                            .foregroundStyle(p.secondaryText)
-
-                        HStack(spacing: 14) {
-                            ZStack {
-                                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                    .fill(p.subtleSurface)
-                                Sneaker3DView(mode: .mini)
-                                    .frame(width: 96, height: 86)
-                            }
-                            .frame(width: 96, height: 86)
-
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("widgets.preview.brandHeader")
-                                    .font(.caption.weight(.heavy))
-                                    .fontDesign(.rounded)
-                                    .foregroundStyle(StepperPalette.coral)
-                                Text(steps.formatted())
-                                    .font(.title.weight(.heavy))
-                                    .fontDesign(.rounded)
-                                    .monospacedDigit()
-                                    .foregroundStyle(p.primaryText)
-                                Text("widgets.preview.goalPct \(pct) \(goal.formatted())")
-                                    .font(.footnote)
-                                    .foregroundStyle(p.secondaryText)
-
-                                GeometryReader { geo in
-                                    ZStack(alignment: .leading) {
-                                        Capsule().fill(p.subtleSurface)
-                                        if progress > 0 {
-                                            Capsule()
-                                                .fill(StepperPalette.coral)
-                                                .frame(width: max(8, geo.size.width * progress))
-                                        }
-                                    }
-                                }
-                                .frame(height: 6)
-                                .padding(.top, 2)
-                            }
-                        }
-                        .stepperCard(cornerRadius: 24, padding: 14)
-
-                        Text("widgets.preview.lockScreen")
-                            .font(.caption.weight(.heavy))
-                            .fontDesign(.rounded)
-                            .foregroundStyle(p.secondaryText)
-
-                        HStack(spacing: 16) {
-                            ZStack {
-                                Circle()
-                                    .stroke(Color.white.opacity(0.16), lineWidth: 4)
-                                    .frame(width: 54, height: 54)
-                                if progress > 0 {
-                                    Circle()
-                                        .trim(from: 0, to: progress)
-                                        .stroke(StepperPalette.coral, style: StrokeStyle(lineWidth: 4, lineCap: .round))
-                                        .rotationEffect(.degrees(-90))
-                                        .frame(width: 54, height: 54)
-                                }
-                                Text("\(pct)%")
-                                    .font(.caption.weight(.heavy))
-                                    .fontDesign(.rounded)
-                                    .monospacedDigit()
-                                    .foregroundStyle(.white)
-                            }
-
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("widgets.preview.dailyGoal")
-                                    .font(.caption.weight(.bold))
-                                    .fontDesign(.rounded)
-                                    .foregroundStyle(Color.white.opacity(0.70))
-                                Text("\(steps.formatted()) / \(goal.formatted())")
-                                    .font(.headline.weight(.heavy))
-                                    .fontDesign(.rounded)
-                                    .monospacedDigit()
-                                    .foregroundStyle(.white)
-                            }
-                            Spacer()
-                        }
-                        .padding(16)
-                        .background(Color(red: 0.08, green: 0.095, blue: 0.135), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    }
-                    .frame(maxWidth: 620)
-                    .frame(maxWidth: .infinity)
-                    .padding(16)
-                }
-            }
-            .navigationTitle(Text("widgets.preview.navTitle"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("common.done") { dismiss() }
-                        .fontWeight(.semibold)
-                        .foregroundStyle(StepperPalette.coral)
-                }
-            }
-        }
     }
 }

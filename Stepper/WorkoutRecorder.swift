@@ -54,11 +54,15 @@ final class WorkoutRecorder {
     @ObservationIgnored private let ecosystemSync: any EcosystemSyncing
     @ObservationIgnored private let cloudSync: any WorkoutCloudSyncing
     @ObservationIgnored private let userProfile: UserProfileStore
+    @ObservationIgnored private let settings: SettingsStore?
+    @ObservationIgnored private let liveActivity: WorkoutLiveActivityController?
+    @ObservationIgnored private let reviewPrompt: ReviewPromptManager?
     @ObservationIgnored private let locationFilter: GPSLocationFilter
 
     // MARK: - Internals
 
     @ObservationIgnored private var activeSessionID: UUID = UUID()
+    @ObservationIgnored private var workoutStartPedometerSteps: Int = 0
     @ObservationIgnored private var locations: [CLLocation] = []
     @ObservationIgnored private var segmentBreaks: [Int] = []
     @ObservationIgnored private var pendingSegmentBreak: Bool = false
@@ -78,6 +82,9 @@ final class WorkoutRecorder {
         ecosystemSync: any EcosystemSyncing,
         cloudSync: any WorkoutCloudSyncing,
         userProfile: UserProfileStore,
+        settings: SettingsStore? = nil,
+        liveActivity: WorkoutLiveActivityController? = nil,
+        reviewPrompt: ReviewPromptManager? = nil,
         locationFilter: GPSLocationFilter = GPSLocationFilter()
     ) {
         self.locationManager = locationManager
@@ -86,6 +93,9 @@ final class WorkoutRecorder {
         self.ecosystemSync = ecosystemSync
         self.cloudSync = cloudSync
         self.userProfile = userProfile
+        self.settings = settings
+        self.liveActivity = liveActivity
+        self.reviewPrompt = reviewPrompt
         self.locationFilter = locationFilter
 
         self.locationManager.onLocationBatch = { [weak self] batch in
@@ -124,6 +134,7 @@ final class WorkoutRecorder {
         self.activeSessionID = UUID()
         self.activity = activity
         self.startedAt = Date()
+        self.workoutStartPedometerSteps = pedometer.liveTodaySteps
         self.distanceMeters = 0
         self.elapsedSeconds = 0
         self.elevationGainMeters = 0
@@ -147,6 +158,13 @@ final class WorkoutRecorder {
             pedometer.startLiveUpdates()
         }
         startClock()
+        liveActivity?.startWorkout(
+            workoutID: activeSessionID,
+            activity: activity,
+            startedAt: startedAt ?? Date(),
+            distanceUnitRaw: (settings?.distanceUnit ?? .kilometres).rawValue,
+            initialMetrics: .zero
+        )
         if let context {
             writeCheckpoint(in: context)
         }
@@ -158,6 +176,7 @@ final class WorkoutRecorder {
         state = .paused
         pendingSegmentBreak = !locations.isEmpty
         stopClock()
+        syncLiveActivity(force: true)
         if let context = checkpointContext {
             writeCheckpoint(in: context)
         }
@@ -169,6 +188,7 @@ final class WorkoutRecorder {
         state = .recording
         locationManager.setMode(.recording)
         startClock()
+        syncLiveActivity(force: true)
     }
 
     /// Restores an interrupted `isInProgress == true` SwiftData session into `.paused`
@@ -196,9 +216,24 @@ final class WorkoutRecorder {
         self.checkpointContext = context
         self.lastError = nil
         self.state = .paused
+        self.workoutStartPedometerSteps = pedometer.liveTodaySteps
 
         rebuildRouteSegments()
         locationManager.setMode(.recording)
+        liveActivity?.startWorkout(
+            workoutID: session.id,
+            activity: session.activityType,
+            startedAt: session.startedAt,
+            distanceUnitRaw: (settings?.distanceUnit ?? .kilometres).rawValue,
+            initialMetrics: WorkoutLiveActivityMetrics(
+                distanceMeters: session.distanceMeters,
+                paceSecondsPerKm: session.avgPaceSecPerKm,
+                activeCalories: Int(session.caloriesKcal.rounded()),
+                steps: 0,
+                isPaused: true,
+                accumulatedSeconds: session.elapsedSeconds
+            )
+        )
     }
 
     /// Permanently deletes an interrupted checkpoint session without saving it.
@@ -225,6 +260,7 @@ final class WorkoutRecorder {
         let finalCalories = caloriesKcal
         let finalElevation = elevationGainMeters
         let finalPace = paceSecPerKm
+        let finalSteps = workoutStepsDelta
         let finalLocations = locations
         let finalBreaks = segmentBreaks
         let existingCheckpoint = checkpointSession
@@ -232,6 +268,18 @@ final class WorkoutRecorder {
         let targetContext = context ?? checkpointContext
 
         resetLiveState()
+
+        await liveActivity?.endWorkout(
+            finalMetrics: WorkoutLiveActivityMetrics(
+                distanceMeters: finalDistance,
+                paceSecondsPerKm: finalPace,
+                activeCalories: Int(finalCalories.rounded()),
+                steps: finalSteps,
+                isPaused: true,
+                accumulatedSeconds: finalElapsed
+            ),
+            immediate: false
+        )
 
         var saved: WorkoutSession?
         if let targetContext {
@@ -284,6 +332,10 @@ final class WorkoutRecorder {
             }
             let dto = saved.toDTO()
             await cloudSync.push(dto)
+            if finalElapsed >= 60 {
+                let streak = healthManager.currentStreakDays(goal: userProfile.dailyStepGoal)
+                reviewPrompt?.recordCompletedWorkout(streakDays: streak)
+            }
         }
 
         return saved
@@ -298,6 +350,9 @@ final class WorkoutRecorder {
             try? targetContext.save()
         }
         resetLiveState()
+        Task { [weak liveActivity] in
+            await liveActivity?.endWorkout(immediate: true)
+        }
     }
 
     // MARK: - Batch GPS Ingestion
@@ -341,6 +396,7 @@ final class WorkoutRecorder {
 
         rebuildRouteSegments()
         maybeWriteCheckpoint()
+        syncLiveActivity(force: false)
     }
 
     // MARK: - Internals
@@ -398,6 +454,25 @@ final class WorkoutRecorder {
         clock = nil
     }
 
+    private var workoutStepsDelta: Int {
+        max(0, pedometer.liveTodaySteps - workoutStartPedometerSteps)
+    }
+
+    private func syncLiveActivity(force: Bool) {
+        guard state != .idle else { return }
+        liveActivity?.updateWorkout(
+            WorkoutLiveActivityMetrics(
+                distanceMeters: distanceMeters,
+                paceSecondsPerKm: paceSecPerKm,
+                activeCalories: Int(caloriesKcal.rounded()),
+                steps: workoutStepsDelta,
+                isPaused: state == .paused,
+                accumulatedSeconds: elapsedSeconds
+            ),
+            force: force
+        )
+    }
+
     private func tick() {
         guard state == .recording else { return }
         let now = Date()
@@ -406,6 +481,7 @@ final class WorkoutRecorder {
         }
         lastTickAt = now
         maybeWriteCheckpoint(now: now)
+        syncLiveActivity(force: false)
     }
 
     // MARK: - SwiftData Checkpointing & Finalization

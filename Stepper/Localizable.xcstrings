@@ -800,6 +800,74 @@
         }
       }
     },
+    "control.startRun.description": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start a live GPS run in Stepper."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Начать GPS-пробежку в Stepper."
+          }
+        }
+      }
+    },
+    "control.startRun.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start Run"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Начать бег"
+          }
+        }
+      }
+    },
+    "control.startWalk.description": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start a live GPS walk in Stepper."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Начать GPS-прогулку в Stepper."
+          }
+        }
+      }
+    },
+    "control.startWalk.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start Walk"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Начать прогулку"
+          }
+        }
+      }
+    },
     "dayBreakdown.empty.subtitle": {
       "extractionState": "manual",
       "localizations": {
@@ -898,6 +966,193 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ шагов"
+          }
+        }
+      }
+    },
+    "ecosystem.action.open": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть"
+          }
+        }
+      }
+    },
+    "ecosystem.app.foodTracker.subtitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Daily nutrition, macros & hydration"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Питание, КБЖУ и учёт воды за день"
+          }
+        }
+      }
+    },
+    "ecosystem.app.workoutTracker.subtitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Strength sessions, volume & gym calories"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Силовые тренировки, тоннаж и калории зала"
+          }
+        }
+      }
+    },
+    "ecosystem.card.emptyState": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No gym or hydration entries recorded today yet. Data from WorkoutTracker and FoodTracker appears here automatically once logged."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сегодня пока нет записей тренировок или воды. Данные из WorkoutTracker и FoodTracker появятся здесь автоматически после записи."
+          }
+        }
+      }
+    },
+    "ecosystem.card.subtitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live read-only metrics from your fitness apps"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Актуальные данные только для чтения из ваших приложений"
+          }
+        }
+      }
+    },
+    "ecosystem.card.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connected Ecosystem"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Связанная экосистема"
+          }
+        }
+      }
+    },
+    "ecosystem.metric.gymKcal": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gym"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Зал"
+          }
+        }
+      }
+    },
+    "ecosystem.metric.gymStreak": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gym Streak"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Серия зала"
+          }
+        }
+      }
+    },
+    "ecosystem.metric.streakValue": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%dd"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d дн."
+          }
+        }
+      }
+    },
+    "ecosystem.metric.water": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Water"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вода"
+          }
+        }
+      }
+    },
+    "ecosystem.status.notInstalled": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not installed"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не установлено"
           }
         }
       }
@@ -1497,6 +1752,142 @@
         }
       }
     },
+    "liveActivity.distance": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Distance"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дистанция"
+          }
+        }
+      }
+    },
+    "liveActivity.energy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Energy"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Энергия"
+          }
+        }
+      }
+    },
+    "liveActivity.pace": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pace"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Темп"
+          }
+        }
+      }
+    },
+    "liveActivity.pause": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pause"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пауза"
+          }
+        }
+      }
+    },
+    "liveActivity.paused": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paused"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пауза"
+          }
+        }
+      }
+    },
+    "liveActivity.recording": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live GPS"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPS-запись"
+          }
+        }
+      }
+    },
+    "liveActivity.resume": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resume"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Продолжить"
+          }
+        }
+      }
+    },
+    "liveActivity.updating": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updating…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновление…"
+          }
+        }
+      }
+    },
     "metric.distance": {
       "extractionState": "manual",
       "localizations": {
@@ -1561,6 +1952,108 @@
           "stringUnit": {
             "state": "translated",
             "value": "Время"
+          }
+        }
+      }
+    },
+    "notification.eveningGoal.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ steps left to close your ring today."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Осталось %@ шагов, чтобы закрыть кольцо сегодня."
+          }
+        }
+      }
+    },
+    "notification.eveningGoal.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Almost at your step goal"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Почти у цели по шагам"
+          }
+        }
+      }
+    },
+    "notification.streakRisk.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You're on a %d-day streak — %@ steps left before midnight."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваша серия — %d дн. Осталось %@ шагов до полуночи."
+          }
+        }
+      }
+    },
+    "notification.streakRisk.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep your streak alive"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохраните свою серию"
+          }
+        }
+      }
+    },
+    "notification.tomorrowCheckIn.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "See how close you are to today's step goal in Stepper."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверьте прогресс по цели шагов на сегодня в Stepper."
+          }
+        }
+      }
+    },
+    "notification.tomorrowCheckIn.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Evening step check-in"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вечерняя проверка шагов"
           }
         }
       }
@@ -2625,13 +3118,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Visual preview with today's live steps"
+            "value": "Home Screen, Lock Screen, Control Center & Dynamic Island"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Превью с вашими реальными шагами"
+            "value": "Экран «Домой», блокировки, Пункт управления и Dynamic Island"
           }
         }
       }
@@ -3673,6 +4166,40 @@
         }
       }
     },
+    "settings.notifications.deniedHint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notifications are turned off in iOS Settings"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Уведомления отключены в настройках iOS"
+          }
+        }
+      }
+    },
+    "settings.notifications.hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Evening step goal nudge and streak-at-risk reminder"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вечернее напоминание о цели шагов и защите серии"
+          }
+        }
+      }
+    },
     "settings.notifications.title": {
       "extractionState": "manual",
       "localizations": {
@@ -3703,159 +4230,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Параметры"
-          }
-        }
-      }
-    },
-    "settings.subscription.restore": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Restore Purchases"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Восстановить покупки"
-          }
-        }
-      }
-    },
-    "settings.subscription.restore.alreadyPremium": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "You already have an active premium subscription."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Premium уже активен."
-          }
-        }
-      }
-    },
-    "settings.subscription.restore.failed": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Couldn’t restore. Check your connection and try again."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Не удалось восстановить. Проверьте соединение и повторите."
-          }
-        }
-      }
-    },
-    "settings.subscription.restore.none": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No previous purchases found for this Apple ID."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Покупки для этого Apple ID не найдены."
-          }
-        }
-      }
-    },
-    "settings.subscription.restore.placeholder": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Available after Apple Developer setup"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Доступно после оформления Apple Developer"
-          }
-        }
-      }
-    },
-    "settings.subscription.restore.restored": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Premium restored. Welcome back."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Premium восстановлен. С возвращением."
-          }
-        }
-      }
-    },
-    "settings.subscription.status.active": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Premium active"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Premium активен"
-          }
-        }
-      }
-    },
-    "settings.subscription.status.inactive": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Free plan"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Бесплатный тариф"
-          }
-        }
-      }
-    },
-    "settings.subscription.title": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Premium"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Premium"
           }
         }
       }
@@ -4421,6 +4795,23 @@
         }
       }
     },
+    "unit.liters": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "л"
+          }
+        }
+      }
+    },
     "unit.mi": {
       "extractionState": "manual",
       "localizations": {
@@ -4706,6 +5097,431 @@
           "stringUnit": {
             "state": "translated",
             "value": "Моё местоположение"
+          }
+        }
+      }
+    },
+    "widget.steps.description": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Track today's steps, 7-day trend, and daily streak at a glance."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Следите за шагами за день, графиком за 7 дней и текущей серией."
+          }
+        }
+      }
+    },
+    "widget.steps.displayName": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Step Ring"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Кольцо шагов"
+          }
+        }
+      }
+    },
+    "widget.steps.goalOf %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "of %@ goal"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "из %@"
+          }
+        }
+      }
+    },
+    "widget.steps.last7Days": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LAST 7 DAYS"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ЗА 7 ДНЕЙ"
+          }
+        }
+      }
+    },
+    "widget.steps.streakShort %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lldd streak"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld дн."
+          }
+        }
+      }
+    },
+    "widgets.guide.action.refresh": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refresh widgets"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновить виджеты"
+          }
+        }
+      }
+    },
+    "widgets.guide.liveActivity.subtitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shows live timer, distance, pace, active calories, and a Pause/Resume button on Lock Screen and Dynamic Island."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показывает таймер, дистанцию, темп, активные калории и кнопку Пауза/Продолжить на экране блокировки и Dynamic Island."
+          }
+        }
+      }
+    },
+    "widgets.guide.liveActivity.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starts automatically on GPS workouts"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запускается автоматически при GPS-тренировке"
+          }
+        }
+      }
+    },
+    "widgets.guide.navTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Widgets & Live Activity"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Виджеты и Live Activity"
+          }
+        }
+      }
+    },
+    "widgets.guide.section.homeScreen": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HOME SCREEN WIDGETS"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ВИДЖЕТЫ ЭКРАНА «ДОМОЙ»"
+          }
+        }
+      }
+    },
+    "widgets.guide.section.liveActivity": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LIVE ACTIVITY & DYNAMIC ISLAND"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LIVE ACTIVITY И DYNAMIC ISLAND"
+          }
+        }
+      }
+    },
+    "widgets.guide.section.lockScreen": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LOCK SCREEN WIDGETS"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ВИДЖЕТЫ ЭКРАНА БЛОКИРОВКИ"
+          }
+        }
+      }
+    },
+    "widgets.guide.section.setup": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HOW TO ADD"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "КАК ДОБАВИТЬ"
+          }
+        }
+      }
+    },
+    "widgets.guide.status.checking": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking active widgets…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверяем активные виджеты…"
+          }
+        }
+      }
+    },
+    "widgets.guide.status.installed %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld active Stepper widget(s)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Активных виджетов Stepper: %lld"
+          }
+        }
+      }
+    },
+    "widgets.guide.status.none": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Stepper widgets added yet"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Виджеты Stepper ещё не добавлены"
+          }
+        }
+      }
+    },
+    "widgets.guide.status.subtitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live snapshot synced via App Group"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Живой снимок синхронизируется через App Group"
+          }
+        }
+      }
+    },
+    "widgets.guide.step.actionButton.detail": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Assign Start Walk to your Action Button in Settings, or say \"Hey Siri, check my steps in Stepper.\""
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Назначьте «Начать прогулку» на Кнопку действия в Настройках или скажите Siri проверить шаги в Stepper."
+          }
+        }
+      }
+    },
+    "widgets.guide.step.actionButton.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Action Button & Siri"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Кнопка действия и Siri"
+          }
+        }
+      }
+    },
+    "widgets.guide.step.control.detail": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Swipe down to open Control Center, tap +, choose Add a Control, and search for Stepper."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Откройте Пункт управления, нажмите «+» → «Добавить элемент управления» и найдите Stepper."
+          }
+        }
+      }
+    },
+    "widgets.guide.step.control.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Control Center (Start Walk / Start Run)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пункт управления (Прогулка / Бег)"
+          }
+        }
+      }
+    },
+    "widgets.guide.step.home.detail": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Touch and hold your Home Screen, tap Edit → Add Widget, and choose Stepper Step Ring."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удерживайте экран «Домой», нажмите «Изменить» → «Добавить виджет» и выберите «Кольцо шагов» Stepper."
+          }
+        }
+      }
+    },
+    "widgets.guide.step.home.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Home Screen (Small & Medium)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Экран «Домой» (малый и средний)"
+          }
+        }
+      }
+    },
+    "widgets.guide.step.lock.detail": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Touch and hold your Lock Screen, tap Customize → Lock Screen, and add Stepper widgets above or below the clock."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удерживайте экран блокировки, нажмите «Настроить» → «Экран блокировки» и добавьте виджеты Stepper."
+          }
+        }
+      }
+    },
+    "widgets.guide.step.lock.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lock Screen (Circular, Rectangular, Inline)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Экран блокировки (круг, блок, строка)"
           }
         }
       }

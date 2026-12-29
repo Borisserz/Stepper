@@ -6,6 +6,7 @@
 //  Wires locale, Daylight/OLED Kinetic Coral tint, and iPad sidebar-adaptable tabs.
 //
 
+import StoreKit
 import SwiftData
 import SwiftUI
 
@@ -34,6 +35,9 @@ struct StepperApp: App {
                 .environment(dependencies.health)
                 .environment(dependencies.location)
                 .environment(dependencies.pedometer)
+                .environment(dependencies.liveActivity)
+                .environment(dependencies.notifications)
+                .environment(dependencies.reviewPrompt)
                 .environment(dependencies.recorder)
                 .environment(dependencies.ecosystemSync)
                 .environment(dependencies.firestoreSync)
@@ -42,6 +46,25 @@ struct StepperApp: App {
                 .modelContainer(dependencies.modelContainer)
                 .task {
                     dependencies.ecosystemSync.refreshEcosystemReadState()
+                    await dependencies.liveActivity.cleanupOrphanedActivitiesIfNeeded(
+                        isRecording: dependencies.recorder.state != .idle
+                    )
+                    await dependencies.notifications.refreshAuthorizationStatus()
+                    if let pending = StepperIntentBridge.consumePendingDeepLink() {
+                        dependencies.router.handle(pending)
+                    }
+                }
+                .onOpenURL { url in
+                    if let link = StepperDeepLink(url: url) {
+                        dependencies.router.handle(link)
+                    }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: StepperIntentBridge.deepLinkNotification)) { notification in
+                    if let pending = StepperIntentBridge.consumePendingDeepLink() {
+                        dependencies.router.handle(pending)
+                    } else if let url = notification.object as? URL, let link = StepperDeepLink(url: url) {
+                        dependencies.router.handle(link)
+                    }
                 }
                 .preferredColorScheme((StepperAppearanceMode(rawValue: appearanceRaw) ?? .auto).preferredColorScheme)
                 .tint(StepperPalette.coral)
@@ -127,18 +150,30 @@ enum LocalDataPurger {
 
 // MARK: - Main Tabs
 
+private struct WorkoutLaunchRequest: Identifiable {
+    let id = UUID()
+    let activity: ActivityType
+    let autoStart: Bool
+}
+
 private struct MainTabsView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.requestReview) private var requestReview
     @Environment(AppRouter.self) private var router
+    @Environment(SettingsStore.self) private var settings
+    @Environment(UserProfileStore.self) private var userProfile
     @Environment(HealthKitManager.self) private var health
     @Environment(EcosystemSyncManager.self) private var ecosystemSync
     @Environment(FirestoreSyncService.self) private var firestoreSync
     @Environment(WorkoutRecorder.self) private var recorder
     @Environment(PedometerService.self) private var pedometer
+    @Environment(StepperNotificationManager.self) private var notifications
+    @Environment(ReviewPromptManager.self) private var reviewPrompt
 
     @State private var interruptedSession: WorkoutSession?
     @State private var showRecoveredRecorder: Bool = false
+    @State private var deepLinkWorkoutLaunch: WorkoutLaunchRequest?
 
     var body: some View {
         @Bindable var router = router
@@ -163,22 +198,40 @@ private struct MainTabsView: View {
         .stepperSidebarAdaptableTabStyle()
         .task {
             checkForInterruptedWorkout()
+            consumeRouterWorkoutActions()
             await firestoreSync.pullIfNeeded(into: modelContext)
             await health.refreshAll(context: modelContext)
             await health.setupBackgroundDelivery()
             ecosystemSync.refreshEcosystemReadState()
             pedometer.startLiveUpdates()
+            await syncRemindersAndReviewMilestone()
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 pedometer.startLiveUpdates()
+                if let pending = StepperIntentBridge.consumePendingDeepLink() {
+                    router.handle(pending)
+                }
+                consumeRouterWorkoutActions()
                 Task {
                     await health.refreshAll(context: modelContext)
                     ecosystemSync.refreshEcosystemReadState()
+                    await syncRemindersAndReviewMilestone()
                 }
             } else if phase == .background && recorder.state == .idle {
                 pedometer.stopLiveUpdates()
             }
+        }
+        .onChange(of: router.pendingWorkoutLaunch) { _, _ in
+            consumeRouterWorkoutActions()
+        }
+        .onChange(of: router.shouldPresentActiveWorkout) { _, _ in
+            consumeRouterWorkoutActions()
+        }
+        .onChange(of: reviewPrompt.pendingReviewRequestID) { _, newValue in
+            guard newValue != nil else { return }
+            requestReview()
+            reviewPrompt.markReviewPromptConsumed()
         }
         .sheet(item: $interruptedSession) { session in
             WorkoutRecoverySheet(
@@ -198,6 +251,38 @@ private struct MainTabsView: View {
         .fullScreenCover(isPresented: $showRecoveredRecorder) {
             RecordWorkoutView(initialActivity: recorder.activity)
         }
+        .fullScreenCover(item: $deepLinkWorkoutLaunch) { launch in
+            RecordWorkoutView(initialActivity: launch.activity, autoStart: launch.autoStart)
+        }
+    }
+
+    private func consumeRouterWorkoutActions() {
+        if let requestedActivity = router.pendingWorkoutLaunch {
+            router.pendingWorkoutLaunch = nil
+            deepLinkWorkoutLaunch = WorkoutLaunchRequest(
+                activity: requestedActivity,
+                autoStart: recorder.state == .idle
+            )
+        } else if router.shouldPresentActiveWorkout {
+            router.shouldPresentActiveWorkout = false
+            deepLinkWorkoutLaunch = WorkoutLaunchRequest(
+                activity: recorder.activity,
+                autoStart: false
+            )
+        }
+    }
+
+    private func syncRemindersAndReviewMilestone() async {
+        let steps = max(Int((health.todaySteps ?? 0).rounded()), pedometer.liveTodaySteps)
+        let goal = max(1_000, Int(userProfile.dailyStepGoal.rounded()))
+        let streak = health.currentStreakDays(goal: userProfile.dailyStepGoal)
+        reviewPrompt.evaluateStreakMilestone(streak)
+        await notifications.rescheduleReminders(
+            isEnabled: settings.notificationsEnabled,
+            currentSteps: steps,
+            stepGoal: goal,
+            streakDays: streak
+        )
     }
 
     private func checkForInterruptedWorkout() {

@@ -20,6 +20,8 @@
 		<string>foodtracker</string>
 		<string>workouttracker</string>
 	</array>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>location</string>

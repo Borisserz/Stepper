@@ -93,7 +93,7 @@ final class SettingsStore {
         let langRaw = defaults.string(forKey: Keys.language) ?? AppLanguage.system.rawValue
         self.language = AppLanguage(rawValue: langRaw) ?? .system
         self.hapticsEnabled = (defaults.object(forKey: Keys.haptics) as? Bool) ?? true
-        self.notificationsEnabled = (defaults.object(forKey: Keys.notifications) as? Bool) ?? true
+        self.notificationsEnabled = (defaults.object(forKey: Keys.notifications) as? Bool) ?? false
     }
 
     private enum Keys {

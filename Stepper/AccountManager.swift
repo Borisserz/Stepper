@@ -54,6 +54,8 @@ final class AccountManager {
     @ObservationIgnored private let cloudSync: (any WorkoutCloudSyncing)?
     @ObservationIgnored private let aiCoach: (any AICoachServing)?
     @ObservationIgnored private let userProfile: UserProfileStore?
+    @ObservationIgnored private let liveActivity: WorkoutLiveActivityController?
+    @ObservationIgnored private let notifications: StepperNotificationManager?
 
     private static let appleAuthCodeMaxAgeSeconds: TimeInterval = 240
 
@@ -78,7 +80,9 @@ final class AccountManager {
         ecosystemSync: (any EcosystemSyncing)? = nil,
         cloudSync: (any WorkoutCloudSyncing)? = nil,
         aiCoach: (any AICoachServing)? = nil,
-        userProfile: UserProfileStore? = nil
+        userProfile: UserProfileStore? = nil,
+        liveActivity: WorkoutLiveActivityController? = nil,
+        notifications: StepperNotificationManager? = nil
     ) {
         self.defaults = defaults
         self.keychain = keychain
@@ -86,6 +90,8 @@ final class AccountManager {
         self.cloudSync = cloudSync
         self.aiCoach = aiCoach
         self.userProfile = userProfile
+        self.liveActivity = liveActivity
+        self.notifications = notifications
         self.account = Self.loadAndMigrateLegacySnapshot(
             keychain: keychain,
             defaults: defaults,
@@ -247,6 +253,10 @@ final class AccountManager {
         (cloudSync as? FirestoreSyncService)?.clearPendingOutbox()
         ecosystemSync?.clearStepperEcosystemState()
         aiCoach?.resetConversation()
+        notifications?.cancelAllReminders()
+        Task { [weak liveActivity] in
+            await liveActivity?.endWorkout(immediate: true)
+        }
         keychain.delete(forKey: storageKey)
         defaults.removeObject(forKey: storageKey)
         recentAppleAuthCode = nil
@@ -308,6 +318,8 @@ final class AccountManager {
         aiCoach?.resetConversation()
         ecosystemSync?.clearStepperEcosystemState()
         userProfile?.reset()
+        notifications?.cancelAllReminders()
+        await liveActivity?.endWorkout(immediate: true)
 
         for key in Self.stepperDefaultsKeysToPurge {
             defaults.removeObject(forKey: key)

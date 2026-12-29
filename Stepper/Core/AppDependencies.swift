@@ -29,6 +29,9 @@ final class AppDependencies {
     let health: HealthKitManager
     let location: LocationManager
     let pedometer: PedometerService
+    let liveActivity: WorkoutLiveActivityController
+    let notifications: StepperNotificationManager
+    let reviewPrompt: ReviewPromptManager
     let recorder: WorkoutRecorder
     let account: AccountManager
     let router: AppRouter
@@ -44,6 +47,9 @@ final class AppDependencies {
         health: HealthKitManager,
         location: LocationManager,
         pedometer: PedometerService,
+        liveActivity: WorkoutLiveActivityController,
+        notifications: StepperNotificationManager,
+        reviewPrompt: ReviewPromptManager,
         recorder: WorkoutRecorder,
         account: AccountManager,
         router: AppRouter
@@ -58,6 +64,9 @@ final class AppDependencies {
         self.health = health
         self.location = location
         self.pedometer = pedometer
+        self.liveActivity = liveActivity
+        self.notifications = notifications
+        self.reviewPrompt = reviewPrompt
         self.recorder = recorder
         self.account = account
         self.router = router
@@ -87,20 +96,39 @@ final class AppDependencies {
         )
         let location = LocationManager()
         let pedometer = PedometerService(provider: LivePedometerProvider())
+        let liveActivity = WorkoutLiveActivityController()
+        let notifications = StepperNotificationManager()
+        let reviewPrompt = ReviewPromptManager(defaults: defaults)
         let recorder = WorkoutRecorder(
             locationManager: location,
             healthManager: health,
             pedometer: pedometer,
             ecosystemSync: ecosystemSync,
             cloudSync: firestoreSync,
-            userProfile: userProfile
+            userProfile: userProfile,
+            settings: settings,
+            liveActivity: liveActivity,
+            reviewPrompt: reviewPrompt
         )
+        liveActivity.onTogglePauseRequested = { [weak recorder] in
+            guard let recorder else { return }
+            switch recorder.state {
+            case .recording:
+                recorder.pause()
+            case .paused:
+                recorder.resume()
+            case .idle:
+                break
+            }
+        }
         let account = AccountManager(
             defaults: defaults,
             ecosystemSync: ecosystemSync,
             cloudSync: firestoreSync,
             aiCoach: aiCoach,
-            userProfile: userProfile
+            userProfile: userProfile,
+            liveActivity: liveActivity,
+            notifications: notifications
         )
         let router = AppRouter(defaults: defaults, isSignedIn: account.isSignedIn)
 
@@ -115,6 +143,9 @@ final class AppDependencies {
             health: health,
             location: location,
             pedometer: pedometer,
+            liveActivity: liveActivity,
+            notifications: notifications,
+            reviewPrompt: reviewPrompt,
             recorder: recorder,
             account: account,
             router: router
