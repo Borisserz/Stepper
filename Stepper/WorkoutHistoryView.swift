@@ -151,19 +151,31 @@ struct WorkoutDetailView: View {
 
     @State private var cameraPosition: MapCameraPosition = .automatic
     @State private var showDeleteConfirm = false
+    @State private var deleteErrorMessage: String?
 
     var body: some View {
+        if session.isDeleted {
+            EmptyView()
+        } else {
+            detailContent
+        }
+    }
+
+    private var detailContent: some View {
         let p = StepperPalette(isDark: colorScheme == .dark)
         let hasRoute = session.routeSegments.contains { !$0.isEmpty }
 
-        ZStack(alignment: .bottom) {
+        return Group {
             if hasRoute {
                 map(palette: p)
             } else {
                 emptyRouteBackground(palette: p)
             }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             summaryCard(palette: p)
                 .frame(maxWidth: 600)
+                .frame(maxWidth: .infinity)
         }
         .navigationTitle(session.title)
         .navigationBarTitleDisplayMode(.inline)
@@ -182,31 +194,58 @@ struct WorkoutDetailView: View {
             Button(role: .destructive) {
                 StepperHaptics.notification(.warning)
                 let sessionID = session.id
-                let affectedDate = session.startedAt
+                let affectedStart = session.startedAt
+                let affectedEnd = session.endedAt
                 let workoutUUID = session.healthKitWorkoutUUID
                 let energyUUID = session.healthKitEnergySampleUUID
                 let distanceUUID = session.healthKitDistanceSampleUUID
                 let activity = session.activityType
 
                 modelContext.delete(session)
-                try? modelContext.save()
-                ecosystemSync.recomputeStepperDailyWorkouts(for: affectedDate, in: modelContext)
+                do {
+                    try modelContext.save()
+                } catch {
+                    modelContext.rollback()
+                    deleteErrorMessage = error.localizedDescription
+                    return
+                }
+                ecosystemSync.recomputeStepperDailyWorkouts(
+                    from: affectedStart,
+                    to: affectedEnd,
+                    in: modelContext
+                )
 
+                let context = modelContext
+                let healthRef = health
+                let firestoreRef = firestoreSync
                 Task {
-                    await health.deleteWorkoutAndSamples(
+                    await healthRef.deleteWorkoutAndSamples(
                         workoutUUID: workoutUUID,
                         energySampleUUID: energyUUID,
                         distanceSampleUUID: distanceUUID,
                         activity: activity
                     )
-                    await health.refreshAll(context: modelContext)
-                    await firestoreSync.delete(sessionID: sessionID)
+                    await healthRef.refreshAll(context: context)
+                    await firestoreRef.delete(sessionID: sessionID)
                 }
 
                 dismiss()
             } label: { Text("workout.detail.delete.confirm") }
         } message: {
             Text("workout.detail.delete.message")
+        }
+        .alert(
+            Text("workout.record.error.title"),
+            isPresented: Binding(
+                get: { deleteErrorMessage != nil },
+                set: { if !$0 { deleteErrorMessage = nil } }
+            )
+        ) {
+            Button(role: .cancel) { deleteErrorMessage = nil } label: { Text("common.ok") }
+        } message: {
+            if let deleteErrorMessage {
+                Text(deleteErrorMessage)
+            }
         }
         .onAppear { fitCamera() }
     }
@@ -236,8 +275,9 @@ struct WorkoutDetailView: View {
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 32)
             }
-            .padding(.bottom, 220)
+            .padding(.vertical, 24)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func map(palette p: StepperPalette) -> some View {

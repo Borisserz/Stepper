@@ -18,6 +18,20 @@ nonisolated enum ActivityType: String, CaseIterable, Identifiable, Codable, Send
 
     var id: String { rawValue }
 
+    /// Canonical lowercase representation enforced by Firestore security rules.
+    var firestoreRaw: String { rawValue.lowercased() }
+
+    /// Decodes either canonical capitalized (`"Run"`) or lowercase Firestore (`"run"`) values.
+    init?(firestoreRaw: String) {
+        switch firestoreRaw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "walk": self = .walk
+        case "run": self = .run
+        case "hike": self = .hike
+        case "ride": self = .ride
+        default: return nil
+        }
+    }
+
     var localizedTitleKey: LocalizedStringKey {
         switch self {
         case .walk: return "activity.walk"

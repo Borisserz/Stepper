@@ -12,6 +12,9 @@ import Foundation
 import HealthKit
 import Observation
 import SwiftData
+#if canImport(FirebaseCrashlytics)
+import FirebaseCrashlytics
+#endif
 
 enum StorageStatus: Equatable {
     case persistent
@@ -108,6 +111,10 @@ final class AppDependencies {
             ecosystemSync: ecosystemSync,
             userProfile: userProfile
         )
+        health.modelContextProvider = { container.mainContext }
+        Task.detached(priority: .utility) {
+            await Stepper3DAssetCache.shared.prewarmDefaultAssets()
+        }
         let location = LocationManager()
         let pedometer = PedometerService(provider: LivePedometerProvider())
         let liveActivity = WorkoutLiveActivityController()
@@ -207,12 +214,22 @@ final class AppDependencies {
             )
             return (container, .persistent)
         } catch {
+            #if canImport(FirebaseCrashlytics)
+            if FirebaseBootstrap.isConfigured {
+                Crashlytics.crashlytics().record(error: error)
+            }
+            #endif
             // Fallback: open directly with V2 schema (handles stores without prior migration metadata)
             // before dropping to in-memory storage.
             do {
                 let container = try ModelContainer(for: schema, configurations: [config])
                 return (container, .persistent)
             } catch let fallbackError {
+                #if canImport(FirebaseCrashlytics)
+                if FirebaseBootstrap.isConfigured {
+                    Crashlytics.crashlytics().record(error: fallbackError)
+                }
+                #endif
                 let memoryConfig = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
                 // swiftlint:disable:next force_try
                 let memoryContainer = try! ModelContainer(for: schema, configurations: [memoryConfig])
@@ -277,6 +294,7 @@ final class AppDependencies {
         let router = AppRouter(defaults: defaults, isSignedIn: account.isSignedIn)
 
         if seedData {
+            account.continueAsGuest()
             seedDebugWorkouts(into: container.mainContext)
         }
 

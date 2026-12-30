@@ -90,6 +90,7 @@ final class AppRouter {
     var pendingWorkoutLaunch: ActivityType?
     var shouldPresentActiveWorkout: Bool = false
     var shouldPresentExpeditions: Bool = false
+    private(set) var pendingDeepLink: StepperDeepLink?
 
     private(set) var hasCompletedOnboarding: Bool {
         didSet { defaults.set(hasCompletedOnboarding, forKey: Self.onboardingCompletedKey) }
@@ -120,11 +121,13 @@ final class AppRouter {
 
     func completeAuth() {
         flowState = hasCompletedOnboarding ? .main : .metrics
+        replayPendingDeepLinkIfReady()
     }
 
     func completeMetrics() {
         hasCompletedOnboarding = true
         flowState = .main
+        replayPendingDeepLinkIfReady()
     }
 
     func handleSignOut() {
@@ -133,11 +136,25 @@ final class AppRouter {
         pendingWorkoutLaunch = nil
         shouldPresentActiveWorkout = false
         shouldPresentExpeditions = false
+        pendingDeepLink = nil
         flowState = .auth
     }
 
     func handle(_ deepLink: StepperDeepLink) {
-        guard flowState == .main else { return }
+        guard flowState == .main else {
+            pendingDeepLink = deepLink
+            return
+        }
+        dispatchDeepLink(deepLink)
+    }
+
+    private func replayPendingDeepLinkIfReady() {
+        guard flowState == .main, let queued = pendingDeepLink else { return }
+        pendingDeepLink = nil
+        dispatchDeepLink(queued)
+    }
+
+    private func dispatchDeepLink(_ deepLink: StepperDeepLink) {
         switch deepLink {
         case .today:
             selectedTab = 0

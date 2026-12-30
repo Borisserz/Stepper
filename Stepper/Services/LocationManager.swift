@@ -21,6 +21,8 @@ final class LocationManager: NSObject {
         case mapPreview
         /// Active GPS workout recording (best accuracy, background updates enabled, no auto-pause).
         case recording
+        /// Paused workout (coarser accuracy and no heading updates to preserve battery).
+        case paused
     }
 
     private(set) var location: CLLocation?
@@ -110,6 +112,19 @@ final class LocationManager: NSObject {
             if CLLocationManager.headingAvailable() {
                 manager.startUpdatingHeading()
             }
+
+        case .paused:
+            guard isAuthorized else { return }
+            manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+            manager.distanceFilter = 50
+            manager.pausesLocationUpdatesAutomatically = true
+            if CLLocationManager.headingAvailable() {
+                manager.stopUpdatingHeading()
+            }
+            if Self.supportsBackgroundLocationUpdates {
+                manager.allowsBackgroundLocationUpdates = false
+            }
+            manager.showsBackgroundLocationIndicator = false
         }
     }
 

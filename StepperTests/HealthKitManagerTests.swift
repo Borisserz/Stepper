@@ -310,4 +310,43 @@ struct HealthKitManagerTests {
         await manager.refreshAll()
         #expect(manager.todayActiveKilocalories == 0)
     }
+
+    @Test("hasExternalWorkoutOverlap prefix-matches Stepper watchOS bundle IDs")
+    func overlapPrefixMatchesWatchBundleID() {
+        let start = Date().addingTimeInterval(-1800)
+        let end = Date()
+        let watchWorkout = ExternalWorkoutRecord(
+            startDate: start,
+            endDate: end,
+            sourceBundleID: "com.borisdev.Stepper.watchkitapp",
+            brandName: nil
+        )
+        #expect(
+            !LiveHealthStoreProvider.hasExternalWorkoutOverlap(
+                targetStart: start,
+                targetEnd: end,
+                existingWorkouts: [watchWorkout],
+                overlapThreshold: 0.70
+            )
+        )
+    }
+
+    @Test("currentStreakDays supports streaks longer than 35 days")
+    func streakBeyond35Days() async {
+        let mock = MockHealthStoreProvider()
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: Date())
+        var history: [Date: Double] = [:]
+        for offset in 0..<50 {
+            if let day = cal.date(byAdding: .day, value: -offset, to: today) {
+                history[day] = 12_000
+            }
+        }
+        mock.todayStepsValue = 12_000
+        mock.recentSteps = history
+
+        let manager = HealthKitManager(storeProvider: mock)
+        await manager.refreshAll()
+        #expect(manager.currentStreakDays(goal: 10_000) == 50)
+    }
 }

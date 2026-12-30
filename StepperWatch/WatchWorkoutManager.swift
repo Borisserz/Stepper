@@ -168,17 +168,27 @@ final class WatchWorkoutManager: NSObject {
         }
 
         let endDate = Date()
-        let finishedDuration = activeBuilder.elapsedTime
         let finishedWorkoutID = activeWorkoutID
         let finishedActivity = selectedActivity
         let finishedStartedAt = startedAt
-        elapsedSeconds = finishedDuration
         stopElapsedTimer()
         activeSession.end()
 
+        var finishedDuration: TimeInterval = elapsedSeconds
         do {
             try await activeBuilder.endCollection(at: endDate)
+            finishedDuration = activeBuilder.elapsedTime
+            elapsedSeconds = finishedDuration
             if finishedDuration >= 60 {
+                var metadata: [String: Any] = [
+                    HKMetadataKeyWorkoutBrandName: StepperSharedConstants.healthKitBrandName,
+                    HKMetadataKeyIndoorWorkout: false
+                ]
+                if let workoutID = finishedWorkoutID {
+                    metadata[HKMetadataKeySyncIdentifier] = "com.borisdev.Stepper.watch.\(workoutID.uuidString)"
+                    metadata[HKMetadataKeySyncVersion] = 1
+                }
+                try await activeBuilder.addMetadata(metadata)
                 _ = try await activeBuilder.finishWorkout()
             } else {
                 activeBuilder.discardWorkout()
@@ -305,22 +315,15 @@ final class WatchWorkoutManager: NSObject {
         }
     }
 
-    private func applyStatistics(_ statistics: HKStatistics, for type: HKQuantityType) {
-        switch type.identifier {
+    private func applyMetricSample(identifier: String, value: Double) {
+        switch identifier {
         case HKQuantityTypeIdentifier.heartRate.rawValue:
-            let bpmUnit = HKUnit.count().unitDivided(by: .minute())
-            if let value = statistics.mostRecentQuantity()?.doubleValue(for: bpmUnit) {
-                heartRateBPM = value
-            }
+            heartRateBPM = value
         case HKQuantityTypeIdentifier.activeEnergyBurned.rawValue:
-            if let value = statistics.sumQuantity()?.doubleValue(for: .kilocalorie()) {
-                activeCaloriesKcal = value
-            }
+            activeCaloriesKcal = value
         case HKQuantityTypeIdentifier.distanceWalkingRunning.rawValue,
              HKQuantityTypeIdentifier.distanceCycling.rawValue:
-            if let value = statistics.sumQuantity()?.doubleValue(for: .meter()) {
-                distanceMeters = value
-            }
+            distanceMeters = value
         default:
             break
         }
@@ -350,10 +353,16 @@ extension WatchWorkoutManager: HKWorkoutSessionDelegate {
             switch toState {
             case .running:
                 self.workoutState = .running
+                self.startElapsedTimer()
+                self.broadcastWorkoutState(isActive: true)
             case .paused:
                 self.workoutState = .paused
+                self.stopElapsedTimer()
+                self.broadcastWorkoutState(isActive: true)
             case .ended, .stopped:
                 self.workoutState = .idle
+                self.stopElapsedTimer()
+                self.broadcastWorkoutState(isActive: false)
             default:
                 break
             }
@@ -375,13 +384,38 @@ extension WatchWorkoutManager: HKLiveWorkoutBuilderDelegate {
         _ workoutBuilder: HKLiveWorkoutBuilder,
         didCollectDataOf collectedTypes: Set<HKSampleType>
     ) {
+        var samples: [(identifier: String, value: Double)] = []
+        let bpmUnit = HKUnit.count().unitDivided(by: .minute())
+
         for sampleType in collectedTypes {
             guard let quantityType = sampleType as? HKQuantityType,
                   let statistics = workoutBuilder.statistics(for: quantityType) else {
                 continue
             }
-            Task { @MainActor [weak self] in
-                self?.applyStatistics(statistics, for: quantityType)
+            switch quantityType.identifier {
+            case HKQuantityTypeIdentifier.heartRate.rawValue:
+                if let value = statistics.mostRecentQuantity()?.doubleValue(for: bpmUnit) {
+                    samples.append((quantityType.identifier, value))
+                }
+            case HKQuantityTypeIdentifier.activeEnergyBurned.rawValue:
+                if let value = statistics.sumQuantity()?.doubleValue(for: .kilocalorie()) {
+                    samples.append((quantityType.identifier, value))
+                }
+            case HKQuantityTypeIdentifier.distanceWalkingRunning.rawValue,
+                 HKQuantityTypeIdentifier.distanceCycling.rawValue:
+                if let value = statistics.sumQuantity()?.doubleValue(for: .meter()) {
+                    samples.append((quantityType.identifier, value))
+                }
+            default:
+                break
+            }
+        }
+
+        guard !samples.isEmpty else { return }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            for sample in samples {
+                self.applyMetricSample(identifier: sample.identifier, value: sample.value)
             }
         }
     }

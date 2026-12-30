@@ -87,11 +87,21 @@ struct AppRouterAndDeepLinkTests {
         let isolated = makeIsolatedDefaults("router-deeplinks")
         defer { isolated.defaults.removePersistentDomain(forName: isolated.suite) }
 
-        // Ignored while signed out in `.auth`.
+        // Queued while signed out in `.auth` until `.main` is entered.
         let signedOutRouter = AppRouter(defaults: isolated.defaults, isSignedIn: false)
         signedOutRouter.handle(.startWorkout(.run))
         #expect(signedOutRouter.pendingWorkoutLaunch == nil)
         #expect(signedOutRouter.selectedTab == 0)
+        #expect(signedOutRouter.pendingDeepLink == .startWorkout(.run))
+
+        // Replays automatically once onboarding completes and `.main` is entered.
+        signedOutRouter.completeAuth()
+        #expect(signedOutRouter.pendingWorkoutLaunch == nil)
+        signedOutRouter.completeMetrics()
+        #expect(signedOutRouter.flowState == .main)
+        #expect(signedOutRouter.selectedTab == 1)
+        #expect(signedOutRouter.pendingWorkoutLaunch == .run)
+        #expect(signedOutRouter.pendingDeepLink == nil)
 
         // Transition to `.main` and verify every route.
         isolated.defaults.set(true, forKey: "stepper.hasCompletedOnboarding")

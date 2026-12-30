@@ -32,7 +32,10 @@ struct ComplianceAndLocalizationTests {
     func stringCatalogsCompleteAndFree() throws {
         let catalogPaths = [
             "Stepper/Localizable.xcstrings",
-            "StepperWidgetsExtension/Localizable.xcstrings"
+            "StepperWidgetsExtension/Localizable.xcstrings",
+            "StepperWatch/Localizable.xcstrings",
+            "Stepper/InfoPlist.xcstrings",
+            "Stepper/AppShortcuts.xcstrings"
         ]
 
         for relativePath in catalogPaths {
@@ -85,6 +88,13 @@ struct ComplianceAndLocalizationTests {
             return true
         }
 
+        if let stringSet = langDict["stringSet"] as? [String: Any],
+           let values = stringSet["values"] as? [String],
+           !values.isEmpty,
+           values.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
+            return true
+        }
+
         return Self.hasValidPluralVariations(langDict["variations"] as? [String: Any], language: language)
     }
 
@@ -134,5 +144,24 @@ struct ComplianceAndLocalizationTests {
         )
         let widgetReasons = Set(widgetDefaultsEntry["NSPrivacyAccessedAPITypeReasons"] as? [String] ?? [])
         #expect(widgetReasons.contains("1C8F.1"))
+
+        // App manifest should only declare actively used Required Reason API categories.
+        let appAPINames = Set(apiTypes.compactMap { $0["NSPrivacyAccessedAPIType"] as? String })
+        #expect(appAPINames == ["NSPrivacyAccessedAPICategoryUserDefaults"])
+
+        // Watch companion privacy manifest must also declare NSPrivacyTracking == false & 1C8F.1.
+        let watchPrivacyURL = Self.repositoryRoot.appendingPathComponent("StepperWatch/PrivacyInfo.xcprivacy")
+        let watchData = try Data(contentsOf: watchPrivacyURL)
+        let watchPlist = try #require(
+            try PropertyListSerialization.propertyList(from: watchData, format: nil) as? [String: Any]
+        )
+
+        #expect((watchPlist["NSPrivacyTracking"] as? Bool) == false)
+        let watchAPIs = try #require(watchPlist["NSPrivacyAccessedAPITypes"] as? [[String: Any]])
+        let watchDefaultsEntry = try #require(
+            watchAPIs.first { ($0["NSPrivacyAccessedAPIType"] as? String) == "NSPrivacyAccessedAPICategoryUserDefaults" }
+        )
+        let watchReasons = Set(watchDefaultsEntry["NSPrivacyAccessedAPITypeReasons"] as? [String] ?? [])
+        #expect(watchReasons.contains("1C8F.1"))
     }
 }

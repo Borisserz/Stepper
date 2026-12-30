@@ -81,6 +81,20 @@ final class AccountManager {
     private static let appleAuthCodeMaxAgeSeconds: TimeInterval = 240
     private static let recentLoginMaxAgeSeconds: TimeInterval = 240
 
+    private static let accountScopedDefaultsKeysToPurgeOnSignOut: [String] = [
+        "dailyStepGoal",
+        "userHeight",
+        "userWeight",
+        "userAge",
+        "userActivityLevel",
+        "stepper.hasCompletedOnboarding",
+        "stepper.aiCoach.activityContextConsent",
+        "stepper.activeIslandID",
+        "stepper.review.completedWorkoutsCount",
+        "stepper.review.lastPromptedVersion",
+        "settings.notifications"
+    ]
+
     private static let stepperDefaultsKeysToPurge: [String] = [
         "dailyStepGoal",
         "userHeight",
@@ -232,6 +246,7 @@ final class AccountManager {
         _ result: Result<ASAuthorization, Error>,
         modelContext: ModelContext? = nil
     ) async -> Bool {
+        guard !isDeletingAccount else { return false }
         defer {
             isAuthorizing = false
             currentRawNonce = nil
@@ -239,6 +254,10 @@ final class AccountManager {
 
         switch result {
         case .success(let authorization):
+            guard FirebaseBootstrap.isConfigured else {
+                lastError = FirebaseBridgeError.notConfigured.localizedDescription
+                return false
+            }
             guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
                   let token = credential.identityToken,
                   let rawNonce = currentRawNonce else {
@@ -299,9 +318,19 @@ final class AccountManager {
         (cloudSync as? FirestoreSyncService)?.clearPendingOutbox()
         ecosystemSync?.clearStepperEcosystemState()
         aiCoach?.resetConversation()
+        if let concreteCoach = aiCoach as? AICoachService {
+            concreteCoach.hasConsentedToActivityContext = false
+        }
+        userProfile?.reset()
         notifications?.cancelAllReminders()
         Task { [weak liveActivity] in
             await liveActivity?.endWorkout(immediate: true)
+        }
+        for key in Self.accountScopedDefaultsKeysToPurgeOnSignOut {
+            defaults.removeObject(forKey: key)
+        }
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix("stepper.review.") {
+            defaults.removeObject(forKey: key)
         }
         keychain.delete(forKey: storageKey)
         defaults.removeObject(forKey: storageKey)
@@ -443,7 +472,17 @@ final class AccountManager {
         )
     }
 
+    func hasRecentLoginForDeletion() -> Bool {
+        isFirebaseLoginRecent()
+    }
+
     private func isFirebaseLoginRecent() -> Bool {
+        // Guideline 5.1.1(v): after an app restart, Firebase `lastSignInDate` may still be
+        // fresh on disk while the in-memory Apple authorization code needed for token
+        // revocation is gone. Force fresh SIWA re-auth so revocation is never skipped.
+        if account?.method == .apple && freshAppleAuthorizationCode() == nil {
+            return false
+        }
         if let lastAuth = lastAppleAuthDate,
            Date().timeIntervalSince(lastAuth) <= Self.recentLoginMaxAgeSeconds {
             return true

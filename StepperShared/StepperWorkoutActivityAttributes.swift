@@ -6,6 +6,7 @@
 //  for Lock Screen, StandBy, and Dynamic Island live GPS workouts.
 //
 
+#if canImport(ActivityKit)
 import ActivityKit
 import Foundation
 
@@ -81,3 +82,4 @@ nonisolated struct StepperWorkoutActivityAttributes: ActivityAttributes, Sendabl
         }
     }
 }
+#endif

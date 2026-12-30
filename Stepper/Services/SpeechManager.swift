@@ -53,6 +53,8 @@ final class SpeechManager {
     private var speechRecognizer: SFSpeechRecognizer?
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
+    private var activeRecognitionToken: UUID?
+    private var isRequestingPermissions: Bool = false
     private let audioEngine = AVAudioEngine()
     private let tapBridge = AudioTapBridge()
 
@@ -69,6 +71,9 @@ final class SpeechManager {
     }
 
     func startRecording(locale: Locale? = nil) {
+        guard !isRecording, !isRequestingPermissions else { return }
+        isRequestingPermissions = true
+
         let activeLocale = locale ?? defaultLocale
         if speechRecognizer?.locale != activeLocale {
             speechRecognizer = SFSpeechRecognizer(locale: activeLocale)
@@ -82,10 +87,12 @@ final class SpeechManager {
                 case .authorized:
                     self.requestMicrophoneAndBegin()
                 case .denied, .restricted:
+                    self.isRequestingPermissions = false
                     self.permissionDenied = true
                 case .notDetermined:
-                    break
+                    self.isRequestingPermissions = false
                 @unknown default:
+                    self.isRequestingPermissions = false
                     self.permissionDenied = true
                 }
             }
@@ -93,6 +100,10 @@ final class SpeechManager {
     }
 
     func stopRecording() {
+        let wasRecording = isRecording
+        activeRecognitionToken = nil
+        isRequestingPermissions = false
+        isRecording = false
         if audioEngine.isRunning {
             audioEngine.stop()
         }
@@ -102,16 +113,30 @@ final class SpeechManager {
         recognitionRequest = nil
         recognitionTask?.cancel()
         recognitionTask = nil
-        isRecording = false
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        if wasRecording {
+            Task.detached(priority: .utility) {
+                try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            }
+        }
     }
 
     // MARK: - Internals
+
+    nonisolated static func isCancellationError(domain: String, code: Int) -> Bool {
+        if domain == "kAFAssistantErrorDomain" && (code == 216 || code == 203 || code == 1110) {
+            return true
+        }
+        if domain == NSCocoaErrorDomain && code == NSUserCancelledError {
+            return true
+        }
+        return false
+    }
 
     private func requestMicrophoneAndBegin() {
         AVAudioApplication.requestRecordPermission { [weak self] granted in
             Task { @MainActor [weak self] in
                 guard let self else { return }
+                self.isRequestingPermissions = false
                 if granted {
                     self.setupRecording()
                 } else {
@@ -122,7 +147,7 @@ final class SpeechManager {
     }
 
     private func setupRecording() {
-        if audioEngine.isRunning {
+        if audioEngine.isRunning || isRecording {
             stopRecording()
             return
         }
@@ -136,16 +161,35 @@ final class SpeechManager {
             return
         }
 
+        let setupToken = UUID()
+        activeRecognitionToken = setupToken
         recognizedText = ""
-        let audioSession = AVAudioSession.sharedInstance()
-        do {
-            try audioSession.setCategory(.record, mode: .measurement, options: .duckOthers)
-            try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
-        } catch {
-            lastError = error.localizedDescription
-            return
-        }
 
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let activationError: Error? = await Task.detached(priority: .userInitiated) {
+                let audioSession = AVAudioSession.sharedInstance()
+                do {
+                    try audioSession.setCategory(.record, mode: .measurement, options: .duckOthers)
+                    try audioSession.setActive(true, options: .notifyOthersOnDeactivation)
+                    return nil
+                } catch {
+                    return error
+                }
+            }.value
+
+            guard self.activeRecognitionToken == setupToken else { return }
+            if let activationError {
+                self.activeRecognitionToken = nil
+                self.lastError = activationError.localizedDescription
+                return
+            }
+
+            self.startEngineAndRecognition(recognizer: recognizer, token: setupToken)
+        }
+    }
+
+    private func startEngineAndRecognition(recognizer: SFSpeechRecognizer, token: UUID) {
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
         recognitionRequest = request
@@ -154,9 +198,12 @@ final class SpeechManager {
         let inputNode = audioEngine.inputNode
         let recordingFormat = inputNode.outputFormat(forBus: 0)
         guard recordingFormat.sampleRate > 0 && recordingFormat.channelCount > 0 else {
+            activeRecognitionToken = nil
             tapBridge.setRequest(nil)
             recognitionRequest = nil
-            try? audioSession.setActive(false, options: .notifyOthersOnDeactivation)
+            Task.detached(priority: .utility) {
+                try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            }
             lastError = LocalizedUnits.localized(
                 "ai.coach.mic.unavailable",
                 locale: defaultLocale,
@@ -176,16 +223,19 @@ final class SpeechManager {
         }
         isRecording = true
 
-        recognitionTask = speechRecognizer?.recognitionTask(with: request) { [weak self] result, error in
+        recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
             let text = result?.bestTranscription.formattedString
             let isFinal = result?.isFinal ?? false
-            let errorMessage = error?.localizedDescription
+            let nsError = error as NSError?
+            let errorMessage = nsError?.localizedDescription
+            let errorDomain = nsError?.domain ?? ""
+            let errorCode = nsError?.code ?? 0
             Task { @MainActor [weak self] in
-                guard let self else { return }
+                guard let self, self.isRecording, self.activeRecognitionToken == token else { return }
                 if let text {
                     self.recognizedText = text
                 }
-                if let errorMessage {
+                if let errorMessage, !Self.isCancellationError(domain: errorDomain, code: errorCode) {
                     self.lastError = errorMessage
                 }
                 if errorMessage != nil || isFinal {

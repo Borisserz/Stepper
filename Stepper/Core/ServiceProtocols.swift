@@ -47,6 +47,16 @@ nonisolated struct WorkoutLocationSample: Sendable, Codable, Equatable {
     }
 }
 
+nonisolated struct WorkoutPauseResumeEvent: Sendable, Codable, Equatable {
+    enum Kind: String, Sendable, Codable {
+        case pause
+        case resume
+    }
+
+    let kind: Kind
+    let date: Date
+}
+
 nonisolated struct WorkoutSaveRequest: Sendable {
     let sessionID: UUID
     let activity: ActivityType
@@ -56,6 +66,29 @@ nonisolated struct WorkoutSaveRequest: Sendable {
     let elapsedSeconds: Double
     let caloriesKcal: Double
     let samples: [WorkoutLocationSample]
+    let pauseResumeEvents: [WorkoutPauseResumeEvent]
+
+    init(
+        sessionID: UUID,
+        activity: ActivityType,
+        startedAt: Date,
+        endedAt: Date,
+        distanceMeters: Double,
+        elapsedSeconds: Double,
+        caloriesKcal: Double,
+        samples: [WorkoutLocationSample],
+        pauseResumeEvents: [WorkoutPauseResumeEvent] = []
+    ) {
+        self.sessionID = sessionID
+        self.activity = activity
+        self.startedAt = startedAt
+        self.endedAt = endedAt
+        self.distanceMeters = distanceMeters
+        self.elapsedSeconds = elapsedSeconds
+        self.caloriesKcal = caloriesKcal
+        self.samples = samples
+        self.pauseResumeEvents = pauseResumeEvents
+    }
 }
 
 nonisolated struct HealthKitWriteOutcome: Sendable, Equatable {
@@ -134,11 +167,17 @@ nonisolated struct ExternalWorkoutRecord: Sendable, Equatable {
 /// after initialization; all queries and writes go through thread-safe HealthKit APIs.
 nonisolated final class LiveHealthStoreProvider: HealthStoreProviding, @unchecked Sendable {
     static let minimumWorkoutDurationSeconds: Double = 60.0
+    static let lifetimeDistanceCacheTTL: TimeInterval = 3600.0
 
     /// The single `HKHealthStore` instance owned by the entire app.
     private let store = HKHealthStore()
+    private let lifetimeDistanceCacheLock = OSAllocatedUnfairLock<(value: Double, fetchedAt: Date)?>(initialState: nil)
 
     init() {}
+
+    func invalidateLifetimeDistanceCache() {
+        lifetimeDistanceCacheLock.withLock { $0 = nil }
+    }
 
     func isHealthDataAvailable() -> Bool {
         HKHealthStore.isHealthDataAvailable()
@@ -245,13 +284,20 @@ nonisolated final class LiveHealthStoreProvider: HealthStoreProviding, @unchecke
     }
 
     func lifetimeDistanceMeters() async -> Double {
+        let now = Date()
+        if let cached = lifetimeDistanceCacheLock.withLock({ $0 }),
+           now.timeIntervalSince(cached.fetchedAt) < Self.lifetimeDistanceCacheTTL {
+            return cached.value
+        }
         guard let type = HKQuantityType.quantityType(forIdentifier: .distanceWalkingRunning) else { return 0 }
         let descriptor = HKStatisticsQueryDescriptor(
             predicate: .quantitySample(type: type),
             options: .cumulativeSum
         )
         let stats = try? await descriptor.result(for: store)
-        return max(0, stats?.sumQuantity()?.doubleValue(for: .meter()) ?? 0)
+        let value = max(0, stats?.sumQuantity()?.doubleValue(for: .meter()) ?? 0)
+        lifetimeDistanceCacheLock.withLock { $0 = (value: value, fetchedAt: now) }
+        return value
     }
 
     nonisolated static func hasExternalWorkoutOverlap(
@@ -263,8 +309,10 @@ nonisolated final class LiveHealthStoreProvider: HealthStoreProviding, @unchecke
         let targetDuration = targetEnd.timeIntervalSince(targetStart)
         guard targetDuration > 0 else { return false }
 
+        let ownPrefix = EcosystemSyncManager.sourceBundleID + "."
         for workout in existingWorkouts {
             if workout.sourceBundleID == EcosystemSyncManager.sourceBundleID
+                || workout.sourceBundleID.hasPrefix(ownPrefix)
                 || workout.brandName == EcosystemSyncManager.healthKitBrandName {
                 continue
             }
@@ -389,6 +437,19 @@ nonisolated final class LiveHealthStoreProvider: HealthStoreProviding, @unchecke
                 try await builder.addSamples(samples)
             }
 
+            let hkEvents: [HKWorkoutEvent] = request.pauseResumeEvents
+                .sorted { $0.date < $1.date }
+                .compactMap { event in
+                    guard event.date >= request.startedAt && event.date <= request.endedAt else {
+                        return nil
+                    }
+                    let type: HKWorkoutEventType = event.kind == .pause ? .pause : .resume
+                    return HKWorkoutEvent(type: type, dateInterval: DateInterval(start: event.date, duration: 0), metadata: nil)
+                }
+            if !hkEvents.isEmpty {
+                try await builder.addWorkoutEvents(hkEvents)
+            }
+
             try await builder.addMetadata([
                 HKMetadataKeyWorkoutBrandName: EcosystemSyncManager.healthKitBrandName,
                 HKMetadataKeySyncIdentifier: baseSyncID,
@@ -398,6 +459,7 @@ nonisolated final class LiveHealthStoreProvider: HealthStoreProviding, @unchecke
 
             try await builder.endCollection(at: request.endedAt)
             let workout = try await builder.finishWorkout()
+            invalidateLifetimeDistanceCache()
 
             if let routeBuilder, !request.samples.isEmpty, let workout {
                 do {
@@ -472,6 +534,7 @@ nonisolated final class LiveHealthStoreProvider: HealthStoreProviding, @unchecke
                 try? await store.delete(workout)
             }
         }
+        invalidateLifetimeDistanceCache()
     }
 
     func executeObserver(
@@ -531,6 +594,7 @@ nonisolated protocol PedometerProviding: Sendable {
 nonisolated final class LivePedometerProvider: PedometerProviding, @unchecked Sendable {
     private let pedometer = CMPedometer()
     private let pedometerLock = OSAllocatedUnfairLock()
+    private let activeTokenLock = OSAllocatedUnfairLock<UUID?>(initialState: nil)
 
     init() {}
 
@@ -540,12 +604,14 @@ nonisolated final class LivePedometerProvider: PedometerProviding, @unchecked Se
     var authorizationStatus: CMAuthorizationStatus { CMPedometer.authorizationStatus() }
 
     func startUpdates(from start: Date) -> AsyncStream<PedometerSample> {
-        AsyncStream { continuation in
+        let token = UUID()
+        return AsyncStream { continuation in
             guard CMPedometer.isStepCountingAvailable() else {
                 continuation.finish()
                 return
             }
 
+            activeTokenLock.withLock { $0 = token }
             pedometerLock.withLock {
                 pedometer.startUpdates(from: start) { data, error in
                     guard error == nil, let data else { return }
@@ -561,12 +627,21 @@ nonisolated final class LivePedometerProvider: PedometerProviding, @unchecked Se
             }
 
             continuation.onTermination = { [weak self] _ in
-                self?.stopUpdates()
+                guard let self else { return }
+                let shouldStop = self.activeTokenLock.withLock { current -> Bool in
+                    guard current == token else { return false }
+                    current = nil
+                    return true
+                }
+                if shouldStop {
+                    self.stopUpdates()
+                }
             }
         }
     }
 
     func stopUpdates() {
+        activeTokenLock.withLock { $0 = nil }
         pedometerLock.withLock {
             pedometer.stopUpdates()
         }
@@ -641,6 +716,17 @@ extension EcosystemSyncing {
 
     func recomputeStepperDailyWorkouts(for date: Date, in context: ModelContext) {
         recomputeStepperDailyWorkouts(for: date, in: context, ecosystemDefaults: nil)
+    }
+
+    /// Recomputes both `startedAt` and `endedAt` calendar days when a workout spans midnight.
+    func recomputeStepperDailyWorkouts(from startedAt: Date, to endedAt: Date, in context: ModelContext) {
+        let cal = Calendar.current
+        let startDay = cal.startOfDay(for: startedAt)
+        let endDay = cal.startOfDay(for: endedAt)
+        recomputeStepperDailyWorkouts(for: startDay, in: context, ecosystemDefaults: nil)
+        if endDay != startDay {
+            recomputeStepperDailyWorkouts(for: endDay, in: context, ecosystemDefaults: nil)
+        }
     }
 
     func refreshEcosystemReadState(for date: Date = Date()) {

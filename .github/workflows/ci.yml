@@ -24,6 +24,23 @@ jobs:
           fi
           swiftlint version
 
+      - name: Select Xcode (for SwiftLint sourcekitd framework)
+        run: |
+          for xc in \
+            /Applications/Xcode_26.3.app \
+            /Applications/Xcode_26.2.app \
+            /Applications/Xcode_26.1.1.app \
+            /Applications/Xcode_26.1.app \
+            /Applications/Xcode_26.0.1.app \
+            /Applications/Xcode_26.0.app \
+            /Applications/Xcode.app; do
+            if [ -d "$xc" ]; then
+              echo "DEVELOPER_DIR=$xc/Contents/Developer" >> "$GITHUB_ENV"
+              echo "Using $xc"
+              break
+            fi
+          done
+
       - name: Run SwiftLint (--strict)
         run: swiftlint lint --config .swiftlint.yml --strict
 
@@ -44,9 +61,12 @@ jobs:
         run: |
           jq empty Stepper/Localizable.xcstrings
           jq empty StepperWidgetsExtension/Localizable.xcstrings
+          jq empty StepperWatch/Localizable.xcstrings
+          jq empty Stepper/InfoPlist.xcstrings
+          jq empty Stepper/AppShortcuts.xcstrings
           jq empty firebase.json
           jq -e 'has("firestore") | not' firebase.json > /dev/null
-          echo "All JSON catalogs and firebase.json validated cleanly."
+          echo "All 5 String Catalogs and firebase.json validated cleanly."
 
       - name: Validate AppIcon assets
         run: |
@@ -58,6 +78,7 @@ jobs:
       - name: Run Cloud Functions unit tests
         run: |
           cd functions
+          npm ci
           node --test test_proxy.js
 
   test:

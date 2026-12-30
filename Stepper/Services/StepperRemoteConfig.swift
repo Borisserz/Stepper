@@ -19,9 +19,9 @@ final class StepperRemoteConfig {
     static let shared = StepperRemoteConfig()
 
     enum Keys {
-        static let aiCoachEnabled = "ai_coach_enabled"
-        static let aiDailyLimit = "ai_daily_limit"
-        static let aiProxyURL = "ai_proxy_url"
+        static let aiCoachEnabled = "stepper_ai_coach_enabled"
+        static let aiDailyLimit = "stepper_ai_daily_limit"
+        static let aiProxyURL = "stepper_ai_proxy_url"
     }
 
     nonisolated static let defaultAICoachEnabled = true

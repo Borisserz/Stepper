@@ -15,6 +15,9 @@
 
 import CoreLocation
 import CoreMotion
+#if canImport(FirebaseFirestore)
+import FirebaseFirestore
+#endif
 import Foundation
 import HealthKit
 import os
@@ -136,8 +139,11 @@ struct Phase2FixesTests {
         #expect(invalid == nil)
     }
 
-    @Test("StepperRemoteConfig.validatedHTTPSURL enforces exact Cloud Functions host allowlist")
+    @Test("StepperRemoteConfig uses namespaced stepper_* keys and enforces exact Cloud Functions host allowlist")
     func remoteConfigHostAllowlist() {
+        #expect(StepperRemoteConfig.Keys.aiCoachEnabled == "stepper_ai_coach_enabled")
+        #expect(StepperRemoteConfig.Keys.aiDailyLimit == "stepper_ai_daily_limit")
+        #expect(StepperRemoteConfig.Keys.aiProxyURL == "stepper_ai_proxy_url")
         let valid = "https://us-central1-serzhanovich-ecosystem-ce700.cloudfunctions.net/stepperAiProxy"
         #expect(StepperRemoteConfig.validatedHTTPSURL(from: valid)?.absoluteString == valid)
 
@@ -223,7 +229,7 @@ struct Phase2FixesTests {
         #expect(FirestoreSyncService.remapSegmentBreaks([5], fromCount: 1, toCount: 10).isEmpty)
     }
 
-    @Test("EcosystemSyncManager.recomputeStepperDailyWorkouts does not fabricate steps: 0 when existing payload is missing")
+    @Test("EcosystemSyncManager.recomputeStepperDailyWorkouts creates baseline when workouts exist and skips empty days")
     func recomputeDoesNotWriteZeroStepsWhenMissing() throws {
         let eco = makeIsolatedDefaults("eco-recompute")
         let own = makeIsolatedDefaults("own-recompute")
@@ -236,6 +242,17 @@ struct Phase2FixesTests {
 
         let context = try makeInMemoryContext()
         let today = Date()
+        let manager = EcosystemSyncManager(
+            ecosystemDefaults: eco.defaults,
+            stepperDefaults: own.defaults,
+            standardDefaults: std.defaults
+        )
+
+        // With no prior snapshot and zero workouts, recompute must NOT write a bogus `steps: 0` entry.
+        manager.recomputeStepperDailyWorkouts(for: today, in: context)
+        #expect(manager.readStepperActivityPayload(for: today) == nil)
+
+        // Once a completed workout exists (e.g. HealthKit denied), recompute creates a baseline payload.
         let session = WorkoutSession(
             activityRaw: ActivityType.walk.rawValue,
             startedAt: today.addingTimeInterval(-300),
@@ -249,15 +266,12 @@ struct Phase2FixesTests {
         context.insert(session)
         try context.save()
 
-        let manager = EcosystemSyncManager(
-            ecosystemDefaults: eco.defaults,
-            stepperDefaults: own.defaults,
-            standardDefaults: std.defaults
-        )
-
-        // With no prior snapshot, recompute must NOT write a bogus `steps: 0` entry.
         manager.recomputeStepperDailyWorkouts(for: today, in: context)
-        #expect(manager.readStepperActivityPayload(for: today) == nil)
+        let baseline = try #require(manager.readStepperActivityPayload(for: today))
+        #expect(baseline.steps == 0)
+        #expect(baseline.stepperWorkoutCount == 1)
+        #expect(baseline.stepperWorkoutCalories == 28)
+        #expect(baseline.stepperWorkoutIDs == [session.id.uuidString])
 
         // Once a real snapshot exists, recompute preserves steps and updates workout stats.
         manager.publishDailySnapshot(
@@ -708,5 +722,81 @@ struct Phase2FixesTests {
             #expect((en?["value"] as? String)?.isEmpty == false, "Empty EN for \(key)")
             #expect((ru?["value"] as? String)?.isEmpty == false, "Empty RU for \(key)")
         }
+    }
+
+    @Test("FirestoreSyncService normalizes Run/Hike/Ride lowercase on encode, decodes case-insensitively and integer numbers, and rejects invalid IDs")
+    func firestoreActivityCaseIntegerAndIDValidation() throws {
+        let baseDate = Date(timeIntervalSince1970: 1_760_000_000)
+
+        for activity in ActivityType.allCases {
+            #expect(ActivityType(firestoreRaw: activity.rawValue) == activity)
+            #expect(ActivityType(firestoreRaw: activity.rawValue.lowercased()) == activity)
+            #expect(FirestoreSyncService.normalizedFirestoreActivityRaw(from: activity.rawValue) == activity.rawValue.lowercased())
+            #expect(FirestoreSyncService.canonicalLocalActivityRaw(from: activity.rawValue.lowercased()) == activity.rawValue)
+
+            #if canImport(FirebaseFirestore)
+            let dto = WorkoutSessionDTO(
+                id: UUID(),
+                activityRaw: activity.rawValue,
+                startedAt: baseDate,
+                endedAt: baseDate.addingTimeInterval(1800),
+                distanceMeters: 5000,
+                elapsedSeconds: 1800,
+                caloriesKcal: 350,
+                elevationGainMeters: 42,
+                title: "\(activity.rawValue) Test"
+            )
+            let encoded = FirestoreSyncService.encode(dto: dto)
+            #expect(encoded["activityRaw"] as? String == activity.rawValue.lowercased())
+            let decoded = try #require(FirestoreSyncService.decode(documentID: dto.id.uuidString, data: encoded))
+            #expect(decoded.activityRaw == activity.rawValue)
+            #expect(decoded.id == dto.id)
+            #endif
+        }
+
+        #if canImport(FirebaseFirestore)
+        let validID = UUID().uuidString
+        let intData: [String: Any] = [
+            "activityRaw": "ride",
+            "startedAt": Timestamp(date: baseDate),
+            "endedAt": Timestamp(date: baseDate.addingTimeInterval(1200)),
+            "distanceMeters": 10_000,
+            "elapsedSeconds": 1_200,
+            "caloriesKcal": 420,
+            "elevationGainMeters": 55,
+            "avgPaceSecPerKm": 120,
+            "title": "Integer Ride"
+        ]
+        let intDecoded = try #require(FirestoreSyncService.decode(documentID: validID, data: intData))
+        #expect(intDecoded.activityRaw == ActivityType.ride.rawValue)
+        #expect(intDecoded.distanceMeters == 10_000)
+        #expect(intDecoded.elapsedSeconds == 1_200)
+        #expect(intDecoded.caloriesKcal == 420)
+        #expect(intDecoded.elevationGainMeters == 55)
+        #expect(intDecoded.avgPaceSecPerKm == 120)
+
+        #expect(FirestoreSyncService.doubleValue(for: "flag", in: ["flag": true]) == nil)
+        #expect(FirestoreSyncService.decode(documentID: "not-a-valid-uuid", data: intData) == nil)
+        #endif
+    }
+
+    @Test("PedometerService rapid restart ignores stale stream token and keeps new updates live")
+    func pedometerRapidRestartTokenIsolation() async throws {
+        let pedometer = ControllablePedometer()
+        let service = PedometerService(provider: pedometer)
+        service.startLiveUpdates()
+        await Task.yield()
+        pedometer.emit(steps: 100)
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(service.liveTodaySteps == 100)
+
+        service.startLiveUpdates()
+        await Task.yield()
+        pedometer.emit(steps: 250)
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(service.isActive)
+        #expect(service.liveTodaySteps == 250)
+        service.stopLiveUpdates()
+        #expect(!service.isActive)
     }
 }

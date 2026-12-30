@@ -49,7 +49,6 @@ nonisolated final class FirestoreSyncService: WorkoutCloudSyncing, @unchecked Se
     static let maxSegmentBreaksJSONChars = 4_096
     static let schemaVersion = 2
 
-    private static let allowedActivityRaws: Set<String> = ["walk", "run", "hike", "ride"]
     private static let deleteBatchLimit = 450
 
     @ObservationIgnored private let outboxURL: URL
@@ -264,8 +263,8 @@ nonisolated final class FirestoreSyncService: WorkoutCloudSyncing, @unchecked Se
                     continue
                 }
                 if dto.updatedAt > local.updatedAt.addingTimeInterval(1.0) {
-                    affectedDays.insert(Calendar.current.startOfDay(for: local.startedAt))
-                    affectedDays.insert(Calendar.current.startOfDay(for: dto.startedAt))
+                    insertAffectedDays(start: local.startedAt, end: local.endedAt, into: &affectedDays)
+                    insertAffectedDays(start: dto.startedAt, end: dto.endedAt, into: &affectedDays)
                     applyRemote(dto, to: local)
                     mutatedLocal = true
                 } else if local.updatedAt > dto.updatedAt.addingTimeInterval(1.0) {
@@ -275,7 +274,7 @@ nonisolated final class FirestoreSyncService: WorkoutCloudSyncing, @unchecked Se
                 let inserted = WorkoutSession.fromDTO(dto)
                 context.insert(inserted)
                 localByID[dto.id] = inserted
-                affectedDays.insert(Calendar.current.startOfDay(for: dto.startedAt))
+                insertAffectedDays(start: dto.startedAt, end: dto.endedAt, into: &affectedDays)
                 mutatedLocal = true
             }
         }
@@ -361,9 +360,25 @@ nonisolated final class FirestoreSyncService: WorkoutCloudSyncing, @unchecked Se
         return Swift.min(Swift.max(value, minVal), maxVal)
     }
 
+    static func normalizedFirestoreActivityRaw(from raw: String) -> String {
+        ActivityType(firestoreRaw: raw)?.firestoreRaw ?? "walk"
+    }
+
+    static func canonicalLocalActivityRaw(from raw: String) -> String {
+        (ActivityType(firestoreRaw: raw) ?? .walk).rawValue
+    }
+
+    static func doubleValue(for key: String, in data: [String: Any]) -> Double? {
+        guard let raw = data[key], !(raw is Bool), let number = raw as? NSNumber else {
+            return nil
+        }
+        let value = number.doubleValue
+        return value.isFinite ? value : nil
+    }
+
     #if canImport(FirebaseFirestore)
     static func encode(dto: WorkoutSessionDTO, includeCreatedAt: Bool = true) -> [String: Any] {
-        let activity = allowedActivityRaws.contains(dto.activityRaw) ? dto.activityRaw : "walk"
+        let activity = normalizedFirestoreActivityRaw(from: dto.activityRaw)
         let trimmedTitle = dto.title.trimmingCharacters(in: .whitespacesAndNewlines)
         let safeTitle = trimmedTitle.isEmpty ? "Workout" : String(trimmedTitle.prefix(120))
         let safeStartedAt = dto.startedAt
@@ -420,21 +435,20 @@ nonisolated final class FirestoreSyncService: WorkoutCloudSyncing, @unchecked Se
     }
 
     static func decode(documentID: String, data: [String: Any]) -> WorkoutSessionDTO? {
-        guard let activityRaw = data["activityRaw"] as? String,
+        guard let id = UUID(uuidString: documentID),
+              let rawActivity = data["activityRaw"] as? String,
               let startedAt = (data["startedAt"] as? Timestamp)?.dateValue(),
               let endedAt = (data["endedAt"] as? Timestamp)?.dateValue(),
-              let distance = data["distanceMeters"] as? Double,
-              let elapsed = data["elapsedSeconds"] as? Double,
-              let calories = data["caloriesKcal"] as? Double,
+              let distance = doubleValue(for: "distanceMeters", in: data),
+              let elapsed = doubleValue(for: "elapsedSeconds", in: data),
+              let calories = doubleValue(for: "caloriesKcal", in: data),
               let title = data["title"] as? String else {
             return nil
         }
 
-        let id = UUID(uuidString: documentID)
-            ?? (data["id"] as? String).flatMap(UUID.init(uuidString:))
-            ?? UUID()
+        let activityRaw = canonicalLocalActivityRaw(from: rawActivity)
         let updatedAt = (data["updatedAt"] as? Timestamp)?.dateValue() ?? endedAt
-        let elevation = data["elevationGainMeters"] as? Double ?? 0
+        let elevation = doubleValue(for: "elevationGainMeters", in: data) ?? 0
 
         let breaks: [Int]
         if let breaksJSON = data["segmentBreaksJSON"] as? String {
@@ -451,8 +465,8 @@ nonisolated final class FirestoreSyncService: WorkoutCloudSyncing, @unchecked Se
         if polyline == nil || polyline?.isEmpty == true,
            let locArr = data["locations"] as? [[String: Any]] {
             let coords: [CLLocationCoordinate2D] = locArr.compactMap { dict in
-                guard let lat = dict["lat"] as? Double,
-                      let lon = dict["lon"] as? Double else { return nil }
+                guard let lat = doubleValue(for: "lat", in: dict),
+                      let lon = doubleValue(for: "lon", in: dict) else { return nil }
                 return CLLocationCoordinate2D(latitude: lat, longitude: lon)
             }
             if !coords.isEmpty {
@@ -470,7 +484,7 @@ nonisolated final class FirestoreSyncService: WorkoutCloudSyncing, @unchecked Se
             elapsedSeconds: elapsed,
             caloriesKcal: calories,
             elevationGainMeters: elevation,
-            avgPaceSecPerKm: data["avgPaceSecPerKm"] as? Double,
+            avgPaceSecPerKm: doubleValue(for: "avgPaceSecPerKm", in: data),
             title: title,
             encodedPolyline: polyline,
             segmentBreaks: breaks,
@@ -594,6 +608,16 @@ nonisolated final class FirestoreSyncService: WorkoutCloudSyncing, @unchecked Se
         #else
         _ = (sessionID, uid)
         #endif
+    }
+
+    private func insertAffectedDays(start: Date, end: Date, into days: inout Set<Date>) {
+        let cal = Calendar.current
+        let startDay = cal.startOfDay(for: start)
+        let endDay = cal.startOfDay(for: end)
+        days.insert(startDay)
+        if endDay != startDay {
+            days.insert(endDay)
+        }
     }
 
     @MainActor

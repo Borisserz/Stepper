@@ -35,6 +35,10 @@ nonisolated struct StepperDailyActivityPayload: Codable, Equatable, Sendable {
     let stepperWorkoutCount: Int
     let stepperWorkoutDistanceMeters: Double
     let stepperWorkoutIDs: [String]
+    /// Explicit Stepper SwiftData `WorkoutSession.id` values matching HealthKit sync-ID suffixes.
+    let stepperSessionIDs: [String]?
+    /// Optional HealthKit `HKWorkout.uuid` strings when exported to Apple Health.
+    let stepperHealthKitWorkoutUUIDs: [String]?
     let streakDays: Int
     let sourceBundleID: String
 
@@ -50,6 +54,8 @@ nonisolated struct StepperDailyActivityPayload: Codable, Equatable, Sendable {
         stepperWorkoutCount: Int,
         stepperWorkoutDistanceMeters: Double,
         stepperWorkoutIDs: [String],
+        stepperSessionIDs: [String]? = nil,
+        stepperHealthKitWorkoutUUIDs: [String]? = nil,
         streakDays: Int,
         sourceBundleID: String = EcosystemSyncManager.sourceBundleID
     ) {
@@ -64,6 +70,8 @@ nonisolated struct StepperDailyActivityPayload: Codable, Equatable, Sendable {
         self.stepperWorkoutCount = max(0, stepperWorkoutCount)
         self.stepperWorkoutDistanceMeters = max(0, stepperWorkoutDistanceMeters)
         self.stepperWorkoutIDs = stepperWorkoutIDs
+        self.stepperSessionIDs = stepperSessionIDs
+        self.stepperHealthKitWorkoutUUIDs = stepperHealthKitWorkoutUUIDs
         self.streakDays = max(0, streakDays)
         self.sourceBundleID = sourceBundleID
     }
@@ -81,6 +89,8 @@ nonisolated struct StepperDailyActivityPayload: Codable, Equatable, Sendable {
         stepperWorkoutCount = max(0, try container.decodeIfPresent(Int.self, forKey: .stepperWorkoutCount) ?? 0)
         stepperWorkoutDistanceMeters = max(0, try container.decodeIfPresent(Double.self, forKey: .stepperWorkoutDistanceMeters) ?? 0)
         stepperWorkoutIDs = try container.decodeIfPresent([String].self, forKey: .stepperWorkoutIDs) ?? []
+        stepperSessionIDs = try container.decodeIfPresent([String].self, forKey: .stepperSessionIDs)
+        stepperHealthKitWorkoutUUIDs = try container.decodeIfPresent([String].self, forKey: .stepperHealthKitWorkoutUUIDs)
         streakDays = max(0, try container.decodeIfPresent(Int.self, forKey: .streakDays) ?? 0)
         sourceBundleID = try container.decodeIfPresent(String.self, forKey: .sourceBundleID) ?? EcosystemSyncManager.sourceBundleID
     }
@@ -99,6 +109,10 @@ final class EcosystemSyncManager: EcosystemSyncing {
     nonisolated static let activityKeyPrefix = StepperDailyActivityPayload.keyPrefix
     nonisolated static let widgetSnapshotKey = StepperSharedConstants.widgetSnapshotKey
     nonisolated static let retentionDays = 35
+    nonisolated static let dedupExcludedSkipReasons: Set<String> = [
+        "overlapping_external_workout",
+        "watch_workout_priority"
+    ]
 
     /// Cached read-only ecosystem telemetry for today.
     private(set) var workoutTrackerCaloriesToday: Int = 0
@@ -211,10 +225,19 @@ final class EcosystemSyncManager: EcosystemSyncing {
                 calories: existing.stepperWorkoutCalories,
                 count: existing.stepperWorkoutCount,
                 distanceMeters: existing.stepperWorkoutDistanceMeters,
-                workoutIDs: existing.stepperWorkoutIDs
+                workoutIDs: existing.stepperWorkoutIDs,
+                sessionIDs: existing.stepperSessionIDs ?? existing.stepperWorkoutIDs,
+                healthKitWorkoutUUIDs: existing.stepperHealthKitWorkoutUUIDs ?? []
             )
         } else {
-            workoutStats = DailyWorkoutAggregate(calories: 0, count: 0, distanceMeters: 0, workoutIDs: [])
+            workoutStats = DailyWorkoutAggregate(
+                calories: 0,
+                count: 0,
+                distanceMeters: 0,
+                workoutIDs: [],
+                sessionIDs: [],
+                healthKitWorkoutUUIDs: []
+            )
         }
 
         let payload = StepperDailyActivityPayload(
@@ -228,6 +251,8 @@ final class EcosystemSyncManager: EcosystemSyncing {
             stepperWorkoutCount: workoutStats.count,
             stepperWorkoutDistanceMeters: workoutStats.distanceMeters,
             stepperWorkoutIDs: workoutStats.workoutIDs,
+            stepperSessionIDs: workoutStats.sessionIDs,
+            stepperHealthKitWorkoutUUIDs: workoutStats.healthKitWorkoutUUIDs.isEmpty ? nil : workoutStats.healthKitWorkoutUUIDs,
             streakDays: streakDays
         )
 
@@ -259,7 +284,8 @@ final class EcosystemSyncManager: EcosystemSyncing {
 
     /// Recomputes Stepper's GPS workout aggregates for `date` from SwiftData and updates
     /// `stepper_activity_yyyy-MM-dd` cleanly on both workout save and workout deletion.
-    /// Avoids fabricating a `steps: 0` payload when no existing daily snapshot exists yet.
+    /// Creates a baseline payload when no daily snapshot exists yet and `stats.count > 0`
+    /// (e.g. HealthKit denied/unavailable), while avoiding empty zero-step writes.
     func recomputeStepperDailyWorkouts(
         for date: Date,
         in context: ModelContext,
@@ -268,22 +294,29 @@ final class EcosystemSyncManager: EcosystemSyncing {
         let ecoDefaults = ecosystemDefaults ?? injectedEcosystemDefaults
         let dayKey = Self.dateKey(for: date)
         let stats = computeStepperWorkouts(for: date, in: context)
-        guard let existing = readStepperActivityPayload(for: date, ecosystemDefaults: ecoDefaults) else {
+        let existing = readStepperActivityPayload(for: date, ecosystemDefaults: ecoDefaults)
+
+        if existing == nil && stats.count == 0 {
             return
         }
+
+        let storedGoal = standardDefaults.double(forKey: "dailyStepGoal")
+        let fallbackGoal = storedGoal >= 1_000 ? Int(storedGoal.rounded()) : 10_000
 
         let payload = StepperDailyActivityPayload(
             dateKey: dayKey,
             updatedAt: Date(),
-            steps: existing.steps,
-            stepGoal: existing.stepGoal,
-            distanceMeters: existing.distanceMeters,
-            activeCaloriesBurned: existing.activeCaloriesBurned,
+            steps: existing?.steps ?? 0,
+            stepGoal: existing?.stepGoal ?? fallbackGoal,
+            distanceMeters: existing?.distanceMeters ?? 0,
+            activeCaloriesBurned: existing?.activeCaloriesBurned ?? 0,
             stepperWorkoutCalories: stats.calories,
             stepperWorkoutCount: stats.count,
             stepperWorkoutDistanceMeters: stats.distanceMeters,
             stepperWorkoutIDs: stats.workoutIDs,
-            streakDays: existing.streakDays
+            stepperSessionIDs: stats.sessionIDs,
+            stepperHealthKitWorkoutUUIDs: stats.healthKitWorkoutUUIDs.isEmpty ? nil : stats.healthKitWorkoutUUIDs,
+            streakDays: existing?.streakDays ?? 0
         )
 
         writePayload(payload, to: ecoDefaults, referenceDate: Date())
@@ -400,28 +433,68 @@ final class EcosystemSyncManager: EcosystemSyncing {
         let count: Int
         let distanceMeters: Double
         let workoutIDs: [String]
+        let sessionIDs: [String]
+        let healthKitWorkoutUUIDs: [String]
     }
 
     private func computeStepperWorkouts(for date: Date, in context: ModelContext) -> DailyWorkoutAggregate {
         let cal = Calendar.current
         let dayStart = cal.startOfDay(for: date)
         guard let dayEnd = cal.date(byAdding: .day, value: 1, to: dayStart) else {
-            return DailyWorkoutAggregate(calories: 0, count: 0, distanceMeters: 0, workoutIDs: [])
+            return DailyWorkoutAggregate(
+                calories: 0,
+                count: 0,
+                distanceMeters: 0,
+                workoutIDs: [],
+                sessionIDs: [],
+                healthKitWorkoutUUIDs: []
+            )
         }
         let descriptor = FetchDescriptor<WorkoutSession>(
             predicate: #Predicate<WorkoutSession> {
-                $0.startedAt >= dayStart && $0.startedAt < dayEnd && !$0.isInProgress
+                $0.startedAt < dayEnd && $0.endedAt >= dayStart && !$0.isInProgress
             }
         )
-        let sessions = (try? context.fetch(descriptor)) ?? []
-        let totalCalories = Int(sessions.reduce(0.0) { $0 + max(0, $1.caloriesKcal) }.rounded())
-        let totalDistance = sessions.reduce(0.0) { $0 + max(0, $1.distanceMeters) }
-        let hkIDs = sessions.compactMap { $0.healthKitWorkoutUUID }.filter { !$0.isEmpty }
+        let fetched = (try? context.fetch(descriptor)) ?? []
+        let eligibleSessions = fetched.filter { session in
+            guard let reason = session.healthKitSyncSkippedReason else { return true }
+            return !Self.dedupExcludedSkipReasons.contains(reason)
+        }
+
+        var totalCalories = 0.0
+        var totalDistance = 0.0
+        var sessionIDs: [String] = []
+        var hkIDs: [String] = []
+
+        for session in eligibleSessions {
+            let totalDuration = session.endedAt.timeIntervalSince(session.startedAt)
+            let fraction: Double
+            if totalDuration > 0 {
+                let overlapStart = max(session.startedAt, dayStart)
+                let overlapEnd = min(session.endedAt, dayEnd)
+                let overlap = max(0, overlapEnd.timeIntervalSince(overlapStart))
+                guard overlap > 0 else { continue }
+                fraction = min(1.0, overlap / totalDuration)
+            } else {
+                guard session.startedAt >= dayStart && session.startedAt < dayEnd else { continue }
+                fraction = 1.0
+            }
+
+            totalCalories += max(0, session.caloriesKcal) * fraction
+            totalDistance += max(0, session.distanceMeters) * fraction
+            sessionIDs.append(session.id.uuidString)
+            if let hkUUID = session.healthKitWorkoutUUID, !hkUUID.isEmpty {
+                hkIDs.append(hkUUID)
+            }
+        }
+
         return DailyWorkoutAggregate(
-            calories: totalCalories,
-            count: sessions.count,
+            calories: Int(totalCalories.rounded()),
+            count: sessionIDs.count,
             distanceMeters: totalDistance,
-            workoutIDs: hkIDs
+            workoutIDs: sessionIDs,
+            sessionIDs: sessionIDs,
+            healthKitWorkoutUUIDs: hkIDs
         )
     }
 

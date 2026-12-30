@@ -153,6 +153,11 @@ final class AICoachService: AICoachServing {
         let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !isThinking else { return "" }
 
+        // Avoid consecutive unanswered user turns when the user sends a new prompt
+        // after a failure instead of tapping Retry.
+        if retryablePrompt != nil, transcript.last?.role == .user {
+            transcript.removeLast()
+        }
         transcript.append(Turn(role: .user, text: trimmed))
         trimTranscriptIfNeeded()
         return await performRequest(

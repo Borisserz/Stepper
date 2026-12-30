@@ -68,6 +68,7 @@ final class WorkoutRecorder {
     @ObservationIgnored private var isObservingPedometerBaseline: Bool = false
     @ObservationIgnored private var locations: [CLLocation] = []
     @ObservationIgnored private var segmentBreaks: [Int] = []
+    @ObservationIgnored private var pauseResumeEvents: [WorkoutPauseResumeEvent] = []
     @ObservationIgnored private var pendingSegmentBreak: Bool = false
     @ObservationIgnored private var lastElevationAnchorMeters: Double?
     @ObservationIgnored private var lastTickAt: Date?
@@ -155,6 +156,7 @@ final class WorkoutRecorder {
         self.currentSpeedMps = 0
         self.locations.removeAll()
         self.segmentBreaks.removeAll()
+        self.pauseResumeEvents.removeAll()
         self.routeSegments.removeAll()
         self.pendingSegmentBreak = false
         self.lastElevationAnchorMeters = nil
@@ -168,7 +170,15 @@ final class WorkoutRecorder {
         self.polylineEncodeTask = nil
         self.checkpointSession = nil
         self.checkpointContext = context
-        self.lastError = nil
+        if locationManager.authorizationStatus == .denied || locationManager.authorizationStatus == .restricted {
+            self.lastError = LocalizedUnits.localized(
+                "permission.location.denied.subtitle",
+                locale: settings?.resolvedLocale ?? LocalizedUnits.resolvedAppLocale(),
+                defaultValue: "Location access is turned off. Enable it in Settings to record your GPS route."
+            )
+        } else {
+            self.lastError = nil
+        }
         self.state = .recording
 
         locationManager.setMode(.recording)
@@ -193,7 +203,9 @@ final class WorkoutRecorder {
         guard state == .recording else { return }
         tick()
         state = .paused
+        pauseResumeEvents.append(WorkoutPauseResumeEvent(kind: .pause, date: Date()))
         pendingSegmentBreak = !locations.isEmpty
+        locationManager.setMode(.paused)
         stopClock()
         syncLiveActivity(force: true)
         if let context = checkpointContext {
@@ -203,7 +215,9 @@ final class WorkoutRecorder {
 
     func resume() {
         guard state == .paused else { return }
-        lastTickAt = Date()
+        let now = Date()
+        lastTickAt = now
+        pauseResumeEvents.append(WorkoutPauseResumeEvent(kind: .resume, date: now))
         state = .recording
         locationManager.setMode(.recording)
         startClock()
@@ -226,6 +240,7 @@ final class WorkoutRecorder {
         self.currentSpeedMps = 0
         self.locations = restoredLocations
         self.segmentBreaks = session.segmentBreaks
+        self.pauseResumeEvents.removeAll()
         self.pendingSegmentBreak = !restoredLocations.isEmpty
         self.lastElevationAnchorMeters = restoredLocations.last?.altitude
         self.persistedLocationCount = sorted.count
@@ -243,7 +258,7 @@ final class WorkoutRecorder {
         self.bankedPreMidnightSteps = 0
 
         rebuildRouteSegments()
-        locationManager.setMode(.recording)
+        locationManager.setMode(.paused)
         observePedometerBaselineIfNeeded()
         liveActivity?.startWorkout(
             workoutID: session.id,
@@ -254,7 +269,7 @@ final class WorkoutRecorder {
                 distanceMeters: session.distanceMeters,
                 paceSecondsPerKm: session.avgPaceSecPerKm,
                 activeCalories: Int(session.caloriesKcal.rounded()),
-                steps: 0,
+                steps: workoutStepsDelta,
                 isPaused: true,
                 accumulatedSeconds: session.elapsedSeconds
             )
@@ -289,23 +304,12 @@ final class WorkoutRecorder {
         let finalSteps = workoutStepsDelta
         let finalLocations = locations
         let finalBreaks = segmentBreaks
+        let finalPauseResumeEvents = pauseResumeEvents
         let existingCheckpoint = checkpointSession
         let existingPersistedCount = persistedLocationCount
         let targetContext = context ?? checkpointContext
 
         resetLiveState()
-
-        await liveActivity?.endWorkout(
-            finalMetrics: WorkoutLiveActivityMetrics(
-                distanceMeters: finalDistance,
-                paceSecondsPerKm: finalPace,
-                activeCalories: Int(finalCalories.rounded()),
-                steps: finalSteps,
-                isPaused: true,
-                accumulatedSeconds: finalElapsed
-            ),
-            immediate: false
-        )
 
         var saved: WorkoutSession?
         if let targetContext {
@@ -327,6 +331,18 @@ final class WorkoutRecorder {
             )
         }
 
+        await liveActivity?.endWorkout(
+            finalMetrics: WorkoutLiveActivityMetrics(
+                distanceMeters: finalDistance,
+                paceSecondsPerKm: finalPace,
+                activeCalories: Int(finalCalories.rounded()),
+                steps: finalSteps,
+                isPaused: true,
+                accumulatedSeconds: finalElapsed
+            ),
+            immediate: false
+        )
+
         let hkOutcome: HealthKitWriteOutcome
         if watchBridge?.shouldDeferPhoneHealthKitWrite(start: started, end: endedAt) == true {
             hkOutcome = .skipped("watch_workout_priority")
@@ -339,7 +355,8 @@ final class WorkoutRecorder {
                 distanceMeters: finalDistance,
                 elapsedSeconds: finalElapsed,
                 caloriesKcal: finalCalories,
-                samples: finalLocations.map(WorkoutLocationSample.init(location:))
+                samples: finalLocations.map(WorkoutLocationSample.init(location:)),
+                pauseResumeEvents: finalPauseResumeEvents
             )
             hkOutcome = await healthManager.saveWorkout(hkRequest)
         }
@@ -359,7 +376,7 @@ final class WorkoutRecorder {
                 } catch {
                     lastError = error.localizedDescription
                 }
-                ecosystemSync.recomputeStepperDailyWorkouts(for: started, in: targetContext)
+                ecosystemSync.recomputeStepperDailyWorkouts(from: started, to: endedAt, in: targetContext)
             }
             await healthManager.refreshAll(context: targetContext)
             let dto = saved.toDTO()
@@ -442,6 +459,7 @@ final class WorkoutRecorder {
         currentSpeedMps = 0
         locations.removeAll()
         segmentBreaks.removeAll()
+        pauseResumeEvents.removeAll()
         routeSegments.removeAll()
         pendingSegmentBreak = false
         lastElevationAnchorMeters = nil
@@ -659,7 +677,10 @@ final class WorkoutRecorder {
                 guard let self, self.activeSessionID == targetSessionID, self.state != .idle else { return }
                 self.cachedEncodedPolyline = encoded
                 self.lastEncodedLocationCount = count
-                self.checkpointSession?.encodedPolyline = encoded
+                if let session = self.checkpointSession, !session.isDeleted {
+                    session.encodedPolyline = encoded
+                    try? self.checkpointContext?.save()
+                }
             }
         }
     }

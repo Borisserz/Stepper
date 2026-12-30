@@ -30,7 +30,7 @@ final class HealthKitManager {
     private(set) var latestHeartRate: Double?
     /// Most recent body mass in kilograms (90-day lookback) for accurate MET calorie calc.
     private(set) var latestBodyMassKg: Double?
-    /// Daily step totals keyed by start-of-day Date over the last 35 days.
+    /// Daily step totals keyed by start-of-day Date over up to 365 days (cached daily).
     private(set) var recentDailySteps: [Date: Double] = [:]
     /// Cumulative lifetime walking + running distance (metres) for Expeditions.
     private(set) var lifetimeDistanceMeters: Double = 0
@@ -44,6 +44,12 @@ final class HealthKitManager {
     private(set) var hasRequestedAuthorization: Bool = false
     /// True once at least one full refresh cycle has completed.
     private(set) var hasCompletedInitialRefresh: Bool = false
+
+    /// Optional provider supplying the active `ModelContext` for midnight rollover recomputation.
+    @ObservationIgnored var modelContextProvider: (@MainActor () -> ModelContext?)?
+
+    private static let recentDailyStepsHistoryDays = 365
+    private static let lifetimeDistanceTTL: TimeInterval = 3600.0
 
     /// Safety invariant: `HKHealthStore.stop(_:)` and `Task.cancel()` are thread-safe;
     /// this box stores references purely so `nonisolated deinit` can tear them down cleanly.
@@ -64,6 +70,8 @@ final class HealthKitManager {
         }
     }
     @ObservationIgnored private var backgroundDeliveryEnabled: Bool = false
+    @ObservationIgnored private var lastFullStreakQueryDay: Date?
+    @ObservationIgnored private var lastLifetimeDistanceFetchAt: Date = .distantPast
     @ObservationIgnored private var dayChangeTask: Task<Void, Never>? {
         didSet {
             let task = dayChangeTask
@@ -171,7 +179,7 @@ final class HealthKitManager {
         }
     }
 
-    func refreshAll(context: ModelContext? = nil) async {
+    func refreshAll(context: ModelContext? = nil, forceFullRefresh: Bool = false) async {
         guard isAvailable else { return }
         await withTaskGroup(of: Void.self) { group in
             group.addTask { await self.refreshSteps() }
@@ -179,12 +187,16 @@ final class HealthKitManager {
             group.addTask { await self.refreshHeartRate() }
             group.addTask { await self.refreshActiveEnergy() }
             group.addTask { await self.refreshExerciseTime() }
-            group.addTask { await self.refreshRecentDailySteps() }
-            group.addTask { await self.refreshLifetimeDistance() }
+            group.addTask { await self.refreshRecentDailySteps(force: forceFullRefresh) }
+            group.addTask { await self.refreshLifetimeDistance(force: forceFullRefresh) }
             group.addTask { await self.refreshGaitMetrics() }
             group.addTask { await self.refreshBodyMass() }
         }
         hasCompletedInitialRefresh = true
+        if let todayTotal = todaySteps {
+            let todayStart = Calendar.current.startOfDay(for: Date())
+            recentDailySteps[todayStart] = todayTotal
+        }
         publishEcosystemSnapshot(context: context)
     }
 
@@ -247,7 +259,11 @@ final class HealthKitManager {
     }
 
     func saveWorkout(_ request: WorkoutSaveRequest) async -> HealthKitWriteOutcome {
-        await storeProvider.saveWorkout(request)
+        let outcome = await storeProvider.saveWorkout(request)
+        if outcome.workoutUUID != nil {
+            lastLifetimeDistanceFetchAt = .distantPast
+        }
+        return outcome
     }
 
     func deleteWorkoutAndSamples(
@@ -262,6 +278,7 @@ final class HealthKitManager {
             distanceSampleUUID: distanceSampleUUID,
             activity: activity
         )
+        lastLifetimeDistanceFetchAt = .distantPast
     }
 
     // MARK: - Midnight Rollover
@@ -277,7 +294,10 @@ final class HealthKitManager {
                 self.todayActiveKilocalories = 0
                 self.todayExerciseMinutes = 0
                 self.recentDailySteps = [:]
-                await self.refreshAll()
+                self.lastFullStreakQueryDay = nil
+                self.lastLifetimeDistanceFetchAt = .distantPast
+                let context = self.modelContextProvider?()
+                await self.refreshAll(context: context, forceFullRefresh: true)
             }
         }
     }
@@ -384,15 +404,31 @@ final class HealthKitManager {
         }
     }
 
-    private func refreshRecentDailySteps() async {
+    private func refreshRecentDailySteps(force: Bool = false) async {
         guard let type = HKQuantityType.quantityType(forIdentifier: .stepCount) else { return }
-        let map = await storeProvider.dailyStatisticsCollection(type: type, unit: .count(), days: 35)
-        self.recentDailySteps = map
+        let todayStart = Calendar.current.startOfDay(for: Date())
+        let needsFullScan = force || lastFullStreakQueryDay != todayStart || recentDailySteps.isEmpty
+        if needsFullScan {
+            let map = await storeProvider.dailyStatisticsCollection(
+                type: type,
+                unit: .count(),
+                days: Self.recentDailyStepsHistoryDays
+            )
+            self.recentDailySteps = map
+            self.lastFullStreakQueryDay = todayStart
+        } else if let todayTotal = self.todaySteps {
+            self.recentDailySteps[todayStart] = todayTotal
+        }
     }
 
-    private func refreshLifetimeDistance() async {
+    private func refreshLifetimeDistance(force: Bool = false) async {
+        let now = Date()
+        guard force || now.timeIntervalSince(lastLifetimeDistanceFetchAt) >= Self.lifetimeDistanceTTL else {
+            return
+        }
         let meters = await storeProvider.lifetimeDistanceMeters()
         self.lifetimeDistanceMeters = max(0, meters)
+        self.lastLifetimeDistanceFetchAt = now
     }
 
     private func refreshGaitMetrics() async {

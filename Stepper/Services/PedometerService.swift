@@ -24,6 +24,7 @@ final class PedometerService {
     @ObservationIgnored private let notificationCenter: NotificationCenter
     @ObservationIgnored private var streamTask: Task<Void, Never>?
     @ObservationIgnored private var dayChangeTask: Task<Void, Never>?
+    @ObservationIgnored private var activeStreamToken: UUID?
 
     var isAvailable: Bool { provider.isStepCountingAvailable }
     var authorizationStatus: CMAuthorizationStatus { provider.authorizationStatus }
@@ -46,6 +47,7 @@ final class PedometerService {
     }
 
     func stopLiveUpdates() {
+        activeStreamToken = nil
         streamTask?.cancel()
         streamTask = nil
         dayChangeTask?.cancel()
@@ -58,12 +60,14 @@ final class PedometerService {
 
     private func beginStreamFromTodayStart() {
         streamTask?.cancel()
+        let token = UUID()
+        activeStreamToken = token
         let dayStart = Calendar.current.startOfDay(for: Date())
         let stream = provider.startUpdates(from: dayStart)
 
         streamTask = Task { @MainActor [weak self] in
             for await sample in stream {
-                guard let self, !Task.isCancelled else { break }
+                guard let self, !Task.isCancelled, self.activeStreamToken == token else { break }
                 self.liveTodaySteps = sample.steps
                 self.currentCadence = sample.currentCadence
                 self.floorsAscended = sample.floorsAscended

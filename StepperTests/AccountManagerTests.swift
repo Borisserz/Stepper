@@ -280,4 +280,59 @@ struct AccountManagerTests {
         #expect(eco.defaults.double(forKey: siblingWaterKey) == 1.8)
         #expect(eco.defaults.data(forKey: "widget_data") == siblingWidgetData)
     }
+
+    @Test("Apple account requires fresh auth code for deletion reauth and signOut resets profile/consent while keeping device prefs")
+    func appleRestartReauthAndSignOutCleanup() throws {
+        let std = makeIsolatedDefaults("apple-cleanup")
+        let (keychain, _) = makeIsolatedKeychain("apple-cleanup")
+        let storageKey = "com.borisdev.Stepper.account"
+        defer {
+            std.defaults.removePersistentDomain(forName: std.suite)
+            keychain.delete(forKey: storageKey)
+        }
+
+        let snapshot = AccountSnapshot(
+            userID: "apple-user-1",
+            displayName: "Boris",
+            email: "boris@example.com",
+            method: .apple,
+            signedInAt: Date()
+        )
+        try keychain.saveCodable(snapshot, forKey: storageKey)
+
+        let profile = UserProfileStore(defaults: std.defaults)
+        profile.dailyStepGoal = 15_000
+        profile.weightKg = 82
+        let coach = AICoachService(defaults: std.defaults)
+        coach.hasConsentedToActivityContext = true
+        std.defaults.set("ru", forKey: "settings.language")
+        std.defaults.set("dark", forKey: "stepper.appearanceMode")
+        std.defaults.set("alps", forKey: "stepper.activeIslandID")
+        std.defaults.set(true, forKey: "stepper.hasCompletedOnboarding")
+
+        let manager = AccountManager(
+            defaults: std.defaults,
+            keychain: keychain,
+            aiCoach: coach,
+            userProfile: profile
+        )
+
+        // Simulates app restart: Apple snapshot restored from Keychain, in-memory auth code is nil.
+        #expect(manager.account?.method == .apple)
+        #expect(!manager.hasRecentLoginForDeletion())
+
+        // Once a fresh Apple authorization code is captured, reauth check can pass.
+        manager.setAppleAuthorizationCodeForTesting("fresh-code")
+        #expect(manager.hasRecentLoginForDeletion())
+
+        // signOut resets profile, AI consent, and account-scoped keys while keeping device language/appearance.
+        manager.signOut()
+        #expect(!manager.isSignedIn)
+        #expect(!coach.hasConsentedToActivityContext)
+        #expect(profile.dailyStepGoal == 10_000)
+        #expect(std.defaults.object(forKey: "stepper.activeIslandID") == nil)
+        #expect(std.defaults.object(forKey: "stepper.hasCompletedOnboarding") == nil)
+        #expect(std.defaults.string(forKey: "settings.language") == "ru")
+        #expect(std.defaults.string(forKey: "stepper.appearanceMode") == "dark")
+    }
 }

@@ -9,6 +9,7 @@
 
 import Foundation
 @testable import Stepper
+import SwiftData
 import Testing
 
 @Suite("EcosystemSyncManager")
@@ -211,5 +212,145 @@ struct EcosystemSyncManagerTests {
         #expect(rolled?.last7Days.last?.dateKey == todayKey)
         #expect(rolled?.last7Days.last?.steps == 0)
         #expect(rolled?.last7Days.first(where: { $0.dateKey == yesterdayKey })?.steps == 11_250)
+    }
+
+    @Test("Excludes overlapping and watch-priority skipped workouts from App Group totals and aligns session IDs")
+    func excludesOverlapAndWatchPriorityWorkouts() throws {
+        let eco = makeIsolatedDefaults("eco-dedup")
+        let own = makeIsolatedDefaults("own-dedup")
+        let std = makeIsolatedDefaults("std-dedup")
+        defer {
+            eco.defaults.removePersistentDomain(forName: eco.suite)
+            own.defaults.removePersistentDomain(forName: own.suite)
+            std.defaults.removePersistentDomain(forName: std.suite)
+        }
+
+        let schema = Schema(versionedSchema: StepperSchemaV2.self)
+        let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
+        let container = try ModelContainer(for: schema, configurations: [config])
+        let context = ModelContext(container)
+
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: Date()).addingTimeInterval(10 * 3600)
+
+        let exportedID = UUID()
+        let exported = WorkoutSession(
+            id: exportedID,
+            activityRaw: ActivityType.run.rawValue,
+            startedAt: today,
+            endedAt: today.addingTimeInterval(1800),
+            distanceMeters: 5_000,
+            elapsedSeconds: 1800,
+            caloriesKcal: 350,
+            avgPaceSecPerKm: 360,
+            title: "Exported Run",
+            healthKitWorkoutUUID: UUID().uuidString
+        )
+        let overlapped = WorkoutSession(
+            activityRaw: ActivityType.walk.rawValue,
+            startedAt: today.addingTimeInterval(3600),
+            endedAt: today.addingTimeInterval(5400),
+            distanceMeters: 2_000,
+            elapsedSeconds: 1800,
+            caloriesKcal: 300,
+            avgPaceSecPerKm: 900,
+            title: "Overlapped Walk",
+            healthKitSyncSkippedReason: "overlapping_external_workout"
+        )
+        let watchPriority = WorkoutSession(
+            activityRaw: ActivityType.hike.rawValue,
+            startedAt: today.addingTimeInterval(7200),
+            endedAt: today.addingTimeInterval(9000),
+            distanceMeters: 3_000,
+            elapsedSeconds: 1800,
+            caloriesKcal: 400,
+            avgPaceSecPerKm: 600,
+            title: "Watch Priority Hike",
+            healthKitSyncSkippedReason: "watch_workout_priority"
+        )
+        let localOnlyWhenDenied = WorkoutSession(
+            id: UUID(),
+            activityRaw: ActivityType.ride.rawValue,
+            startedAt: today.addingTimeInterval(10_800),
+            endedAt: today.addingTimeInterval(12_600),
+            distanceMeters: 8_000,
+            elapsedSeconds: 1800,
+            caloriesKcal: 250,
+            avgPaceSecPerKm: 225,
+            title: "Local Ride",
+            healthKitSyncSkippedReason: "workout_write_unauthorized"
+        )
+
+        context.insert(exported)
+        context.insert(overlapped)
+        context.insert(watchPriority)
+        context.insert(localOnlyWhenDenied)
+        try context.save()
+
+        let manager = EcosystemSyncManager(
+            ecosystemDefaults: eco.defaults,
+            stepperDefaults: own.defaults,
+            standardDefaults: std.defaults
+        )
+        manager.recomputeStepperDailyWorkouts(for: today, in: context)
+
+        let payload = try #require(manager.readStepperActivityPayload(for: today))
+        #expect(payload.stepperWorkoutCount == 2)
+        #expect(payload.stepperWorkoutCalories == 600)
+        #expect(abs(payload.stepperWorkoutDistanceMeters - 13_000) < 0.01)
+        #expect(Set(payload.stepperWorkoutIDs) == Set([exportedID.uuidString, localOnlyWhenDenied.id.uuidString]))
+        #expect(Set(payload.stepperSessionIDs ?? []) == Set([exportedID.uuidString, localOnlyWhenDenied.id.uuidString]))
+        #expect(payload.stepperHealthKitWorkoutUUIDs == [exported.healthKitWorkoutUUID!])
+    }
+
+    @Test("Recomputes both calendar days for a midnight-spanning workout without double-counting")
+    func midnightSpanningWorkoutRecomputeSplitsAcrossDays() throws {
+        let eco = makeIsolatedDefaults("eco-midnight")
+        let own = makeIsolatedDefaults("own-midnight")
+        let std = makeIsolatedDefaults("std-midnight")
+        defer {
+            eco.defaults.removePersistentDomain(forName: eco.suite)
+            own.defaults.removePersistentDomain(forName: own.suite)
+            std.defaults.removePersistentDomain(forName: std.suite)
+        }
+
+        let schema = Schema(versionedSchema: StepperSchemaV2.self)
+        let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
+        let container = try ModelContainer(for: schema, configurations: [config])
+        let context = ModelContext(container)
+
+        let cal = Calendar.current
+        let day2 = cal.startOfDay(for: Date())
+        let day1 = cal.date(byAdding: .day, value: -1, to: day2)!
+        let startedAt = day2.addingTimeInterval(-600) // 23:50 on day 1
+        let endedAt = day2.addingTimeInterval(1200)   // 00:20 on day 2 (30 min total)
+
+        let session = WorkoutSession(
+            activityRaw: ActivityType.run.rawValue,
+            startedAt: startedAt,
+            endedAt: endedAt,
+            distanceMeters: 3_000,
+            elapsedSeconds: 1800,
+            caloriesKcal: 300,
+            avgPaceSecPerKm: 600,
+            title: "Midnight Run"
+        )
+        context.insert(session)
+        try context.save()
+
+        let manager = EcosystemSyncManager(
+            ecosystemDefaults: eco.defaults,
+            stepperDefaults: own.defaults,
+            standardDefaults: std.defaults
+        )
+        manager.recomputeStepperDailyWorkouts(from: startedAt, to: endedAt, in: context)
+
+        let day1Payload = try #require(manager.readStepperActivityPayload(for: day1))
+        let day2Payload = try #require(manager.readStepperActivityPayload(for: day2))
+        #expect(day1Payload.stepperWorkoutCalories == 100)
+        #expect(day2Payload.stepperWorkoutCalories == 200)
+        #expect(day1Payload.stepperWorkoutCalories + day2Payload.stepperWorkoutCalories == 300)
+        #expect(abs(day1Payload.stepperWorkoutDistanceMeters - 1_000) < 0.1)
+        #expect(abs(day2Payload.stepperWorkoutDistanceMeters - 2_000) < 0.1)
     }
 }

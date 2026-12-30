@@ -44,6 +44,21 @@ actor Stepper3DAssetCache {
         failedNames.removeAll()
     }
 
+    /// Asynchronously preloads the primary USDZ models off the main actor so
+    /// 3D hero and tab companions appear immediately without blank placeholders.
+    func prewarmDefaultAssets() async {
+        let defaults: [(name: String, span: Float, isCharacter: Bool)] = [
+            ("stepper_max_3d", 2.0, true),
+            ("stepper_max_walk_run", 2.0, true),
+            ("stepper_max_progress_coach", 2.0, true),
+            ("stepper_max_profile_thumbsup", 2.0, true),
+            ("stepper_sneaker_3d", 1.8, false)
+        ]
+        for item in defaults {
+            _ = await clonedNode(named: item.name, targetSpan: item.span, isCharacter: item.isCharacter)
+        }
+    }
+
     /// Loads (or retrieves from cache) a normalized, centered clone of the named USDZ asset.
     /// Returns `nil` if the asset is missing or fails to decode so callers can render a 2D fallback.
     func clonedNode(named name: String, targetSpan: Float, isCharacter: Bool) async -> ClonedSCNNodeBox? {
