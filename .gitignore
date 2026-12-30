@@ -43,4 +43,7 @@ names.json
 vertex_credentials.json
 
 *.sh
+!scripts/*.sh
+.spm-cache/
+xcodebuild-*.log
 swiftlint_linux.zip

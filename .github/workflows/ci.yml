@@ -5,46 +5,117 @@ on:
     branches: [main, develop, "feature/**"]
   pull_request:
     branches: [main, develop]
+  workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
-  quality:
-    name: Quality Gates (SwiftLint, Manifests, Localization & Functions)
-    runs-on: macos-15
+  checks:
+    name: Quality Gates (Manifests, Localization, Assets & Functions)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - name: Ensure SwiftLint is installed
+      - name: Validate String Catalogs and firebase.json (zero firestore key)
+        run: |
+          jq empty Stepper/Localizable.xcstrings
+          jq empty StepperWidgetsExtension/Localizable.xcstrings
+          jq empty StepperWatch/Localizable.xcstrings
+          jq empty StepperWatchWidgetsExtension/Localizable.xcstrings
+          jq empty Stepper/InfoPlist.xcstrings
+          jq empty Stepper/AppShortcuts.xcstrings
+          jq empty firebase.json
+          jq -e 'has("firestore") | not' firebase.json > /dev/null
+          echo "All 6 String Catalogs and firebase.json validated cleanly."
+
+      - name: Validate AppIcon assets (iOS + Watch)
+        run: |
+          for icon in \
+            Stepper/Assets.xcassets/AppIcon.appiconset/AppIcon-Light.png \
+            Stepper/Assets.xcassets/AppIcon.appiconset/AppIcon-Dark.png \
+            Stepper/Assets.xcassets/AppIcon.appiconset/AppIcon-Tinted.png \
+            StepperWatch/Assets.xcassets/AppIcon.appiconset/AppIcon-Watch.png; do
+            test -f "$icon"
+            file "$icon" | grep -qi "PNG image data"
+          done
+          file Stepper/Assets.xcassets/AppIcon.appiconset/*.png \
+               StepperWatch/Assets.xcassets/AppIcon.appiconset/*.png
+
+      - name: Validate XML plists, entitlements, and PrivacyInfo manifests
+        run: |
+          python3 - <<'PY'
+          import plistlib
+          from pathlib import Path
+
+          files = [
+              "Stepper/Info.plist",
+              "Stepper/Stepper.entitlements",
+              "Stepper/PrivacyInfo.xcprivacy",
+              "StepperWidgetsExtension/Info.plist",
+              "StepperWidgetsExtension/StepperWidgets.entitlements",
+              "StepperWidgetsExtension/PrivacyInfo.xcprivacy",
+              "StepperWatch/Info.plist",
+              "StepperWatch/StepperWatch.entitlements",
+              "StepperWatch/PrivacyInfo.xcprivacy",
+              "StepperWatchWidgetsExtension/Info.plist",
+              "StepperWatchWidgetsExtension/StepperWatchWidgets.entitlements",
+              "StepperWatchWidgetsExtension/PrivacyInfo.xcprivacy",
+          ]
+          for path in files:
+              with Path(path).open("rb") as f:
+                  plistlib.load(f)
+              print(f"OK: {path}")
+          PY
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: functions/package-lock.json
+
+      - name: Run Cloud Functions unit tests
+        run: |
+          cd functions
+          npm ci
+          node --test test_proxy.js
+
+  xcode:
+    name: Xcode Lint, Watch Build & iOS Tests
+    runs-on: macos-26
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Select latest Xcode 26.x
+        run: |
+          ls -1 /Applications | grep -i xcode || true
+          XCODE_APP=$(find /Applications -maxdepth 1 -type d -name "Xcode_26*.app" | sort -V | tail -1 || true)
+          if [ -z "$XCODE_APP" ] && [ -d "/Applications/Xcode.app" ]; then
+            XCODE_APP="/Applications/Xcode.app"
+          fi
+          if [ -z "$XCODE_APP" ]; then
+            echo "::error::No Xcode 26.x installation found on runner"
+            exit 1
+          fi
+          sudo xcode-select -s "$XCODE_APP/Contents/Developer"
+          echo "DEVELOPER_DIR=$XCODE_APP/Contents/Developer" >> "$GITHUB_ENV"
+          echo "Using $XCODE_APP"
+          xcodebuild -version
+          swift --version
+
+      - name: Ensure SwiftLint & run SwiftLint (--strict)
         run: |
           if ! command -v swiftlint >/dev/null 2>&1; then
             brew install swiftlint
           fi
           swiftlint version
+          swiftlint lint --config .swiftlint.yml --strict
 
-      - name: Select Xcode (for SwiftLint sourcekitd framework)
-        run: |
-          for xc in \
-            /Applications/Xcode_26.3.app \
-            /Applications/Xcode_26.2.app \
-            /Applications/Xcode_26.1.1.app \
-            /Applications/Xcode_26.1.app \
-            /Applications/Xcode_26.0.1.app \
-            /Applications/Xcode_26.0.app \
-            /Applications/Xcode.app; do
-            if [ -d "$xc" ]; then
-              echo "DEVELOPER_DIR=$xc/Contents/Developer" >> "$GITHUB_ENV"
-              echo "Using $xc"
-              break
-            fi
-          done
-
-      - name: Run SwiftLint (--strict)
-        run: swiftlint lint --config .swiftlint.yml --strict
-
-      - name: Validate plists, entitlements, and PrivacyInfo manifests
+      - name: Validate plists and project.pbxproj with plutil
         run: |
           plutil -lint \
             Stepper/Info.plist \
@@ -61,97 +132,106 @@ jobs:
             StepperWatchWidgetsExtension/PrivacyInfo.xcprivacy \
             Stepper.xcodeproj/project.pbxproj
 
-      - name: Validate String Catalogs and firebase.json (zero firestore key)
-        run: |
-          jq empty Stepper/Localizable.xcstrings
-          jq empty StepperWidgetsExtension/Localizable.xcstrings
-          jq empty StepperWatch/Localizable.xcstrings
-          jq empty StepperWatchWidgetsExtension/Localizable.xcstrings
-          jq empty Stepper/InfoPlist.xcstrings
-          jq empty Stepper/AppShortcuts.xcstrings
-          jq empty firebase.json
-          jq -e 'has("firestore") | not' firebase.json > /dev/null
-          echo "All 6 String Catalogs and firebase.json validated cleanly."
+      - name: Cache SwiftPM SourcePackages
+        uses: actions/cache@v5
+        with:
+          path: .spm-cache
+          key: spm-v1-${{ runner.os }}-${{ hashFiles('Stepper.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          restore-keys: |
+            spm-v1-${{ runner.os }}-
 
-      - name: Validate AppIcon assets
-        run: |
-          test -f Stepper/Assets.xcassets/AppIcon.appiconset/AppIcon-Light.png
-          test -f Stepper/Assets.xcassets/AppIcon.appiconset/AppIcon-Dark.png
-          test -f Stepper/Assets.xcassets/AppIcon.appiconset/AppIcon-Tinted.png
-          file Stepper/Assets.xcassets/AppIcon.appiconset/*.png
-
-      - name: Run Cloud Functions unit tests
-        run: |
-          cd functions
-          npm ci
-          node --test test_proxy.js
-
-  test:
-    name: Xcode Build & Swift Testing (iOS Simulator)
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Select Xcode (26.x — project requires Xcode 26+)
-        run: |
-          ls /Applications | grep -i xcode || true
-          for xc in \
-            /Applications/Xcode_26.3.app \
-            /Applications/Xcode_26.2.app \
-            /Applications/Xcode_26.1.1.app \
-            /Applications/Xcode_26.1.app \
-            /Applications/Xcode_26.0.1.app \
-            /Applications/Xcode_26.0.app \
-            /Applications/Xcode.app; do
-            if [ -d "$xc" ]; then
-              sudo xcode-select -s "$xc/Contents/Developer"
-              echo "Using $xc"
-              break
-            fi
-          done
-          xcodebuild -version
-          swift --version
-
-      - name: Pick iOS Simulator destination
+      - name: Pick iOS Simulator destination (by exact UDID)
         id: dest
         run: |
-          DEVICE=$(xcrun simctl list devices available \
-            | awk '/-- iOS 26/,/-- iOS [^2]/' \
-            | grep -E "iPhone .*\([A-F0-9-]+\)" \
-            | head -1 \
-            | sed -E 's/^[[:space:]]*([^(]+)\(.*$/\1/' \
-            | sed -E 's/[[:space:]]+$//')
-          if [ -z "$DEVICE" ]; then
-            DEVICE=$(xcrun simctl list devices available \
-              | grep -E "iPhone .*\([A-F0-9-]+\)" \
-              | head -1 \
-              | sed -E 's/^[[:space:]]*([^(]+)\(.*$/\1/' \
-              | sed -E 's/[[:space:]]+$//')
-          fi
-          if [ -z "$DEVICE" ]; then
-            echo "::error::no iOS Simulator iPhone available on runner"
-            exit 1
-          fi
-          DEST="platform=iOS Simulator,name=$DEVICE"
+          DEST=$(python3 - <<'PY'
+          import json
+          import re
+          import subprocess
+          import sys
+
+          raw = subprocess.check_output(
+              ["xcrun", "simctl", "list", "devices", "available", "-j"],
+              text=True,
+          )
+          data = json.loads(raw)
+
+          def runtime_sort_key(rt: str) -> tuple:
+              m = re.search(r"iOS[- ](\d+)[-.](\d+)", rt)
+              if not m:
+                  return (0, 0)
+              return (int(m.group(1)), int(m.group(2)))
+
+          candidates = []
+          for runtime, devices in data.get("devices", {}).items():
+              if "iOS" not in runtime:
+                  continue
+              ver = runtime_sort_key(runtime)
+              for dev in devices:
+                  if not dev.get("isAvailable", False):
+                      continue
+                  name = dev.get("name", "")
+                  udid = dev.get("udid", "")
+                  if not name.startswith("iPhone") or not udid:
+                      continue
+                  is_pro = 1 if "Pro" in name and "Max" not in name else 0
+                  candidates.append((ver, is_pro, name, udid, runtime))
+
+          if not candidates:
+              print("::error::No available iOS Simulator iPhone found on runner", file=sys.stderr)
+              sys.exit(1)
+
+          candidates.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
+          ver, _, name, udid, runtime = candidates[0]
+          print(f"Selected: {name} ({udid}) [{runtime}]", file=sys.stderr)
+          print(f"platform=iOS Simulator,id={udid}")
+          PY
+          )
           echo "destination=$DEST" >> "$GITHUB_OUTPUT"
           echo "Using destination: $DEST"
 
       - name: Build StepperWatch + Complications (watchOS Swift 6)
         run: |
-          xcodebuild build \
-            -project Stepper.xcodeproj \
-            -scheme StepperWatch \
-            -configuration Debug \
-            -destination 'generic/platform=watchOS' \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            DEVELOPMENT_TEAM=""
+          DESTS=$(xcodebuild -project Stepper.xcodeproj -scheme StepperWatch -showdestinations 2>&1 || true)
+          if echo "$DESTS" | awk '/Available destinations/,/Ineligible destinations/' | grep -q "platform:watchOS,"; then
+            xcodebuild build \
+              -project Stepper.xcodeproj \
+              -scheme StepperWatch \
+              -configuration Debug \
+              -destination 'generic/platform=watchOS' \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY="" \
+              DEVELOPMENT_TEAM=""
+          else
+            echo "::notice::watchOS platform component is not installed on this runner; falling back to swiftc -typecheck against watchOS SDK."
+            WATCH_SDK=$(xcrun --sdk watchos --show-sdk-path)
+            swiftc -typecheck \
+              -sdk "$WATCH_SDK" \
+              -target arm64-apple-watchos11.0 \
+              -swift-version 6 \
+              -strict-concurrency=complete \
+              -default-isolation MainActor \
+              StepperShared/WatchTelemetryModels.swift \
+              StepperShared/StepperWatchViews.swift \
+              StepperWatch/*.swift
+            swiftc -typecheck \
+              -application-extension \
+              -sdk "$WATCH_SDK" \
+              -target arm64-apple-watchos11.0 \
+              -swift-version 6 \
+              -strict-concurrency=complete \
+              -default-isolation MainActor \
+              StepperShared/WatchTelemetryModels.swift \
+              StepperWatchWidgetsExtension/*.swift
+          fi
 
       - name: Run StepperTests (Swift 6 Strict Concurrency, no signing)
         run: |
           set -o pipefail
-          ./scripts/test-ios-sim.sh "${{ steps.dest.outputs.destination }}" 2>&1 | tee xcodebuild-test.log
+          ./scripts/test-ios-sim.sh \
+            "${{ steps.dest.outputs.destination }}" \
+            -clonedSourcePackagesDirPath .spm-cache \
+            2>&1 | tee xcodebuild-test.log
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
             echo "::group::Failure excerpt"
