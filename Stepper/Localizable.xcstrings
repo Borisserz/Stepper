@@ -463,13 +463,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Daily free AI Coach limit (%lld message) reached. Resets at midnight UTC."
+                  "value": "Daily limit reached (%lld message). Try again tomorrow."
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Daily free AI Coach limit (%lld messages) reached. Resets at midnight UTC."
+                  "value": "Daily limit reached (%lld messages). Try again tomorrow."
                 }
               }
             }
@@ -481,25 +481,25 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Дневной бесплатный лимит ИИ-тренера (%lld сообщение) исчерпан. Обновление в 00:00 UTC."
+                  "value": "Достигнут дневной лимит (%lld сообщение). Попробуйте снова завтра."
                 }
               },
               "few": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Дневной бесплатный лимит ИИ-тренера (%lld сообщения) исчерпан. Обновление в 00:00 UTC."
+                  "value": "Достигнут дневной лимит (%lld сообщения). Попробуйте снова завтра."
                 }
               },
               "many": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Дневной бесплатный лимит ИИ-тренера (%lld сообщений) исчерпан. Обновление в 00:00 UTC."
+                  "value": "Достигнут дневной лимит (%lld сообщений). Попробуйте снова завтра."
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Дневной бесплатный лимит ИИ-тренера (%lld сообщения) исчерпан. Обновление в 00:00 UTC."
+                  "value": "Достигнут дневной лимит (%lld сообщений). Попробуйте снова завтра."
                 }
               }
             }
@@ -1217,6 +1217,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Календарь серии"
+          }
+        }
+      }
+    },
+    "Check my steps in ${applicationName}": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check my steps in ${applicationName}"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверь мои шаги в ${applicationName}"
           }
         }
       }
@@ -2191,6 +2208,23 @@
         }
       }
     },
+    "How many steps today in ${applicationName}": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "How many steps today in ${applicationName}"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сколько шагов сегодня в ${applicationName}"
+          }
+        }
+      }
+    },
     "hub.goal.title": {
       "extractionState": "manual",
       "localizations": {
@@ -2357,6 +2391,278 @@
           "stringUnit": {
             "state": "translated",
             "value": "Маршруты и рекорды"
+          }
+        }
+      }
+    },
+    "intent.getTodaySteps.description": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checks your current step count and daily goal progress from Stepper."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверяет количество шагов и прогресс цели за день в Stepper."
+          }
+        }
+      }
+    },
+    "intent.getTodaySteps.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Get Today's Steps"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Шаги за сегодня"
+          }
+        }
+      }
+    },
+    "intent.param.activity": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activity"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Активность"
+          }
+        }
+      }
+    },
+    "intent.shortcut.startWalk.shortTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start Walk"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Начать прогулку"
+          }
+        }
+      }
+    },
+    "intent.shortcut.todaySteps.shortTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Today's Steps"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Шаги за сегодня"
+          }
+        }
+      }
+    },
+    "intent.startWalk.description": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens Stepper and starts a live GPS workout."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открывает Stepper и начинает запись GPS-тренировки."
+          }
+        }
+      }
+    },
+    "intent.startWalk.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start Walk in Stepper"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Начать прогулку в Stepper"
+          }
+        }
+      }
+    },
+    "intent.startWorkoutControl.description": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Launches Stepper and begins recording a GPS workout."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запускает Stepper и начинает запись GPS-тренировки."
+          }
+        }
+      }
+    },
+    "intent.startWorkoutControl.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start GPS Workout"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Начать GPS-тренировку"
+          }
+        }
+      }
+    },
+    "intent.togglePause.description": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pauses or resumes your active Stepper GPS workout from the Lock Screen or Dynamic Island."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ставит на паузу или возобновляет активную GPS-тренировку Stepper с экрана блокировки или Dynamic Island."
+          }
+        }
+      }
+    },
+    "intent.togglePause.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pause or Resume Workout"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пауза или продолжение тренировки"
+          }
+        }
+      }
+    },
+    "intent.workoutType.hike": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hike"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Поход"
+          }
+        }
+      }
+    },
+    "intent.workoutType.name": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workout Type"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Тип тренировки"
+          }
+        }
+      }
+    },
+    "intent.workoutType.ride": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ride"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вело"
+          }
+        }
+      }
+    },
+    "intent.workoutType.run": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Run"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Бег"
+          }
+        }
+      }
+    },
+    "intent.workoutType.walk": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Walk"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ходьба"
           }
         }
       }
@@ -5179,6 +5485,23 @@
         }
       }
     },
+    "Show today's steps in ${applicationName}": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show today's steps in ${applicationName}"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Покажи шаги за сегодня в ${applicationName}"
+          }
+        }
+      }
+    },
     "sneaker3d.accessibility": {
       "extractionState": "manual",
       "localizations": {
@@ -5209,6 +5532,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Коснитесь дважды, чтобы подбросить и покрутить кроссовок"
+          }
+        }
+      }
+    },
+    "Start a walk in ${applicationName}": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start a walk in ${applicationName}"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Начни прогулку в ${applicationName}"
+          }
+        }
+      }
+    },
+    "Start walking in ${applicationName}": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start walking in ${applicationName}"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запусти ходьбу в ${applicationName}"
           }
         }
       }
@@ -5642,6 +5999,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Переключить тему День или Ночь OLED"
+          }
+        }
+      }
+    },
+    "Track a walk with ${applicationName}": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Track a walk with ${applicationName}"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запиши прогулку в ${applicationName}"
           }
         }
       }

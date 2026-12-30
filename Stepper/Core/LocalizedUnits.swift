@@ -30,21 +30,35 @@ nonisolated enum LocalizedUnits: Sendable {
         return locale.identifier.lowercased().hasPrefix("ru")
     }
 
-    /// Resolves a String Catalog key dynamically for an explicit `Locale`.
+    /// Resolves a String Catalog key dynamically for an explicit `Locale` by
+    /// loading the matching `.lproj` bundle (since `String(localized:bundle:locale:)`
+    /// only formats interpolated values and still picks the process's preferred language).
     static func localized(
         _ key: String,
         locale: Locale,
         defaultValue: String? = nil
     ) -> String {
-        let resolved = String(
-            localized: String.LocalizationValue(key),
-            bundle: .main,
-            locale: locale
-        )
+        let targetBundle = localizedBundle(for: locale)
+        let resolved = targetBundle.localizedString(forKey: key, value: key, table: nil)
         if resolved == key, let defaultValue {
             return defaultValue
         }
         return resolved
+    }
+
+    private static func localizedBundle(for locale: Locale) -> Bundle {
+        let langCode = locale.language.languageCode?.identifier.lowercased()
+        let candidates = [
+            locale.identifier,
+            langCode
+        ].compactMap { $0 }
+        for code in candidates {
+            if let path = Bundle.main.path(forResource: code, ofType: "lproj"),
+               let bundle = Bundle(path: path) {
+                return bundle
+            }
+        }
+        return .main
     }
 
     // MARK: - Distance & Pace
