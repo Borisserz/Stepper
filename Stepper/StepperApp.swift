@@ -229,9 +229,36 @@ private struct MainTabsView: View {
             await firestoreSync.pullIfNeeded(into: modelContext, ecosystemSync: ecosystemSync)
             await health.refreshAll(context: modelContext)
             await health.setupBackgroundDelivery()
+            ecosystemSync.startObservingEcosystemNotifications()
             ecosystemSync.refreshEcosystemReadState()
             pedometer.startLiveUpdates()
             await syncRemindersAndReviewMilestone()
+        }
+        .onChange(of: pedometer.liveTodaySteps) { _, newSteps in
+            #if DEBUG
+            if AppRouter.debugLaunchRoute != nil { return }
+            #endif
+            guard newSteps > 0 else { return }
+            flushEcosystemSnapshot(force: false)
+        }
+        .onChange(of: userProfile.dailyStepGoal) { _, _ in
+            #if DEBUG
+            if AppRouter.debugLaunchRoute != nil { return }
+            #endif
+            flushEcosystemSnapshot(force: false)
+        }
+        .onChange(of: router.stepsRefreshTrigger) { _, _ in
+            #if DEBUG
+            if AppRouter.debugLaunchRoute != nil { return }
+            #endif
+            Task {
+                if health.isAvailable {
+                    await health.refreshAll(context: modelContext)
+                } else {
+                    flushEcosystemSnapshot(force: true)
+                    ecosystemSync.refreshEcosystemReadState()
+                }
+            }
         }
         .onChange(of: account.account?.method) { _, newMethod in
             guard newMethod == .apple else { return }
@@ -250,6 +277,7 @@ private struct MainTabsView: View {
             if AppRouter.debugLaunchRoute != nil { return }
             #endif
             if phase == .active {
+                ecosystemSync.startObservingEcosystemNotifications()
                 pedometer.startLiveUpdates()
                 if let pending = StepperIntentBridge.consumePendingDeepLink() {
                     router.handle(pending)
@@ -259,12 +287,25 @@ private struct MainTabsView: View {
                     if account.account?.method == .apple {
                         await firestoreSync.reconcile(in: modelContext, ecosystemSync: ecosystemSync)
                     }
-                    await health.refreshAll(context: modelContext)
-                    ecosystemSync.refreshEcosystemReadState()
+                    if health.isAvailable {
+                        await health.refreshAll(context: modelContext)
+                    } else {
+                        flushEcosystemSnapshot(force: true)
+                        ecosystemSync.refreshEcosystemReadState()
+                    }
                     await syncRemindersAndReviewMilestone()
                 }
-            } else if phase == .background && recorder.state == .idle {
-                pedometer.stopLiveUpdates()
+            } else if phase == .inactive {
+                if health.hasCompletedInitialRefresh || pedometer.liveTodaySteps > 0 {
+                    flushEcosystemSnapshot(force: true)
+                }
+            } else if phase == .background {
+                if health.hasCompletedInitialRefresh || pedometer.liveTodaySteps > 0 {
+                    flushEcosystemSnapshot(force: true)
+                }
+                if recorder.state == .idle {
+                    pedometer.stopLiveUpdates()
+                }
             }
         }
         .onChange(of: router.pendingWorkoutLaunch) { _, _ in
@@ -391,6 +432,23 @@ private struct MainTabsView: View {
                 autoStart: false
             )
         }
+    }
+
+    private func flushEcosystemSnapshot(force: Bool) {
+        let steps = max(Int((health.todaySteps ?? 0).rounded()), pedometer.liveTodaySteps)
+        let goal = max(1_000, Int(userProfile.dailyStepGoal.rounded()))
+        let streak = health.currentStreakDays(goal: userProfile.dailyStepGoal)
+        ecosystemSync.publishLiveStepsIfNeeded(
+            for: Date(),
+            steps: steps,
+            stepGoal: goal,
+            distanceMeters: health.todayDistanceMeters ?? 0,
+            activeCaloriesBurned: Int((health.todayActiveKilocalories ?? 0).rounded()),
+            streakDays: streak,
+            recentDailySteps: health.recentDailySteps,
+            context: modelContext,
+            force: force
+        )
     }
 
     private func syncRemindersAndReviewMilestone() async {

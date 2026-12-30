@@ -100,6 +100,8 @@ final class AppRouter {
     var pendingWorkoutLaunch: ActivityType?
     var shouldPresentActiveWorkout: Bool = false
     var shouldPresentExpeditions: Bool = false
+    var stepsRefreshTrigger: Int = 0
+    var stepsHighlightTrigger: Int = 0
     private(set) var pendingDeepLink: StepperDeepLink?
 
     private(set) var hasCompletedOnboarding: Bool {
@@ -146,6 +148,8 @@ final class AppRouter {
         pendingWorkoutLaunch = nil
         shouldPresentActiveWorkout = false
         shouldPresentExpeditions = false
+        stepsRefreshTrigger = 0
+        stepsHighlightTrigger = 0
         pendingDeepLink = nil
         flowState = .auth
     }
@@ -168,6 +172,11 @@ final class AppRouter {
         switch deepLink {
         case .today:
             selectedTab = 0
+            stepsRefreshTrigger += 1
+        case .steps:
+            selectedTab = 0
+            stepsRefreshTrigger += 1
+            stepsHighlightTrigger += 1
         case .progress:
             selectedTab = 2
         case .expeditions:

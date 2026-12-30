@@ -62,6 +62,7 @@ struct AppRouterAndDeepLinkTests {
             ("stepper://start-workout?type=ride", .startWorkout(.ride)),
             ("stepper://active-workout", .activeWorkout),
             ("stepper://today", .today),
+            ("stepper://steps", .steps),
             ("stepper://progress", .progress),
             ("stepper://expeditions", .expeditions)
         ]
@@ -113,6 +114,13 @@ struct AppRouterAndDeepLinkTests {
 
         router.handle(.today)
         #expect(router.selectedTab == 0)
+        #expect(router.stepsRefreshTrigger == 1)
+        #expect(router.stepsHighlightTrigger == 0)
+
+        router.handle(.steps)
+        #expect(router.selectedTab == 0)
+        #expect(router.stepsRefreshTrigger == 2)
+        #expect(router.stepsHighlightTrigger == 1)
 
         router.handle(.expeditions)
         #expect(router.selectedTab == 0)
@@ -128,5 +136,19 @@ struct AppRouterAndDeepLinkTests {
 
         router.handle(.startWorkout(.hike))
         #expect(router.pendingWorkoutLaunch == .hike)
+
+        router.handleSignOut()
+        #expect(router.stepsRefreshTrigger == 0)
+        #expect(router.stepsHighlightTrigger == 0)
+
+        // Queued `.steps` replays on entering `.main` and triggers refresh + highlight.
+        router.handle(.steps)
+        #expect(router.pendingDeepLink == .steps)
+        router.completeAuth()
+        router.completeMetrics()
+        #expect(router.selectedTab == 0)
+        #expect(router.stepsRefreshTrigger == 1)
+        #expect(router.stepsHighlightTrigger == 1)
+        #expect(router.pendingDeepLink == nil)
     }
 }

@@ -71,7 +71,7 @@ jobs:
           PY
 
       - name: Set up Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: "22"
           cache: npm
@@ -85,7 +85,7 @@ jobs:
 
   xcode:
     name: Xcode Lint, Watch Build & iOS Tests
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v6

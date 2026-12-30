@@ -34,6 +34,7 @@ nonisolated enum StepperDeepLink: Equatable, Sendable {
     case startWorkout(StepperWorkoutKind)
     case activeWorkout
     case today
+    case steps
     case progress
     case expeditions
 
@@ -45,6 +46,8 @@ nonisolated enum StepperDeepLink: Equatable, Sendable {
             return URL(string: "\(Self.scheme)://active-workout")!
         case .today:
             return URL(string: "\(Self.scheme)://today")!
+        case .steps:
+            return URL(string: "\(Self.scheme)://steps")!
         case .progress:
             return URL(string: "\(Self.scheme)://progress")!
         case .expeditions:
@@ -67,6 +70,8 @@ nonisolated enum StepperDeepLink: Equatable, Sendable {
             self = .activeWorkout
         case "today", "":
             self = .today
+        case "steps":
+            self = .steps
         case "progress":
             self = .progress
         case "expeditions":

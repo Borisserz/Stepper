@@ -47,6 +47,8 @@ final class HealthKitManager {
 
     /// Optional provider supplying the active `ModelContext` for midnight rollover recomputation.
     @ObservationIgnored var modelContextProvider: (@MainActor () -> ModelContext?)?
+    /// Optional provider supplying live CoreMotion steps so snapshots never regress below foreground pedometer counts.
+    @ObservationIgnored var liveStepsProvider: (@MainActor () -> Int)?
 
     private static let recentDailyStepsHistoryDays = 365
     private static let lifetimeDistanceTTL: TimeInterval = 3600.0
@@ -179,7 +181,7 @@ final class HealthKitManager {
         }
     }
 
-    func refreshAll(context: ModelContext? = nil, forceFullRefresh: Bool = false) async {
+    func refreshAll(context: ModelContext? = nil, forceFullRefresh: Bool = false, includeLiveSteps: Bool = true) async {
         guard isAvailable else { return }
         await withTaskGroup(of: Void.self) { group in
             group.addTask { await self.refreshSteps() }
@@ -197,7 +199,7 @@ final class HealthKitManager {
             let todayStart = Calendar.current.startOfDay(for: Date())
             recentDailySteps[todayStart] = todayTotal
         }
-        publishEcosystemSnapshot(context: context)
+        publishEcosystemSnapshot(context: context, includeLiveSteps: includeLiveSteps)
     }
 
     func setupBackgroundDelivery() async {
@@ -297,23 +299,25 @@ final class HealthKitManager {
                 self.lastFullStreakQueryDay = nil
                 self.lastLifetimeDistanceFetchAt = .distantPast
                 let context = self.modelContextProvider?()
-                await self.refreshAll(context: context, forceFullRefresh: true)
+                await self.refreshAll(context: context, forceFullRefresh: true, includeLiveSteps: false)
             }
         }
     }
 
     // MARK: - Ecosystem Snapshot Publishing
 
-    private func publishEcosystemSnapshot(context: ModelContext?) {
+    private func publishEcosystemSnapshot(context: ModelContext?, includeLiveSteps: Bool = true) {
         let goal = userProfile?.dailyStepGoal ?? {
             let raw = UserDefaults.standard.double(forKey: "dailyStepGoal")
             return raw >= 1_000 ? raw : 10_000
         }()
         let streak = currentStreakDays(goal: goal)
+        let hkSteps = Int((todaySteps ?? 0).rounded())
+        let liveSteps = includeLiveSteps ? max(0, liveStepsProvider?() ?? 0) : 0
 
         ecosystemSync?.publishDailySnapshot(
             for: Date(),
-            steps: Int((todaySteps ?? 0).rounded()),
+            steps: max(hkSteps, liveSteps),
             stepGoal: Int(goal.rounded()),
             distanceMeters: todayDistanceMeters ?? 0,
             activeCaloriesBurned: Int((todayActiveKilocalories ?? 0).rounded()),

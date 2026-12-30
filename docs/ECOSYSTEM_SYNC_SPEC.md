@@ -26,7 +26,24 @@ Team ID (`LSCCP92LMG`) и App Group identifiers консистентны во в
 
 ### 1.2 Общая шина `group.com.borisdev.WorkoutTracker`
 
-Синхронизация выполняется через **pull-on-foreground + `WidgetCenter.shared.reloadAllTimelines()`** (Darwin-уведомления не используются).
+Синхронизация выполняется через **Darwin notifications + pull-on-foreground + `WidgetCenter.shared.reloadTimelines()`**:
+
+| Darwin notification (`CFNotificationCenterGetDarwinNotifyCenter`) | Публикует | Наблюдают | Назначение |
+|---|---|---|---|
+| `com.borisdev.ecosystem.stepper.updated` | **Stepper** (сразу после записи `stepper_activity_yyyy-MM-dd` и при очистке) | `FoodTracker`, `WorkoutTracker` | Мгновенно обновить шаги, `stepGoal`, активные ккал и тренировки Stepper |
+| `com.borisdev.ecosystem.workout.updated` | **WorkoutTracker** | `Stepper`, `FoodTracker` | Мгновенно обновить `workout_calories_*`, `water_liters_*`, `widget_data` |
+| `com.borisdev.ecosystem.food.updated` | **FoodTracker** | `Stepper`, `WorkoutTracker` | Мгновенно обновить общие данные питания/воды (`water_liters_*`) |
+
+**Триггеры публикации `stepper_activity_yyyy-MM-dd` в Stepper:**
+1. Обновления шагов HealthKit (`refreshAll`, `HKObserverQuery`) с защитой `max(healthKitSteps, pedometerLiveSteps)` (кроме сброса в полночь).
+2. Живые обновления `CMPedometer` с умным throttling (`>= 2s` **или** `|Δsteps| >= 5`).
+3. Изменение `dailyStepGoal` (Settings / Profile / Onboarding).
+4. Сохранение или удаление GPS-тренировки Stepper (`WorkoutRecorder` / `WorkoutHistoryView`).
+5. Переходы `scenePhase`: `.active` (полный refresh), `.inactive` и `.background` (немедленный flush перед переключением на `FoodTracker` / `WorkoutTracker`).
+
+**Контракт deep links для перехода в Stepper:**
+- `stepper://today` (и fallback `stepper://`) → открывает вкладку Today и запускает мгновенное обновление HealthKit + экосистемы.
+- `stepper://steps` → открывает вкладку Today, прокручивает к hero-карточке с кольцом шагов, запускает мгновенное обновление и показывает лёгкую подсветку кольца (с учётом `accessibilityReduceMotion`) и лёгкий haptic.
 
 **Единый формат ключа даты во всех 3 приложениях:** `Calendar(identifier: .gregorian)`, `Locale(identifier: "en_US_POSIX")`, `TimeZone.current`, `"yyyy-MM-dd"`.  
 *(Wave I: в `WorkoutTracker-repo/WorkoutTracker/DataLayer/Repositories/WorkoutStore.swift` `sharedCalorieDateKey` теперь явно выставляет `formatter.timeZone = .current`.)*
@@ -36,7 +53,7 @@ Team ID (`LSCCP92LMG`) и App Group identifiers консистентны во в
 | `workout_calories_yyyy-MM-dd` | `Int` (ккал) | **ТОЛЬКО `WorkoutTracker`** | `FoodTracker`, `Stepper` | **READ-ONLY** (никогда не писать!) |
 | `water_liters_yyyy-MM-dd` | `Double` (л; `nil` = unset, `0.0` = явный сброс) | `WorkoutTracker` ↔ `FoodTracker` | WT, FT, FTWidget, `Stepper` | **READ-ONLY** |
 | `widget_data` | `Data` (JSON `WidgetData`) | `WorkoutTracker` | WT `StatsWidget`, `Stepper` | **READ-ONLY** (defensive decode) |
-| `stepper_activity_yyyy-MM-dd` | `Data` (JSON `StepperDailyActivityPayload`, ротация 35 дней) | **ТОЛЬКО `Stepper`** | `FoodTracker` (5A) | **WRITE (Stepper-only)** |
+| `stepper_activity_yyyy-MM-dd` | `Data` (JSON `StepperDailyActivityPayload`, ротация 35 дней) | **ТОЛЬКО `Stepper`** | `FoodTracker`, `WorkoutTracker` | **WRITE (Stepper-only)** |
 | `WorkoutDatabase.sqlite` | SwiftData | `WorkoutTracker` | `WorkoutTracker` | **НЕ ТРОГАТЬ** |
 | `pendingWidgetAction`, `show_foodtracker_promo_enabled` | `String`, `Bool` | `WorkoutTracker` | `WorkoutTracker` | **НЕ ТРОГАТЬ** |
 

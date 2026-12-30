@@ -11,6 +11,7 @@ import SwiftUI
 
 struct ConnectedEcosystemCard: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.locale) private var locale
     @Environment(EcosystemSyncManager.self) private var ecosystemSync
 
@@ -52,44 +53,49 @@ struct ConnectedEcosystemCard: View {
                         .font(.subheadline.weight(.heavy))
                         .fontDesign(.rounded)
                         .foregroundStyle(p.primaryText)
+                        .fixedSize(horizontal: false, vertical: true)
                     Text("ecosystem.card.subtitle")
                         .font(.caption)
                         .foregroundStyle(p.secondaryText)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 Spacer(minLength: 4)
+
+                if hasAnyLiveMetric {
+                    HStack(spacing: 4) {
+                        Circle()
+                            .fill(StepperPalette.emerald)
+                            .frame(width: 6, height: 6)
+                        Text("ecosystem.status.synced")
+                            .font(.caption2.weight(.bold))
+                            .fontDesign(.rounded)
+                            .foregroundStyle(StepperPalette.emerald)
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(
+                        StepperPalette.emerald.opacity(colorScheme == .dark ? 0.18 : 0.12),
+                        in: Capsule()
+                    )
+                    .fixedSize(horizontal: true, vertical: false)
+                    .accessibilityElement(children: .combine)
+                }
             }
 
             if hasAnyLiveMetric {
-                HStack(spacing: 8) {
-                    if gymCalories > 0 {
-                        ecosystemMetricTile(
-                            icon: "dumbbell.fill",
-                            accent: StepperPalette.wayfinderBlue,
-                            labelKey: "ecosystem.metric.gymKcal",
-                            value: LocalizedUnits.energy(kcal: gymCalories, locale: locale),
-                            palette: p
-                        )
+                if dynamicTypeSize.isAccessibilitySize {
+                    LazyVGrid(
+                        columns: [GridItem(.adaptive(minimum: 120), spacing: 8)],
+                        spacing: 8
+                    ) {
+                        ecosystemMetricTiles(palette: p)
                     }
-
-                    if let waterLiters {
-                        ecosystemMetricTile(
-                            icon: "drop.fill",
-                            accent: StepperPalette.emerald,
-                            labelKey: "ecosystem.metric.water",
-                            value: LocalizedUnits.water(liters: waterLiters, locale: locale),
-                            palette: p
-                        )
-                    }
-
-                    if let gymStreak {
-                        ecosystemMetricTile(
-                            icon: "flame.fill",
-                            accent: StepperPalette.coral,
-                            labelKey: "ecosystem.metric.gymStreak",
-                            value: LocalizedUnits.shortDays(gymStreak, locale: locale),
-                            palette: p
-                        )
+                } else {
+                    HStack(spacing: 8) {
+                        ecosystemMetricTiles(palette: p)
                     }
                 }
             } else {
@@ -111,6 +117,50 @@ struct ConnectedEcosystemCard: View {
         .stepperCard(cornerRadius: 24, padding: 16)
     }
 
+    @ViewBuilder
+    private func ecosystemMetricTiles(palette p: StepperPalette) -> some View {
+        if gymCalories > 0 {
+            ecosystemMetricTile(
+                icon: "dumbbell.fill",
+                accent: StepperPalette.wayfinderBlue,
+                labelKey: "ecosystem.metric.gymKcal",
+                value: LocalizedUnits.energy(kcal: gymCalories, locale: locale),
+                palette: p
+            )
+        }
+
+        if let waterLiters {
+            ecosystemMetricTile(
+                icon: "drop.fill",
+                accent: StepperPalette.emerald,
+                labelKey: "ecosystem.metric.water",
+                value: LocalizedUnits.water(liters: waterLiters, locale: locale),
+                palette: p
+            )
+        }
+
+        if let gymStreak {
+            ecosystemMetricTile(
+                icon: "flame.fill",
+                accent: StepperPalette.coral,
+                labelKey: "ecosystem.metric.gymStreak",
+                value: LocalizedUnits.shortDays(gymStreak, locale: locale),
+                palette: p
+            )
+        }
+    }
+
+    private func hasLiveData(for app: SisterAppInfo) -> Bool {
+        switch app.id {
+        case SisterAppsCatalog.workoutTracker.id:
+            return gymCalories > 0 || gymStreak != nil
+        case SisterAppsCatalog.foodTracker.id:
+            return waterLiters != nil
+        default:
+            return false
+        }
+    }
+
     private func ecosystemMetricTile(
         icon: String,
         accent: Color,
@@ -127,6 +177,7 @@ struct ConnectedEcosystemCard: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(p.secondaryText)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
             Text(value)
                 .font(.subheadline.weight(.heavy))
@@ -153,15 +204,26 @@ struct ConnectedEcosystemCard: View {
                 .background(app.accentColor.opacity(colorScheme == .dark ? 0.18 : 0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .accessibilityHidden(true)
 
-            VStack(alignment: .leading, spacing: 1) {
-                Text(app.name)
-                    .font(.footnote.weight(.bold))
-                    .fontDesign(.rounded)
-                    .foregroundStyle(p.primaryText)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 5) {
+                    Text(app.name)
+                        .font(.footnote.weight(.bold))
+                        .fontDesign(.rounded)
+                        .foregroundStyle(p.primaryText)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                    if hasLiveData(for: app) {
+                        Circle()
+                            .fill(app.accentColor)
+                            .frame(width: 6, height: 6)
+                            .accessibilityHidden(true)
+                    }
+                }
                 Text(app.subtitleKey)
                     .font(.caption)
                     .foregroundStyle(p.secondaryText)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Spacer(minLength: 4)
@@ -175,6 +237,7 @@ struct ConnectedEcosystemCard: View {
                         .font(.caption.weight(.bold))
                         .fontDesign(.rounded)
                         .foregroundStyle(StepperPalette.coral)
+                        .lineLimit(1)
                         .padding(.horizontal, 14)
                         .frame(minHeight: 44)
                         .background(
@@ -183,6 +246,7 @@ struct ConnectedEcosystemCard: View {
                         )
                 }
                 .buttonStyle(.plain)
+                .fixedSize(horizontal: true, vertical: false)
             } else {
                 Button {
                     StepperHaptics.impact(.light)
@@ -190,6 +254,7 @@ struct ConnectedEcosystemCard: View {
                 } label: {
                     HStack(spacing: 4) {
                         Text("ecosystem.action.getApp")
+                            .lineLimit(1)
                         Image(systemName: "arrow.up.right")
                             .font(.caption2.weight(.bold))
                     }
@@ -201,6 +266,7 @@ struct ConnectedEcosystemCard: View {
                     .background(p.subtleSurface, in: Capsule())
                 }
                 .buttonStyle(.plain)
+                .fixedSize(horizontal: true, vertical: false)
             }
         }
         .padding(.horizontal, 10)

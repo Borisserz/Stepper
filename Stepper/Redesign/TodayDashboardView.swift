@@ -15,6 +15,7 @@ import SwiftData
 import SwiftUI
 
 struct TodayDashboardView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.locale) private var locale
     @Environment(\.modelContext) private var modelContext
@@ -35,6 +36,8 @@ struct TodayDashboardView: View {
     var onStartWalk: () -> Void
 
     @State private var sneakerHopTrigger: Int = 0
+    @State private var stepsRingHighlight: Bool = false
+    @State private var highlightResetTask: Task<Void, Never>?
     @State private var showCalendarSheet: Bool = false
     @State private var showExpeditionsSheet: Bool = false
     @State private var showAICoachSheet: Bool = false
@@ -76,6 +79,7 @@ struct TodayDashboardView: View {
                                 HStack(alignment: .top, spacing: 18) {
                                     VStack(spacing: 16) {
                                         heroKineticCard(palette: p)
+                                            .id("stepper_hero_card")
                                         expeditionPortalButton(palette: p)
                                         quickActionsRow(palette: p)
                                     }
@@ -92,6 +96,7 @@ struct TodayDashboardView: View {
                                     .id("stepper_ecosystem_card")
                             } else {
                                 heroKineticCard(palette: p)
+                                    .id("stepper_hero_card")
                                 maxGuideCard
                                 streakCard(palette: p)
                                 expeditionPortalButton(palette: p)
@@ -105,6 +110,9 @@ struct TodayDashboardView: View {
                         .padding(.horizontal, 16)
                         .padding(.top, 8)
                         .padding(.bottom, 28)
+                    }
+                    .onChange(of: router.stepsHighlightTrigger) { _, _ in
+                        triggerStepsHighlight(using: scrollProxy)
                     }
                     .onAppear {
                         #if DEBUG
@@ -148,6 +156,10 @@ struct TodayDashboardView: View {
                 router.shouldPresentExpeditions = false
                 showExpeditionsSheet = true
             }
+        }
+        .onDisappear {
+            highlightResetTask?.cancel()
+            highlightResetTask = nil
         }
         .onChange(of: router.shouldPresentExpeditions) { _, shouldPresent in
             if shouldPresent {
@@ -272,6 +284,48 @@ struct TodayDashboardView: View {
             }
         }
         .stepperCard(cornerRadius: 26, padding: 16)
+        .overlay {
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .strokeBorder(
+                    StepperPalette.coral.opacity(stepsRingHighlight ? 0.85 : 0.0),
+                    lineWidth: stepsRingHighlight ? 2.5 : 0.0
+                )
+                .allowsHitTesting(false)
+        }
+        .shadow(
+            color: StepperPalette.coral.opacity(stepsRingHighlight ? (colorScheme == .dark ? 0.35 : 0.22) : 0.0),
+            radius: stepsRingHighlight ? 14 : 0,
+            x: 0,
+            y: stepsRingHighlight ? 4 : 0
+        )
+    }
+
+    private func triggerStepsHighlight(using scrollProxy: ScrollViewProxy) {
+        StepperHaptics.impact(.light)
+        sneakerHopTrigger += 1
+        highlightResetTask?.cancel()
+
+        if reduceMotion {
+            scrollProxy.scrollTo("stepper_hero_card", anchor: .top)
+            stepsRingHighlight = true
+        } else {
+            withAnimation(.spring(response: 0.38, dampingFraction: 0.78)) {
+                scrollProxy.scrollTo("stepper_hero_card", anchor: .top)
+                stepsRingHighlight = true
+            }
+        }
+
+        highlightResetTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(900))
+            guard !Task.isCancelled else { return }
+            if reduceMotion {
+                stepsRingHighlight = false
+            } else {
+                withAnimation(.easeOut(duration: 0.35)) {
+                    stepsRingHighlight = false
+                }
+            }
+        }
     }
 
     private var sneakerStage: some View {

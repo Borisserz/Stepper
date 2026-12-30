@@ -353,4 +353,127 @@ struct EcosystemSyncManagerTests {
         #expect(abs(day1Payload.stepperWorkoutDistanceMeters - 1_000) < 0.1)
         #expect(abs(day2Payload.stepperWorkoutDistanceMeters - 2_000) < 0.1)
     }
+
+    @Test("Posts exact Darwin notification after writing payload and matches cross-app constants")
+    func darwinNotificationsAndConstants() {
+        #expect(EcosystemSyncManager.darwinStepperUpdated == "com.borisdev.ecosystem.stepper.updated")
+        #expect(EcosystemSyncManager.darwinWorkoutUpdated == "com.borisdev.ecosystem.workout.updated")
+        #expect(EcosystemSyncManager.darwinFoodUpdated == "com.borisdev.ecosystem.food.updated")
+
+        let eco = makeIsolatedDefaults("eco-darwin")
+        let own = makeIsolatedDefaults("own-darwin")
+        let std = makeIsolatedDefaults("std-darwin")
+        defer {
+            eco.defaults.removePersistentDomain(forName: eco.suite)
+            own.defaults.removePersistentDomain(forName: own.suite)
+            std.defaults.removePersistentDomain(forName: std.suite)
+        }
+
+        var posted: [String] = []
+        let manager = EcosystemSyncManager(
+            ecosystemDefaults: eco.defaults,
+            stepperDefaults: own.defaults,
+            standardDefaults: std.defaults,
+            darwinNotificationPoster: { posted.append($0) }
+        )
+
+        let today = Date()
+        manager.publishDailySnapshot(
+            for: today,
+            steps: 4_200,
+            stepGoal: 10_000,
+            distanceMeters: 3_100,
+            activeCaloriesBurned: 190,
+            streakDays: 3
+        )
+        #expect(posted == ["com.borisdev.ecosystem.stepper.updated"])
+
+        // Incoming sibling notifications trigger immediate read-only refresh.
+        eco.defaults.set(350, forKey: EcosystemSyncManager.workoutCaloriesKey(for: today))
+        #expect(!manager.handleIncomingDarwinNotification("com.borisdev.ecosystem.unknown", for: today))
+        #expect(manager.workoutTrackerCaloriesToday == 0)
+
+        #expect(manager.handleIncomingDarwinNotification(EcosystemSyncManager.darwinWorkoutUpdated, for: today))
+        #expect(manager.workoutTrackerCaloriesToday == 350)
+        #expect(manager.lastEcosystemRefreshAt != nil)
+
+        eco.defaults.set(1.8, forKey: EcosystemSyncManager.waterLitersKey(for: today))
+        #expect(manager.handleIncomingDarwinNotification(EcosystemSyncManager.darwinFoodUpdated, for: today))
+        #expect(manager.sharedWaterLitersToday == 1.8)
+
+        // Clearing Stepper state posts Darwin notification when an activity key is removed.
+        posted.removeAll()
+        manager.clearStepperEcosystemState()
+        #expect(posted == ["com.borisdev.ecosystem.stepper.updated"])
+        #expect(manager.lastEcosystemRefreshAt == nil)
+    }
+
+    @Test("Does not post Darwin notification when ecosystem defaults are nil")
+    func skipsDarwinPostWithoutEcosystemDefaults() {
+        let std = makeIsolatedDefaults("std-nil-eco")
+        defer { std.defaults.removePersistentDomain(forName: std.suite) }
+
+        var posted: [String] = []
+        let manager = EcosystemSyncManager(
+            ecosystemDefaults: nil,
+            stepperDefaults: nil,
+            standardDefaults: std.defaults,
+            darwinNotificationPoster: { posted.append($0) }
+        )
+        manager.publishDailySnapshot(
+            steps: 1_000,
+            stepGoal: 10_000,
+            distanceMeters: 750,
+            activeCaloriesBurned: 45,
+            streakDays: 1
+        )
+        #expect(posted.isEmpty)
+    }
+
+    @Test("Throttles live pedometer updates by >= 2s or >= 5 steps while flushing goal changes and background force")
+    func liveStepPublishSmartThrottling() {
+        let eco = makeIsolatedDefaults("eco-throttle")
+        let own = makeIsolatedDefaults("own-throttle")
+        let std = makeIsolatedDefaults("std-throttle")
+        defer {
+            eco.defaults.removePersistentDomain(forName: eco.suite)
+            own.defaults.removePersistentDomain(forName: own.suite)
+            std.defaults.removePersistentDomain(forName: std.suite)
+        }
+
+        var posted: [String] = []
+        let manager = EcosystemSyncManager(
+            ecosystemDefaults: eco.defaults,
+            stepperDefaults: own.defaults,
+            standardDefaults: std.defaults,
+            darwinNotificationPoster: { posted.append($0) }
+        )
+
+        let baseTime = Date(timeIntervalSince1970: 1_767_100_000)
+
+        // First publish always writes.
+        #expect(manager.publishLiveStepsIfNeeded(steps: 1_000, stepGoal: 10_000, distanceMeters: 700, activeCaloriesBurned: 40, streakDays: 2, now: baseTime))
+        #expect(posted.count == 1)
+
+        // Small delta (< 5) within < 2s is throttled.
+        #expect(!manager.publishLiveStepsIfNeeded(steps: 1_003, stepGoal: 10_000, distanceMeters: 702, activeCaloriesBurned: 40, streakDays: 2, now: baseTime.addingTimeInterval(0.8)))
+        #expect(posted.count == 1)
+
+        // Delta >= 5 within < 2s publishes immediately.
+        #expect(manager.publishLiveStepsIfNeeded(steps: 1_005, stepGoal: 10_000, distanceMeters: 704, activeCaloriesBurned: 41, streakDays: 2, now: baseTime.addingTimeInterval(1.0)))
+        #expect(posted.count == 2)
+
+        // Small delta after >= 2s publishes.
+        #expect(manager.publishLiveStepsIfNeeded(steps: 1_006, stepGoal: 10_000, distanceMeters: 705, activeCaloriesBurned: 41, streakDays: 2, now: baseTime.addingTimeInterval(3.1)))
+        #expect(posted.count == 3)
+
+        // Goal change publishes immediately even with 0 step delta.
+        #expect(manager.publishLiveStepsIfNeeded(steps: 1_006, stepGoal: 12_000, distanceMeters: 705, activeCaloriesBurned: 41, streakDays: 2, now: baseTime.addingTimeInterval(3.2)))
+        #expect(posted.count == 4)
+        #expect(manager.readStepperActivityPayload(for: Date())?.stepGoal == 12_000)
+
+        // Forced flush (e.g. background transition) always publishes.
+        #expect(manager.publishLiveStepsIfNeeded(steps: 1_006, stepGoal: 12_000, distanceMeters: 705, activeCaloriesBurned: 41, streakDays: 2, force: true, now: baseTime.addingTimeInterval(3.3)))
+        #expect(posted.count == 5)
+    }
 }

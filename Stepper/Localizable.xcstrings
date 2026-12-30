@@ -1937,6 +1937,23 @@
         }
       }
     },
+    "ecosystem.status.synced": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Synced"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновлено"
+          }
+        }
+      }
+    },
     "expedition.alps.badge": {
       "extractionState": "manual",
       "localizations": {

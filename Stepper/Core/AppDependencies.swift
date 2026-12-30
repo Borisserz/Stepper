@@ -117,6 +117,7 @@ final class AppDependencies {
         }
         let location = LocationManager()
         let pedometer = PedometerService(provider: LivePedometerProvider())
+        health.liveStepsProvider = { [weak pedometer] in pedometer?.liveTodaySteps ?? 0 }
         let liveActivity = WorkoutLiveActivityController()
         let notifications = StepperNotificationManager()
         let reviewPrompt = ReviewPromptManager(defaults: defaults)

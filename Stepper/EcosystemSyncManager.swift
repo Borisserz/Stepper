@@ -11,6 +11,7 @@
 //    `StepperDatabase.sqlite` and `stepper_widget_snapshot_v1`.
 //
 
+import CoreFoundation
 import Foundation
 import Observation
 import SwiftData
@@ -108,6 +109,11 @@ final class EcosystemSyncManager: EcosystemSyncing {
     nonisolated static let stepperNamespacePrefix = "stepper_"
     nonisolated static let activityKeyPrefix = StepperDailyActivityPayload.keyPrefix
     nonisolated static let widgetSnapshotKey = StepperSharedConstants.widgetSnapshotKey
+    nonisolated static let darwinStepperUpdated = StepperSharedConstants.darwinStepperUpdated
+    nonisolated static let darwinWorkoutUpdated = StepperSharedConstants.darwinWorkoutUpdated
+    nonisolated static let darwinFoodUpdated = StepperSharedConstants.darwinFoodUpdated
+    nonisolated static let liveStepMinInterval: TimeInterval = 2.0
+    nonisolated static let liveStepMinDelta: Int = 5
     nonisolated static let retentionDays = 35
     nonisolated static let dedupExcludedSkipReasons: Set<String> = [
         "overlapping_external_workout",
@@ -118,6 +124,7 @@ final class EcosystemSyncManager: EcosystemSyncing {
     private(set) var workoutTrackerCaloriesToday: Int = 0
     private(set) var sharedWaterLitersToday: Double?
     private(set) var workoutTrackerWidgetSummary: WorkoutTrackerWidgetSummary?
+    private(set) var lastEcosystemRefreshAt: Date?
     private(set) var widgetReloadCount: Int = 0
 
     /// Optional hook invoked whenever `stepper_widget_snapshot_v1` updates (e.g. Watch sync).
@@ -127,8 +134,13 @@ final class EcosystemSyncManager: EcosystemSyncing {
     @ObservationIgnored private let injectedStepperDefaults: UserDefaults?
     @ObservationIgnored private let standardDefaults: UserDefaults
     @ObservationIgnored private let minWidgetReloadInterval: TimeInterval
+    @ObservationIgnored private let darwinNotificationPoster: (String) -> Void
     @ObservationIgnored private var lastReloadedWidgetSignature: WidgetReloadSignature?
     @ObservationIgnored private var lastWidgetReloadAt: Date = .distantPast
+    @ObservationIgnored private var lastLiveStepPublishAt: Date = .distantPast
+    @ObservationIgnored private var lastPublishedLiveSteps: Int = -1
+    @ObservationIgnored private var lastPublishedLiveGoal: Int = -1
+    @ObservationIgnored private var darwinBridge: DarwinNotificationBridge?
 
     private struct WidgetReloadSignature: Equatable {
         let dateKey: String
@@ -165,12 +177,46 @@ final class EcosystemSyncManager: EcosystemSyncing {
         ecosystemDefaults: UserDefaults? = UserDefaults(suiteName: EcosystemSyncManager.ecosystemSuiteName),
         stepperDefaults: UserDefaults? = UserDefaults(suiteName: EcosystemSyncManager.stepperSuiteName),
         standardDefaults: UserDefaults = .standard,
-        minWidgetReloadInterval: TimeInterval = 60.0
+        minWidgetReloadInterval: TimeInterval = 60.0,
+        darwinNotificationPoster: @escaping (String) -> Void = EcosystemSyncManager.postDarwinNotification
     ) {
         self.injectedEcosystemDefaults = ecosystemDefaults
         self.injectedStepperDefaults = stepperDefaults
         self.standardDefaults = standardDefaults
         self.minWidgetReloadInterval = minWidgetReloadInterval
+        self.darwinNotificationPoster = darwinNotificationPoster
+    }
+
+    // MARK: - Darwin Cross-App Notifications
+
+    nonisolated static func postDarwinNotification(_ name: String) {
+        let center = CFNotificationCenterGetDarwinNotifyCenter()
+        let cfName = CFNotificationName(name as CFString)
+        CFNotificationCenterPostNotification(center, cfName, nil, nil, true)
+    }
+
+    /// Starts observing `WorkoutTracker` and `FoodTracker` Darwin notifications so
+    /// `ConnectedEcosystemCard` refreshes immediately when returning from sibling apps.
+    func startObservingEcosystemNotifications() {
+        guard darwinBridge == nil else { return }
+        darwinBridge = DarwinNotificationBridge(
+            names: [Self.darwinWorkoutUpdated, Self.darwinFoodUpdated]
+        ) { [weak self] notificationName in
+            self?.handleIncomingDarwinNotification(notificationName)
+        }
+    }
+
+    func stopObservingEcosystemNotifications() {
+        darwinBridge = nil
+    }
+
+    @discardableResult
+    func handleIncomingDarwinNotification(_ name: String, for date: Date = Date()) -> Bool {
+        guard name == Self.darwinWorkoutUpdated || name == Self.darwinFoodUpdated else {
+            return false
+        }
+        refreshEcosystemReadState(for: date)
+        return true
     }
 
     // MARK: - Date Key Formatting (delegated to shared EcosystemReadHelper)
@@ -257,6 +303,11 @@ final class EcosystemSyncManager: EcosystemSyncing {
         )
 
         writePayload(payload, to: ecoDefaults, referenceDate: date)
+        if dayKey == Self.dateKey(for: Date()) {
+            lastLiveStepPublishAt = Date()
+            lastPublishedLiveSteps = max(0, steps)
+            lastPublishedLiveGoal = max(1, stepGoal)
+        }
 
         let island = activeIslandID ?? standardDefaults.string(forKey: "stepper.activeIslandID") ?? "kyoto"
         let unitRaw = distanceUnitRaw ?? standardDefaults.string(forKey: "settings.distanceUnit") ?? DistanceUnit.kilometres.rawValue
@@ -280,6 +331,52 @@ final class EcosystemSyncManager: EcosystemSyncing {
 
         onWidgetSnapshotUpdated?(widgetSnapshot)
         reloadWidgetsIfNeeded(for: widgetSnapshot, now: Date())
+    }
+
+    /// Smartly throttled live-step publisher for frequent pedometer updates:
+    /// writes & notifies immediately on first publish, step-goal change, `force == true`,
+    /// step delta `>= 5`, or elapsed time `>= 2s` with a step change.
+    @discardableResult
+    func publishLiveStepsIfNeeded(
+        for date: Date = Date(),
+        steps: Int,
+        stepGoal: Int,
+        distanceMeters: Double,
+        activeCaloriesBurned: Int,
+        streakDays: Int,
+        recentDailySteps: [Date: Double] = [:],
+        context: ModelContext? = nil,
+        force: Bool = false,
+        now: Date = Date()
+    ) -> Bool {
+        let clampedSteps = max(0, steps)
+        let clampedGoal = max(1, stepGoal)
+        let isFirst = lastPublishedLiveSteps < 0
+        let goalChanged = clampedGoal != lastPublishedLiveGoal
+        let stepDelta = abs(clampedSteps - lastPublishedLiveSteps)
+        let intervalElapsed = now.timeIntervalSince(lastLiveStepPublishAt) >= Self.liveStepMinInterval
+        let shouldPublish = force
+            || isFirst
+            || goalChanged
+            || stepDelta >= Self.liveStepMinDelta
+            || (clampedSteps != lastPublishedLiveSteps && intervalElapsed)
+
+        guard shouldPublish else { return false }
+
+        publishDailySnapshot(
+            for: date,
+            steps: clampedSteps,
+            stepGoal: clampedGoal,
+            distanceMeters: distanceMeters,
+            activeCaloriesBurned: activeCaloriesBurned,
+            streakDays: streakDays,
+            recentDailySteps: recentDailySteps,
+            context: context
+        )
+        lastLiveStepPublishAt = now
+        lastPublishedLiveSteps = clampedSteps
+        lastPublishedLiveGoal = clampedGoal
+        return true
     }
 
     /// Recomputes Stepper's GPS workout aggregates for `date` from SwiftData and updates
@@ -394,6 +491,7 @@ final class EcosystemSyncManager: EcosystemSyncing {
         workoutTrackerCaloriesToday = fetchWorkoutTrackerCalories(for: date, ecosystemDefaults: ecosystemDefaults)
         sharedWaterLitersToday = fetchSharedWaterLiters(for: date, ecosystemDefaults: ecosystemDefaults)
         workoutTrackerWidgetSummary = fetchWorkoutTrackerWidgetSummary(ecosystemDefaults: ecosystemDefaults)
+        lastEcosystemRefreshAt = Date()
     }
 
     // MARK: - Cleanup (strictly scoped to `stepper_*` keys only)
@@ -404,9 +502,13 @@ final class EcosystemSyncManager: EcosystemSyncing {
         ecosystemDefaults: UserDefaults? = nil,
         stepperDefaults: UserDefaults? = nil
     ) {
+        var removedActivityKey = false
         if let ecoDefaults = ecosystemDefaults ?? injectedEcosystemDefaults {
             for key in ecoDefaults.dictionaryRepresentation().keys
                 where key.hasPrefix(Self.stepperNamespacePrefix) {
+                if key.hasPrefix(Self.activityKeyPrefix) {
+                    removedActivityKey = true
+                }
                 ecoDefaults.removeObject(forKey: key)
             }
         }
@@ -421,9 +523,16 @@ final class EcosystemSyncManager: EcosystemSyncing {
         workoutTrackerCaloriesToday = 0
         sharedWaterLitersToday = nil
         workoutTrackerWidgetSummary = nil
+        lastEcosystemRefreshAt = nil
         lastReloadedWidgetSignature = nil
         lastWidgetReloadAt = .distantPast
+        lastLiveStepPublishAt = .distantPast
+        lastPublishedLiveSteps = -1
+        lastPublishedLiveGoal = -1
         reloadWidgets(force: true)
+        if removedActivityKey {
+            darwinNotificationPoster(Self.darwinStepperUpdated)
+        }
     }
 
     // MARK: - Internals
@@ -506,6 +615,7 @@ final class EcosystemSyncManager: EcosystemSyncing {
         guard let defaults, let encoded = try? JSONEncoder().encode(payload) else { return }
         defaults.set(encoded, forKey: "\(Self.activityKeyPrefix)\(payload.dateKey)")
         pruneOldStepperActivityKeys(in: defaults, referenceDate: referenceDate)
+        darwinNotificationPoster(Self.darwinStepperUpdated)
     }
 
     private func pruneOldStepperActivityKeys(in defaults: UserDefaults, referenceDate: Date) {
@@ -557,5 +667,56 @@ final class EcosystemSyncManager: EcosystemSyncing {
         #if canImport(WidgetKit)
         WidgetCenter.shared.reloadTimelines(ofKind: Self.stepsWidgetKind)
         #endif
+    }
+}
+
+private nonisolated final class DarwinNotificationBridge: @unchecked Sendable {
+    private static let localNotificationName = Notification.Name("com.borisdev.ecosystem.darwin.received")
+    private static let nameUserInfoKey = "name"
+
+    private var token: (any NSObjectProtocol)?
+
+    private static let callback: CFNotificationCallback = { _, observer, name, _, _ in
+        guard let observer, let rawName = name?.rawValue as String? else { return }
+        let bridge = Unmanaged<DarwinNotificationBridge>.fromOpaque(observer).takeUnretainedValue()
+        NotificationCenter.default.post(
+            name: localNotificationName,
+            object: bridge,
+            userInfo: [nameUserInfoKey: rawName]
+        )
+    }
+
+    init(names: [String], onReceive: @escaping @MainActor @Sendable (String) -> Void) {
+        let center = CFNotificationCenterGetDarwinNotifyCenter()
+        let observer = Unmanaged.passUnretained(self).toOpaque()
+        for name in names {
+            CFNotificationCenterAddObserver(
+                center,
+                observer,
+                Self.callback,
+                name as CFString,
+                nil,
+                .deliverImmediately
+            )
+        }
+        self.token = NotificationCenter.default.addObserver(
+            forName: Self.localNotificationName,
+            object: self,
+            queue: .main
+        ) { note in
+            guard let rawName = note.userInfo?[Self.nameUserInfoKey] as? String else { return }
+            Task { @MainActor in
+                onReceive(rawName)
+            }
+        }
+    }
+
+    deinit {
+        if let token {
+            NotificationCenter.default.removeObserver(token)
+        }
+        let center = CFNotificationCenterGetDarwinNotifyCenter()
+        let observer = Unmanaged.passUnretained(self).toOpaque()
+        CFNotificationCenterRemoveObserver(center, observer, nil, nil)
     }
 }

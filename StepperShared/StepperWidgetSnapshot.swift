@@ -17,6 +17,10 @@ nonisolated enum StepperSharedConstants {
     static let widgetSnapshotKey = "stepper_widget_snapshot_v1"
     static let stepsWidgetKind = "StepsRingWidget"
     static let pendingDeepLinkKey = "stepper_pending_deep_link_url"
+
+    static let darwinStepperUpdated = "com.borisdev.ecosystem.stepper.updated"
+    static let darwinWorkoutUpdated = "com.borisdev.ecosystem.workout.updated"
+    static let darwinFoodUpdated = "com.borisdev.ecosystem.food.updated"
 }
 
 /// Zero-dependency, `nonisolated` Sendable locale-aware unit and speech formatting
