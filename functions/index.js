@@ -263,9 +263,10 @@ function buildSystemPrompt(locale = "en", contextSummary = null) {
     return basePrompt;
   }
 
-  const sanitizedSummary = contextSummary
-    .replaceAll("</user_activity_summary>", "[redacted]")
-    .replaceAll("<user_activity_summary>", "[redacted]");
+  const sanitizedSummary = contextSummary.replace(
+    /<\/?\s*user_activity_summary\s*>/gi,
+    "[redacted]"
+  );
 
   return [
     basePrompt,
@@ -278,7 +279,13 @@ function buildSystemPrompt(locale = "en", contextSummary = null) {
   ].join("\n");
 }
 
-function shouldRetryFreeModelWithoutDataPolicy(status, errText, model) {
+function shouldRetryFreeModelWithoutDataPolicy(
+  status,
+  errText,
+  model,
+  { hasContextSummary = false } = {}
+) {
+  if (hasContextSummary) return false;
   if (!isFreeModelId(model)) return false;
   if (status !== 400 && status !== 404) return false;
   const raw = String(errText || "");
@@ -302,10 +309,12 @@ function buildOpenRouterPayload({
       ...messages,
     ],
   };
-  // Always enforce zero data collection on paid models. On `:free` models, enforce it
-  // by default and only omit on an explicit retry if OpenRouter rejects `:free` due to
-  // provider data-policy availability (e.g. 404 "No endpoints found matching your data policy").
-  if (!isFreeModelId(model) || !allowFreeDataCollectionFallback) {
+  // Always enforce zero data collection on paid models and whenever the user opted in
+  // to share an activity summary (`contextSummary`). On `:free` models without
+  // `contextSummary`, enforce it by default and only omit on an explicit retry if
+  // OpenRouter rejects `:free` due to provider data-policy availability.
+  const canOmitDataPolicy = !contextSummary && isFreeModelId(model) && allowFreeDataCollectionFallback;
+  if (!canOmitDataPolicy) {
     payload.provider = { data_collection: "deny" };
   }
   return payload;
@@ -683,7 +692,9 @@ async function streamFromOpenRouter({
               );
               if (
                 !allowFreeDataCollectionFallback &&
-                shouldRetryFreeModelWithoutDataPolicy(resp.status, errText, model)
+                shouldRetryFreeModelWithoutDataPolicy(resp.status, errText, model, {
+                  hasContextSummary: Boolean(contextSummary),
+                })
               ) {
                 allowFreeDataCollectionFallback = true;
                 shouldRetryPolicy = true;

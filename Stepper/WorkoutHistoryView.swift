@@ -199,6 +199,7 @@ struct WorkoutDetailView: View {
                         distanceSampleUUID: distanceUUID,
                         activity: activity
                     )
+                    await health.refreshAll(context: modelContext)
                     await firestoreSync.delete(sessionID: sessionID)
                 }
 

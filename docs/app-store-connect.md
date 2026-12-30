@@ -286,10 +286,9 @@ This matrix mirrors **`Stepper/PrivacyInfo.xcprivacy`** and **`StepperWidgetsExt
 
 | Key | Configured String (`project.pbxproj`) |
 |---|---|
-| `NSHealthShareUsageDescription` | *"Stepper reads your steps, distance, active energy, body weight, workouts, and heart rate from Apple Health to track your daily progress and calculate accurate workout calories."* |
+| `NSHealthShareUsageDescription` | *"Stepper reads your steps, distance, active energy, exercise time, step length, walking asymmetry, body weight, workouts, and heart rate from Apple Health to track your daily progress and calculate accurate workout calories."* |
 | `NSHealthUpdateUsageDescription` | *"Stepper writes completed GPS workouts, active energy, distance, and routes to Apple Health so they sync cleanly across your fitness apps."* |
 | `NSLocationWhenInUseUsageDescription` | *"Stepper uses your location to track your route on the map and calculate distance and pace during workouts."* |
-| `NSLocationAlwaysAndWhenInUseUsageDescription` | *"Stepper uses your location during runs and walks to draw your route on the map and calculate accurate distance, even when the app is in the background."* |
 | `NSMotionUsageDescription` | *"Stepper uses motion data to count your daily steps and detect activity type when Apple Health is unavailable."* |
 | `NSMicrophoneUsageDescription` | *"Stepper uses the microphone so you can talk to the AI Coach by voice."* |
 | `NSSpeechRecognitionUsageDescription` | *"Stepper transcribes what you say to the AI Coach so it can answer your training questions."* |
@@ -306,7 +305,7 @@ This matrix mirrors **`Stepper/PrivacyInfo.xcprivacy`** and **`StepperWidgetsExt
 | **Last Name** | Serzhanovich |
 | **Email** | `barys.serzhanovich@gmail.com` |
 | **Phone Number** | *(Enter developer mobile number directly in App Store Connect portal — intentionally omitted from public git)* |
-| **Sign-in Required** | **No** — Guest Mode unlocks all core features immediately without login or demo credentials. |
+| **Sign-in Required** | **No for core tracking** — Guest Mode unlocks all tracking, 3D, GPS, widgets, HealthKit, and analytics immediately. **AI Coach** and cloud workout backup require Sign in with Apple (no demo credentials needed; any Apple ID works). |
 
 ### Ready-to-Paste `Notes for App Review`
 
@@ -314,8 +313,8 @@ This matrix mirrors **`Stepper/PrivacyInfo.xcprivacy`** and **`StepperWidgetsExt
 Thank you for reviewing Stepper v1.0! Stepper is a 100% free Universal iPhone & iPad walking, running, and daily activity tracker with no in-app purchases and no ads.
 
 1. SIGN IN WITH APPLE & GUEST MODE (NO DEMO LOGIN REQUIRED):
-   - Tap "Continue as Guest" on the welcome screen to immediately test all core features: Today step ring & 3D companion Max, 3D Sneaker Studio, Live GPS workout recording, Progress charts, Streak Calendar, Virtual Expeditions, Home/Lock Screen Widgets, Dynamic Island Live Activities, Control Center buttons, Siri Shortcuts, and AI Coach.
-   - Sign in with Apple is optional and enables encrypted cloud backup of GPS workouts to Cloud Firestore. No third-party social logins are used.
+   - Tap "Continue as Guest" on the welcome screen to immediately test all core features: Today step ring & 3D companion Max, 3D Sneaker Studio, Live GPS workout recording, Progress charts, Streak Calendar, Virtual Expeditions, Home/Lock Screen Widgets, Dynamic Island Live Activities, Control Center buttons, and Siri Shortcuts.
+   - Sign in with Apple is optional for core tracking, and is required for **AI Coach** and encrypted cloud backup of GPS workouts to Cloud Firestore (for App Check & fair-use quota enforcement). No third-party social logins are used.
 
 2. APPLE HEALTH (HEALTHKIT) READ/WRITE & DEDUPLICATION:
    - Stepper reads daily steps, distance, active energy, body weight, heart rate, walking metrics, and workout history from Apple Health, with Core Motion (CMPedometer) as an automatic fallback when HealthKit is unavailable.
@@ -342,8 +341,8 @@ Thank you for reviewing Stepper v1.0! Stepper is a 100% free Universal iPhone & 
    - NSPrivacyTracking is false across both the main app and widget extension. Stepper collects zero advertising identifiers and performs zero cross-app or cross-website tracking, so no ATT prompt is displayed.
 
 8. IN-APP ACCOUNT DELETION WITH APPLE TOKEN REVOCATION (GUIDELINE 5.1.1(v)):
-   - Signed-in users can permanently delete their account and cloud data via Profile -> Account -> Delete Account.
-   - The flow re-authenticates if needed, revokes the Sign in with Apple authorization token, executes our scoped Cloud Function (stepperDeleteUserData) to delete users/{uid}/stepper_workouts/* and users/{uid}/stepper_ai_usage/* (without affecting sibling ecosystem apps), deletes the Firebase Auth user, and only on cloud success purges all local SwiftData workouts, Keychain credentials, UserDefaults, AI chat history, and Stepper App Group state. If cloud deletion fails (e.g., offline), an explicit error is shown and the app never reports false success.
+   - Signed-in users can permanently delete their account and cloud data via Profile -> Account & Legal -> Delete Account.
+   - The flow re-authenticates if needed, revokes the Sign in with Apple authorization token, executes our scoped Cloud Function (stepperDeleteUserData) to delete users/{uid}/stepper_workouts/* and users/{uid}/stepper_ai_usage/* (preserving sibling app Firestore collections), deletes the shared Firebase Auth user (after clearly warning that doing so signs the user out and removes login access to existing cloud data in sibling Serzhanovich apps such as FoodTracker and WorkoutTracker), and only on cloud success purges all local SwiftData workouts, Keychain credentials, UserDefaults, AI chat history, and Stepper App Group state. If cloud deletion fails (e.g., offline), an explicit error is shown and the app never reports false success.
 ```
 
 ---
@@ -375,7 +374,7 @@ Thank you for reviewing Stepper v1.0! Stepper is a 100% free Universal iPhone & 
 - [ ] Add Home Screen (`.systemSmall` & `.systemMedium`), Lock Screen (`.accessoryCircular` & `.accessoryRectangular`), and Control Center (`Start Walk` / `Start Run`) widgets → verify live data updates and `stepper://` deep-link launches.
 - [ ] Test Siri Shortcuts (`GetTodayStepsIntent`, `StartWalkIntent`).
 - [ ] Test **AI Coach**: confirm default opt-out (`hasConsentedToActivityContext = false`), opt-in toggle, SSE streaming, microphone voice input, error retry banner, and fair-use quota messaging.
-- [ ] Test **Profile → Account → Delete Account** end-to-end with a Sign in with Apple test account → confirm Apple token revocation, cloud cleanup (`stepper_workouts` + `stepper_ai_usage`), full local wipe, and intact sibling app data.
+- [ ] Test **Profile → Account & Legal → Delete Account** end-to-end with a Sign in with Apple test account → confirm shared-login warning, Apple token revocation, cloud cleanup (`stepper_workouts` + `stepper_ai_usage`), full local wipe, and preserved sibling app Firestore collections.
 
 ### 8.3 TestFlight External Beta (Day 3–5)
 

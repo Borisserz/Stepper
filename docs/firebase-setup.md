@@ -5,7 +5,7 @@ Stepper runs inside the shared Firebase project **`serzhanovich-ecosystem-ce700`
 > **CRITICAL SAFETY RULE:** NEVER deploy Firestore security rules from the `Stepper` repository, and NEVER run a bare `firebase deploy` here.
 > - `firebase.json` intentionally contains **ONLY** the isolated `"functions"` codebase `"stepper"` and **NO `"firestore"` key**.
 > - Always deploy Stepper Cloud Functions strictly with `--only functions:stepper`.
-> - Legacy `docs/firestore.rules` is deprecated and must **NEVER** be deployed (it would overwrite sibling app rules on `serzhanovich-ecosystem-ce700`).
+> - Legacy standalone `docs/firestore.rules` has been removed so it can never be mistakenly deployed over sibling app rules on `serzhanovich-ecosystem-ce700`.
 
 ---
 
@@ -67,7 +67,7 @@ Stepper stores cloud data in two strictly isolated per-user subcollections:
 
 ### Merge Procedure
 
-1. Open the master `firestore.rules` for `serzhanovich-ecosystem-ce700` (maintained alongside the ecosystem rules in `/Users/borisserzhanovich/projects/FoodTracker/firestore.rules` or the Firebase Console Rules tab).
+1. Open the shared ecosystem master `firestore.rules` for `serzhanovich-ecosystem-ce700` (maintained via the master rules workflow / Firebase Console Rules tab, ensuring `users/{userId}/{subcollection}/{document=**}` excludes `stepper_workouts` and `stepper_ai_usage`).
 2. Copy the validator functions and `match` blocks from [`docs/firestore-master-merge-snippet.rules`](./firestore-master-merge-snippet.rules) immediately **before** the root default-deny rule (`match /{document=**} { allow read, write: if false; }`).
 3. Confirm existing `WorkoutTracker`, `FoodTracker`, `FitRPG`, and `Yoga Coach` rules remain intact.
 4. Test with the Firebase Rules Simulator and publish from the master rules workflow only during an approved release window.

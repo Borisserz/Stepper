@@ -66,6 +66,9 @@ actor Stepper3DAssetCache {
                 holder.addChildNode(child)
             }
             Self.normalizeMaterials(on: holder)
+            if isCharacter {
+                Self.stripAnimations(on: holder)
+            }
 
             let (bMin, bMax) = holder.boundingBox
             let dx = bMax.x - bMin.x
@@ -107,13 +110,24 @@ actor Stepper3DAssetCache {
     }
 
     private nonisolated static func loadScene(from url: URL) -> SCNScene? {
+        if let scene = try? SCNScene(url: url, options: [.checkConsistency: false]),
+           !scene.rootNode.childNodes.isEmpty {
+            return scene
+        }
         let asset = MDLAsset(url: url)
         asset.loadTextures()
         let scene = SCNScene(mdlAsset: asset)
-        if !scene.rootNode.childNodes.isEmpty {
-            return scene
+        return scene.rootNode.childNodes.isEmpty ? nil : scene
+    }
+
+    /// Removes baked skeletal `SCNAnimationPlayer` tracks on character rigs.
+    /// Procedural pivot motion (breathing bob, yaw sway, tap hop) avoids an
+    /// intermittent SceneKit Metal skinning-palette race on iOS 26 simulators/devices.
+    private nonisolated static func stripAnimations(on node: SCNNode) {
+        node.removeAllAnimations()
+        for child in node.childNodes {
+            stripAnimations(on: child)
         }
-        return try? SCNScene(url: url, options: [.checkConsistency: false])
     }
 
     private nonisolated static func normalizeMaterials(on node: SCNNode) {

@@ -123,10 +123,15 @@ final class LocationManager: NSObject {
         if isAuthorized {
             applyTrackingMode(trackingMode)
         } else {
+            trackingMode = .idle
             manager.stopUpdatingLocation()
             if CLLocationManager.headingAvailable() {
                 manager.stopUpdatingHeading()
             }
+            if Self.supportsBackgroundLocationUpdates {
+                manager.allowsBackgroundLocationUpdates = false
+            }
+            manager.showsBackgroundLocationIndicator = false
         }
     }
 

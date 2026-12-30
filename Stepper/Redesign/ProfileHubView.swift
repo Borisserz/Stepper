@@ -323,6 +323,8 @@ struct ProfileHubView: View {
                 .font(.caption.weight(.bold))
                 .fontDesign(.rounded)
                 .foregroundStyle(account.account?.method == .apple ? StepperPalette.emerald : StepperPalette.wayfinderBlue)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
                 .background(
@@ -1125,13 +1127,6 @@ struct BodyMetricsEditorSheet: View {
             .navigationTitle(Text("profile.nav.bodyMetrics.title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .principal) {
-                    Text("profile.nav.bodyMetrics.title")
-                        .font(.headline.weight(.semibold))
-                        .foregroundStyle(p.primaryText)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                }
                 ToolbarItem(placement: .topBarLeading) {
                     Button("common.cancel") { dismiss() }
                         .foregroundStyle(p.secondaryText)

@@ -218,14 +218,17 @@ final class PhoneWatchBridge: NSObject {
     private func handleIncomingPayload(
         workoutActive: Bool?,
         workoutID: String?,
-        startedAtEpoch: Double?
+        startedAtEpoch: Double?,
+        updatedAtEpoch: Double?
     ) {
         guard let workoutActive else { return }
         let startedAt = startedAtEpoch.map(Date.init(timeIntervalSince1970:))
+        let eventDate = updatedAtEpoch.map(Date.init(timeIntervalSince1970:)) ?? Date()
         applyWatchWorkoutState(
             isActive: workoutActive,
             workoutID: workoutID,
-            startedAt: startedAt
+            startedAt: startedAt,
+            now: eventDate
         )
     }
     #endif
@@ -278,11 +281,13 @@ extension PhoneWatchBridge: WCSessionDelegate {
         let workoutActive = applicationContext[PayloadKey.workoutActive] as? Bool
         let workoutID = applicationContext[PayloadKey.workoutID] as? String
         let startedAtEpoch = applicationContext[PayloadKey.startedAtEpoch] as? Double
+        let updatedAtEpoch = applicationContext[PayloadKey.updatedAtEpoch] as? Double
         Task { @MainActor [weak self] in
             self?.handleIncomingPayload(
                 workoutActive: workoutActive,
                 workoutID: workoutID,
-                startedAtEpoch: startedAtEpoch
+                startedAtEpoch: startedAtEpoch,
+                updatedAtEpoch: updatedAtEpoch
             )
         }
     }
@@ -291,11 +296,13 @@ extension PhoneWatchBridge: WCSessionDelegate {
         let workoutActive = message[PayloadKey.workoutActive] as? Bool
         let workoutID = message[PayloadKey.workoutID] as? String
         let startedAtEpoch = message[PayloadKey.startedAtEpoch] as? Double
+        let updatedAtEpoch = message[PayloadKey.updatedAtEpoch] as? Double
         Task { @MainActor [weak self] in
             self?.handleIncomingPayload(
                 workoutActive: workoutActive,
                 workoutID: workoutID,
-                startedAtEpoch: startedAtEpoch
+                startedAtEpoch: startedAtEpoch,
+                updatedAtEpoch: updatedAtEpoch
             )
         }
     }

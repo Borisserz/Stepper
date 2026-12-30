@@ -10,6 +10,7 @@ import CoreLocation
 import CoreMotion
 import Foundation
 @preconcurrency import HealthKit
+import os
 import SwiftData
 
 // MARK: - Shared Value Types
@@ -90,6 +91,7 @@ nonisolated protocol HealthStoreProviding: Sendable {
     func requestAuthorization(toShare: Set<HKSampleType>, read: Set<HKObjectType>) async throws
     func authorizationStatus(for type: HKObjectType) -> HKAuthorizationStatus
     func statisticsSum(type: HKQuantityType, unit: HKUnit, start: Date, end: Date) async -> Double?
+    func statisticsSumResult(type: HKQuantityType, unit: HKUnit, start: Date, end: Date) async -> Result<Double?, any Error>
     func dailyStatisticsCollection(type: HKQuantityType, unit: HKUnit, days: Int) async -> [Date: Double]
     func hourlyStatisticsCollection(type: HKQuantityType, unit: HKUnit, date: Date) async -> [Double]
     func mostRecentQuantity(type: HKQuantityType, unit: HKUnit, lookbackDays: Int?) async -> Double?
@@ -110,6 +112,17 @@ nonisolated protocol HealthStoreProviding: Sendable {
     func enableBackgroundDelivery(type: HKObjectType, frequency: HKUpdateFrequency) async throws
 }
 
+extension HealthStoreProviding {
+    func statisticsSumResult(
+        type: HKQuantityType,
+        unit: HKUnit,
+        start: Date,
+        end: Date
+    ) async -> Result<Double?, any Error> {
+        .success(await statisticsSum(type: type, unit: unit, start: start, end: end))
+    }
+}
+
 nonisolated struct ExternalWorkoutRecord: Sendable, Equatable {
     let startDate: Date
     let endDate: Date
@@ -117,6 +130,8 @@ nonisolated struct ExternalWorkoutRecord: Sendable, Equatable {
     let brandName: String?
 }
 
+/// Safety invariant: `HKHealthStore` is documented thread-safe by Apple and is immutable
+/// after initialization; all queries and writes go through thread-safe HealthKit APIs.
 nonisolated final class LiveHealthStoreProvider: HealthStoreProviding, @unchecked Sendable {
     static let minimumWorkoutDurationSeconds: Double = 60.0
 
@@ -138,13 +153,29 @@ nonisolated final class LiveHealthStoreProvider: HealthStoreProviding, @unchecke
     }
 
     func statisticsSum(type: HKQuantityType, unit: HKUnit, start: Date, end: Date) async -> Double? {
+        guard case .success(let value) = await statisticsSumResult(type: type, unit: unit, start: start, end: end) else {
+            return nil
+        }
+        return value
+    }
+
+    func statisticsSumResult(
+        type: HKQuantityType,
+        unit: HKUnit,
+        start: Date,
+        end: Date
+    ) async -> Result<Double?, any Error> {
         let predicate = HKQuery.predicateForSamples(withStart: start, end: end, options: .strictStartDate)
         let descriptor = HKStatisticsQueryDescriptor(
             predicate: .quantitySample(type: type, predicate: predicate),
             options: .cumulativeSum
         )
-        let statistics = try? await descriptor.result(for: store)
-        return statistics?.sumQuantity()?.doubleValue(for: unit)
+        do {
+            let statistics = try await descriptor.result(for: store)
+            return .success(statistics?.sumQuantity()?.doubleValue(for: unit))
+        } catch {
+            return .failure(error)
+        }
     }
 
     func dailyStatisticsCollection(type: HKQuantityType, unit: HKUnit, days: Int) async -> [Date: Double] {
@@ -494,8 +525,12 @@ nonisolated protocol PedometerProviding: Sendable {
     func stopUpdates()
 }
 
+/// Safety invariant: `CMPedometer` lifecycle calls (`startUpdates` / `stopUpdates`) are
+/// serialized through `pedometerLock` so `AsyncStream.onTermination` (arbitrary executor)
+/// never races against MainActor-initiated restarts.
 nonisolated final class LivePedometerProvider: PedometerProviding, @unchecked Sendable {
     private let pedometer = CMPedometer()
+    private let pedometerLock = OSAllocatedUnfairLock()
 
     init() {}
 
@@ -511,26 +546,30 @@ nonisolated final class LivePedometerProvider: PedometerProviding, @unchecked Se
                 return
             }
 
-            pedometer.startUpdates(from: start) { data, error in
-                guard error == nil, let data else { return }
-                let sample = PedometerSample(
-                    steps: max(0, data.numberOfSteps.intValue),
-                    distanceMeters: data.distance?.doubleValue,
-                    currentCadence: data.currentCadence?.doubleValue,
-                    floorsAscended: data.floorsAscended?.intValue,
-                    timestamp: data.endDate
-                )
-                continuation.yield(sample)
+            pedometerLock.withLock {
+                pedometer.startUpdates(from: start) { data, error in
+                    guard error == nil, let data else { return }
+                    let sample = PedometerSample(
+                        steps: max(0, data.numberOfSteps.intValue),
+                        distanceMeters: data.distance?.doubleValue,
+                        currentCadence: data.currentCadence?.doubleValue,
+                        floorsAscended: data.floorsAscended?.intValue,
+                        timestamp: data.endDate
+                    )
+                    continuation.yield(sample)
+                }
             }
 
             continuation.onTermination = { [weak self] _ in
-                self?.pedometer.stopUpdates()
+                self?.stopUpdates()
             }
         }
     }
 
     func stopUpdates() {
-        pedometer.stopUpdates()
+        pedometerLock.withLock {
+            pedometer.stopUpdates()
+        }
     }
 }
 

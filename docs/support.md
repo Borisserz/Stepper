@@ -46,11 +46,11 @@ The AI Coach also requires an active internet connection.
 
 ### My GPS route looks jagged or inaccurate.
 
-GPS works best outdoors with a clear view of the sky. Wait a few seconds outdoors before starting a workout so your iPhone can lock onto satellites, and confirm iOS **Settings → Privacy & Security → Location Services → Stepper** is set to **While Using the App** or **Always** with **Precise Location** enabled.
+GPS works best outdoors with a clear view of the sky. Wait a few seconds outdoors before starting a workout so your iPhone can lock onto satellites, and confirm iOS **Settings → Privacy & Security → Location Services → Stepper** is set to **While Using the App** with **Precise Location** enabled.
 
 ### How do I delete my account and cloud data?
 
-Open Stepper and go to **Profile / Settings → Account → Delete Account**. This permanently removes your Stepper cloud workouts, AI usage counters, and local data from your device without affecting your data in sibling apps (**FoodTracker**, **WorkoutTracker**, **Yoga Coach**, **FitRPG**). If you need manual assistance with a data request, email **barys.serzhanovich@gmail.com**.
+Open Stepper and go to **Profile → Account & Legal → Delete Account**. This permanently removes your Stepper cloud workouts, AI usage counters, local data, and your shared Sign in with Apple / Firebase Auth login used across Serzhanovich ecosystem apps (**FoodTracker**, **WorkoutTracker**, **Yoga Coach**, **FitRPG**). Cloud data in those sibling apps is not deleted, but you will be signed out and unable to access it with the deleted login. If you need manual assistance with a data request, email **barys.serzhanovich@gmail.com**.
 
 ---
 

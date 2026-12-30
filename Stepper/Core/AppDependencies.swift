@@ -115,6 +115,9 @@ final class AppDependencies {
         let reviewPrompt = ReviewPromptManager(defaults: defaults)
         let watchBridge = PhoneWatchBridge()
         watchBridge.activate()
+        ecosystemSync.onWidgetSnapshotUpdated = { [weak watchBridge] snapshot in
+            watchBridge?.pushDailySnapshot(snapshot)
+        }
         let recorder = WorkoutRecorder(
             locationManager: location,
             healthManager: health,
@@ -144,8 +147,13 @@ final class AppDependencies {
             cloudSync: firestoreSync,
             aiCoach: aiCoach,
             userProfile: userProfile,
+            settings: settings,
             liveActivity: liveActivity,
-            notifications: notifications
+            notifications: notifications,
+            onBeforePurge: { [weak recorder] in
+                guard let recorder, recorder.state != .idle else { return }
+                recorder.discard(in: container.mainContext)
+            }
         )
         let router = AppRouter(defaults: defaults, isSignedIn: account.isSignedIn)
 

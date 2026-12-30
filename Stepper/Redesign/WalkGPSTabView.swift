@@ -61,15 +61,18 @@ struct WalkGPSTabView: View {
                         }
                 }
             } else {
-                let mapHeight = max(220, proxy.size.height * 0.48)
-                let deckHeight = max(220, proxy.size.height - mapHeight)
+                let isCompactHeight = proxy.size.height < 760
+                let mapHeight = isCompactHeight
+                    ? max(195, proxy.size.height * 0.34)
+                    : max(220, proxy.size.height * 0.41)
+                let deckHeight = max(240, proxy.size.height - mapHeight)
 
                 VStack(spacing: 0) {
                     mapSection(palette: p)
                         .frame(height: mapHeight)
                         .clipped()
 
-                    controlDeck(palette: p, isSidebar: false)
+                    controlDeck(palette: p, isSidebar: false, isCompactHeight: isCompactHeight)
                         .frame(height: deckHeight)
                         .background(
                             UnevenRoundedRectangle(
@@ -115,7 +118,7 @@ struct WalkGPSTabView: View {
             }
         }
         .fullScreenCover(isPresented: $showRecordWorkout) {
-            RecordWorkoutView(initialActivity: selectedActivity)
+            RecordWorkoutView(initialActivity: selectedActivity, returnModeOnIdleDismiss: .mapPreview)
         }
         .sheet(isPresented: $showExpeditions) {
             ExpeditionsIslandsSheet()
@@ -237,9 +240,9 @@ struct WalkGPSTabView: View {
 
     // MARK: - Control Deck
 
-    private func controlDeck(palette p: StepperPalette, isSidebar: Bool) -> some View {
+    private func controlDeck(palette p: StepperPalette, isSidebar: Bool, isCompactHeight: Bool = false) -> some View {
         ScrollView(showsIndicators: false) {
-            VStack(spacing: 14) {
+            VStack(spacing: isCompactHeight ? 10 : 12) {
                 if isSidebar {
                     HStack {
                         Text("tab.walk")
@@ -252,15 +255,17 @@ struct WalkGPSTabView: View {
                     .padding(.top, 12)
                 }
 
-                MaxGuideCard(
-                    badgeKey: "walk.guide.badge",
-                    tipKeys: [
-                        "walk.guide.tip1",
-                        "walk.guide.tip2"
-                    ],
-                    pose: .walk,
-                    isVisible: isTabVisible
-                )
+                if !isCompactHeight {
+                    MaxGuideCard(
+                        badgeKey: "walk.guide.badge",
+                        tipKeys: [
+                            "walk.guide.tip1",
+                            "walk.guide.tip2"
+                        ],
+                        pose: .walk,
+                        isVisible: isTabVisible
+                    )
+                }
 
                 // Activity Type Segmented Pills (adaptive 2x2 on AX sizes)
                 activitySelector(palette: p)
@@ -325,9 +330,9 @@ struct WalkGPSTabView: View {
                         routesRecordsActionButton
                     }
                 }
-                .padding(.bottom, 16)
+                .padding(.bottom, 20)
             }
-            .padding(.top, isSidebar ? 0 : 14)
+            .padding(.top, isSidebar ? 0 : (isCompactHeight ? 12 : 14))
             .padding(.horizontal, 16)
         }
     }
@@ -366,8 +371,15 @@ struct WalkGPSTabView: View {
                 .frame(minHeight: 46)
                 .padding(.horizontal, 10)
                 .background(
-                    StepperPalette.coral.opacity(colorScheme == .dark ? 0.16 : 0.08),
+                    colorScheme == .dark ? StepperPalette.coral.opacity(0.16) : StepperPalette.surfaceColor,
                     in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(
+                            colorScheme == .dark ? Color.clear : StepperPalette.coral.opacity(0.32),
+                            lineWidth: 1
+                        )
                 )
         }
         .buttonStyle(.plain)

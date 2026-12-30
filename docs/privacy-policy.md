@@ -61,10 +61,10 @@ We do **not** sell your personal data or track you across third-party apps or we
 
 - Local workouts and preferences remain on your device until you delete them or uninstall Stepper.
 - Cloud workout backups are retained while your account is active so you can restore your workouts on a new device.
-- You can permanently delete your Stepper account and cloud data at any time inside the app via **Profile / Settings → Account → Delete Account**. This removes:
+- You can permanently delete your Stepper account and cloud data at any time inside the app via **Profile → Account & Legal → Delete Account**. This removes:
   - All Stepper cloud workouts (`stepper_workouts`) and AI fair-use usage counters (`stepper_ai_usage`) via our scoped cloud deletion function.
   - Your local SwiftData workouts, Keychain session data, preferences, AI chat history, and Stepper App Group entries.
-  - Data belonging to sibling apps (**FoodTracker**, **WorkoutTracker**, **Yoga Coach**, **FitRPG**) on the shared Firebase project is **never** touched by Stepper's scoped cloud cleanup.
+  - Your shared Sign in with Apple / Firebase Auth account used across Serzhanovich ecosystem apps (**FoodTracker**, **WorkoutTracker**, **Yoga Coach**, **FitRPG**). Cloud data stored by those sibling apps is **never** deleted by Stepper's scoped cleanup, but deleting the shared login signs you out and removes access to that existing cloud data under the deleted account.
 - Crash diagnostics in Firebase Crashlytics are automatically retained for up to 90 days.
 
 ---

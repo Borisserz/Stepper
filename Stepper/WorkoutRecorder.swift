@@ -64,6 +64,7 @@ final class WorkoutRecorder {
 
     @ObservationIgnored private var activeSessionID: UUID = UUID()
     @ObservationIgnored private var workoutStartPedometerSteps: Int?
+    @ObservationIgnored private var bankedPreMidnightSteps: Int = 0
     @ObservationIgnored private var isObservingPedometerBaseline: Bool = false
     @ObservationIgnored private var locations: [CLLocation] = []
     @ObservationIgnored private var segmentBreaks: [Int] = []
@@ -110,6 +111,9 @@ final class WorkoutRecorder {
         self.locationManager.onLocationBatch = { [weak self] batch in
             self?.ingest(batch: batch)
         }
+        self.pedometer.onBeforeDayChangeReset = { [weak self] in
+            self?.handlePedometerDayChange()
+        }
     }
 
     // MARK: - Derived Metrics
@@ -144,6 +148,7 @@ final class WorkoutRecorder {
         self.activity = activity
         self.startedAt = Date()
         self.workoutStartPedometerSteps = pedometer.liveTodaySteps > 0 ? pedometer.liveTodaySteps : nil
+        self.bankedPreMidnightSteps = 0
         self.distanceMeters = 0
         self.elapsedSeconds = 0
         self.elevationGainMeters = 0
@@ -235,6 +240,7 @@ final class WorkoutRecorder {
         self.lastError = nil
         self.state = .paused
         self.workoutStartPedometerSteps = pedometer.liveTodaySteps > 0 ? pedometer.liveTodaySteps : nil
+        self.bankedPreMidnightSteps = 0
 
         rebuildRouteSegments()
         locationManager.setMode(.recording)
@@ -341,7 +347,7 @@ final class WorkoutRecorder {
             lastError = errorMessage
         }
 
-        if let saved {
+        if let saved, !saved.isDeleted, saved.modelContext != nil {
             saved.healthKitWorkoutUUID = hkOutcome.workoutUUID
             saved.healthKitEnergySampleUUID = hkOutcome.energySampleUUID
             saved.healthKitDistanceSampleUUID = hkOutcome.distanceSampleUUID
@@ -447,6 +453,7 @@ final class WorkoutRecorder {
         polylineEncodeTask?.cancel()
         polylineEncodeTask = nil
         workoutStartPedometerSteps = nil
+        bankedPreMidnightSteps = 0
         isObservingPedometerBaseline = false
         checkpointSession = nil
         checkpointContext = nil
@@ -517,9 +524,16 @@ final class WorkoutRecorder {
         }
     }
 
+    func handlePedometerDayChange() {
+        guard state != .idle else { return }
+        bankedPreMidnightSteps = workoutStepsDelta
+        workoutStartPedometerSteps = 0
+        isObservingPedometerBaseline = false
+    }
+
     private var workoutStepsDelta: Int {
-        guard let baseline = workoutStartPedometerSteps else { return 0 }
-        return max(0, pedometer.liveTodaySteps - baseline)
+        guard let baseline = workoutStartPedometerSteps else { return bankedPreMidnightSteps }
+        return bankedPreMidnightSteps + max(0, pedometer.liveTodaySteps - baseline)
     }
 
     private func syncLiveActivity(force: Bool) {

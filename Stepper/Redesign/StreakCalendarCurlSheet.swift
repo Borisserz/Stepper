@@ -40,7 +40,9 @@ struct StreakCalendarCurlSheet: View {
 
     private var weekdaySymbols: [String] {
         let cal = localizedCalendar
-        let symbols = cal.veryShortStandaloneWeekdaySymbols
+        let symbols = LocalizedUnits.isRussian(locale)
+            ? cal.shortStandaloneWeekdaySymbols
+            : cal.veryShortStandaloneWeekdaySymbols
         guard symbols.count == 7 else { return ["S", "M", "T", "W", "T", "F", "S"] }
         let startIndex = max(0, min(6, cal.firstWeekday - 1))
         return Array(symbols[startIndex...]) + Array(symbols[..<startIndex])

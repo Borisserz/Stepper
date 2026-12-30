@@ -15,7 +15,6 @@ import SwiftUI
 
 struct TodayDashboardView: View {
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -73,7 +72,6 @@ struct TodayDashboardView: View {
                                 VStack(spacing: 16) {
                                     heroKineticCard(palette: p)
                                     quickActionsRow(palette: p)
-                                    ConnectedEcosystemCard()
                                 }
                                 .frame(maxWidth: .infinity)
 
@@ -84,6 +82,8 @@ struct TodayDashboardView: View {
                                 }
                                 .frame(maxWidth: .infinity)
                             }
+
+                            ConnectedEcosystemCard()
                         } else {
                             heroKineticCard(palette: p)
                             maxGuideCard
@@ -122,11 +122,6 @@ struct TodayDashboardView: View {
             if shouldPresent {
                 router.shouldPresentExpeditions = false
                 showExpeditionsSheet = true
-            }
-        }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active {
-                Task { await health.refreshAll() }
             }
         }
         .sheet(isPresented: $showCalendarSheet) {

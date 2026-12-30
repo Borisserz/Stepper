@@ -564,8 +564,22 @@ nonisolated final class FirestoreSyncService: WorkoutCloudSyncing, @unchecked Se
             let snap = try await docRef.getDocument()
             exists = snap.exists
         }
-        try await docRef.setData(Self.encode(dto: dto, includeCreatedAt: !exists), merge: true)
-        knownRemoteIDsLock.withLock { _ = $0.insert(key) }
+        do {
+            try await docRef.setData(Self.encode(dto: dto, includeCreatedAt: !exists), merge: true)
+            knownRemoteIDsLock.withLock { _ = $0.insert(key) }
+        } catch {
+            // Recover when a cached remote ID was deleted on another device:
+            // omitting `createdAt` triggers Firestore's `create` rule failure.
+            let nsError = error as NSError
+            let isPermissionDenied = nsError.domain == FirestoreErrorDomain
+                && nsError.code == FirestoreErrorCode.permissionDenied.rawValue
+            guard alreadyKnown && isPermissionDenied else {
+                throw error
+            }
+            knownRemoteIDsLock.withLock { _ = $0.remove(key) }
+            try await docRef.setData(Self.encode(dto: dto, includeCreatedAt: true), merge: true)
+            knownRemoteIDsLock.withLock { _ = $0.insert(key) }
+        }
         #else
         _ = (dto, uid)
         #endif

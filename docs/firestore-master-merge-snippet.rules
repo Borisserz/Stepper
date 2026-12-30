@@ -9,11 +9,12 @@
 // FoodTracker, FitRPG, or Yoga Coach.
 //
 // HOW TO MERGE:
-// 1. Open the master `firestore.rules` for `serzhanovich-ecosystem-ce700`
-//    (see `/Users/borisserzhanovich/projects/FoodTracker/firestore.rules` for
-//    the shared helper functions already defined: `isAuthenticated()`,
-//    `isOwner(userId)`, `hasRequiredFields(data, fields)`,
-//    `hasOnlyAllowedFields(data, fields)`, `validStringLength(data, field, minLen, maxLen)`).
+// 1. Open the shared ecosystem master `firestore.rules` for `serzhanovich-ecosystem-ce700`
+//    (ensuring shared helper functions `isAuthenticated()`, `isOwner(userId)`,
+//    `hasRequiredFields(data, fields)`, `hasOnlyAllowedFields(data, fields)`,
+//    and `validStringLength(data, field, minLen, maxLen)` are defined, and that
+//    the `users/{userId}/{subcollection}/{document=**}` wildcard explicitly
+//    excludes `'stepper_workouts'` and `'stepper_ai_usage'`).
 // 2. Paste the Stepper validator helper(s) into the "Domain Validators" section.
 // 3. Paste the "STEPPER RULES" `match` blocks immediately BEFORE the final
 //    root default-deny `match /{document=**} { allow read, write: if false; }`.

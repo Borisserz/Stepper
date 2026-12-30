@@ -261,7 +261,8 @@ struct HealthKitManagerTests {
         mock.todayEnergyValue = 320
         mock.todayExerciseValue = 42
 
-        let manager = HealthKitManager(storeProvider: mock)
+        let isolatedCenter = NotificationCenter()
+        let manager = HealthKitManager(storeProvider: mock, notificationCenter: isolatedCenter)
         await manager.refreshAll()
         #expect(manager.todaySteps == 8_420)
         #expect(manager.todayDistanceMeters == 6_100)
@@ -274,7 +275,7 @@ struct HealthKitManagerTests {
         mock.todayEnergyValue = 0
         mock.todayExerciseValue = 0
 
-        NotificationCenter.default.post(name: .NSCalendarDayChanged, object: nil)
+        isolatedCenter.post(name: .NSCalendarDayChanged, object: nil)
 
         // Poll briefly on MainActor for the async notification task to complete.
         for _ in 0..<40 {
@@ -289,5 +290,24 @@ struct HealthKitManagerTests {
         #expect(manager.todayDistanceMeters == 0)
         #expect(manager.todayActiveKilocalories == 0)
         #expect(manager.todayExerciseMinutes == 0)
+    }
+
+    @Test("Successful nil statisticsSum clears stale non-nil metrics while preserving initial nil")
+    func nilStatisticsClearsStaleMetricsOnlyAfterInitialValue() async {
+        let mock = MockHealthStoreProvider()
+        let manager = HealthKitManager(storeProvider: mock)
+
+        // Initial nil stays nil (preserves allMetricsUnavailable detection).
+        await manager.refreshAll()
+        #expect(manager.todayActiveKilocalories == nil)
+
+        // Populate non-nil value, then simulate user deleting last sample of the day (nil result).
+        mock.todayEnergyValue = 250
+        await manager.refreshAll()
+        #expect(manager.todayActiveKilocalories == 250)
+
+        mock.todayEnergyValue = nil
+        await manager.refreshAll()
+        #expect(manager.todayActiveKilocalories == 0)
     }
 }

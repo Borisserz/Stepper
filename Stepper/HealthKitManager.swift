@@ -11,6 +11,7 @@
 import Foundation
 import HealthKit
 import Observation
+import os
 import SwiftData
 import SwiftUI
 
@@ -44,22 +45,56 @@ final class HealthKitManager {
     /// True once at least one full refresh cycle has completed.
     private(set) var hasCompletedInitialRefresh: Bool = false
 
+    /// Safety invariant: `HKHealthStore.stop(_:)` and `Task.cancel()` are thread-safe;
+    /// this box stores references purely so `nonisolated deinit` can tear them down cleanly.
+    private nonisolated struct CleanupBox: @unchecked Sendable {
+        var stepObserverQuery: HKObserverQuery?
+        var dayChangeTask: Task<Void, Never>?
+    }
+
     @ObservationIgnored let storeProvider: any HealthStoreProviding
     @ObservationIgnored private let ecosystemSync: (any EcosystemSyncing)?
     @ObservationIgnored private let userProfile: UserProfileStore?
-    @ObservationIgnored private var stepObserverQuery: HKObserverQuery?
+    @ObservationIgnored private let notificationCenter: NotificationCenter
+    @ObservationIgnored private let cleanupLock = OSAllocatedUnfairLock<CleanupBox>(initialState: CleanupBox())
+    @ObservationIgnored private var stepObserverQuery: HKObserverQuery? {
+        didSet {
+            let query = stepObserverQuery
+            cleanupLock.withLock { $0.stepObserverQuery = query }
+        }
+    }
     @ObservationIgnored private var backgroundDeliveryEnabled: Bool = false
-    @ObservationIgnored private var dayChangeTask: Task<Void, Never>?
+    @ObservationIgnored private var dayChangeTask: Task<Void, Never>? {
+        didSet {
+            let task = dayChangeTask
+            cleanupLock.withLock { $0.dayChangeTask = task }
+        }
+    }
 
     init(
         storeProvider: any HealthStoreProviding = LiveHealthStoreProvider(),
         ecosystemSync: (any EcosystemSyncing)? = nil,
-        userProfile: UserProfileStore? = nil
+        userProfile: UserProfileStore? = nil,
+        notificationCenter: NotificationCenter = .default
     ) {
         self.storeProvider = storeProvider
         self.ecosystemSync = ecosystemSync
         self.userProfile = userProfile
+        self.notificationCenter = notificationCenter
         observeMidnightRollover()
+    }
+
+    deinit {
+        let state = cleanupLock.withLock { box in
+            let snapshot = box
+            box.stepObserverQuery = nil
+            box.dayChangeTask = nil
+            return snapshot
+        }
+        state.dayChangeTask?.cancel()
+        if let query = state.stepObserverQuery {
+            storeProvider.stopQuery(query)
+        }
     }
 
     var isAvailable: Bool { storeProvider.isHealthDataAvailable() }
@@ -233,8 +268,9 @@ final class HealthKitManager {
 
     private func observeMidnightRollover() {
         dayChangeTask?.cancel()
+        let center = notificationCenter
         dayChangeTask = Task { @MainActor [weak self] in
-            for await _ in NotificationCenter.default.notifications(named: .NSCalendarDayChanged) {
+            for await _ in center.notifications(named: .NSCalendarDayChanged) {
                 guard let self, !Task.isCancelled else { break }
                 self.todaySteps = 0
                 self.todayDistanceMeters = 0
@@ -280,16 +316,30 @@ final class HealthKitManager {
     private func refreshSteps() async {
         guard let type = HKQuantityType.quantityType(forIdentifier: .stepCount),
               let (start, end) = todayWindow() else { return }
-        if let total = await storeProvider.statisticsSum(type: type, unit: .count(), start: start, end: end) {
+        switch await storeProvider.statisticsSumResult(type: type, unit: .count(), start: start, end: end) {
+        case .success(let total?):
             self.todaySteps = total
+        case .success(nil):
+            if self.todaySteps != nil {
+                self.todaySteps = 0
+            }
+        case .failure:
+            break
         }
     }
 
     private func refreshDistance() async {
         guard let type = HKQuantityType.quantityType(forIdentifier: .distanceWalkingRunning),
               let (start, end) = todayWindow() else { return }
-        if let total = await storeProvider.statisticsSum(type: type, unit: .meter(), start: start, end: end) {
+        switch await storeProvider.statisticsSumResult(type: type, unit: .meter(), start: start, end: end) {
+        case .success(let total?):
             self.todayDistanceMeters = total
+        case .success(nil):
+            if self.todayDistanceMeters != nil {
+                self.todayDistanceMeters = 0
+            }
+        case .failure:
+            break
         }
     }
 
@@ -307,16 +357,30 @@ final class HealthKitManager {
     private func refreshActiveEnergy() async {
         guard let type = HKQuantityType.quantityType(forIdentifier: .activeEnergyBurned),
               let (start, end) = todayWindow() else { return }
-        if let total = await storeProvider.statisticsSum(type: type, unit: .kilocalorie(), start: start, end: end) {
+        switch await storeProvider.statisticsSumResult(type: type, unit: .kilocalorie(), start: start, end: end) {
+        case .success(let total?):
             self.todayActiveKilocalories = total
+        case .success(nil):
+            if self.todayActiveKilocalories != nil {
+                self.todayActiveKilocalories = 0
+            }
+        case .failure:
+            break
         }
     }
 
     private func refreshExerciseTime() async {
         guard let type = HKQuantityType.quantityType(forIdentifier: .appleExerciseTime),
               let (start, end) = todayWindow() else { return }
-        if let total = await storeProvider.statisticsSum(type: type, unit: .minute(), start: start, end: end) {
+        switch await storeProvider.statisticsSumResult(type: type, unit: .minute(), start: start, end: end) {
+        case .success(let total?):
             self.todayExerciseMinutes = total
+        case .success(nil):
+            if self.todayExerciseMinutes != nil {
+                self.todayExerciseMinutes = 0
+            }
+        case .failure:
+            break
         }
     }
 

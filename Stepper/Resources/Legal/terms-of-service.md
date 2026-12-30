@@ -26,7 +26,7 @@ To keep the optional AI Coach reliable and available for everyone, Stepper enfor
 
 - You can use Stepper in **Guest mode** or sign in with **Sign in with Apple**.
 - You are responsible for keeping your Apple ID and device secure.
-- You may stop using the app or delete your account and Stepper cloud data at any time from inside the app (**Profile / Settings → Account → Delete Account**).
+- You may stop using the app or delete your account and Stepper cloud data at any time from inside the app (**Profile → Account & Legal → Delete Account**).
 
 ---
 

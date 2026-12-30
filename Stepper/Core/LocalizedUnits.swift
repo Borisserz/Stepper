@@ -15,8 +15,8 @@ nonisolated enum LocalizedUnits: Sendable {
     static func resolvedAppLocale(defaults: UserDefaults = .standard) -> Locale {
         if let raw = defaults.string(forKey: "settings.language") {
             switch raw {
-            case "en": return Locale(identifier: "en")
-            case "ru": return Locale(identifier: "ru")
+            case "english", "en": return Locale(identifier: "en")
+            case "russian", "ru": return Locale(identifier: "ru")
             default: break
             }
         }
@@ -94,7 +94,7 @@ nonisolated enum LocalizedUnits: Sendable {
     }
 
     static func distance(meters: Double, unit: DistanceUnit, locale: Locale) -> String {
-        "\(unit.format(meters: meters)) \(distanceSymbol(for: unit, locale: locale))"
+        "\(unit.format(meters: meters, locale: locale)) \(distanceSymbol(for: unit, locale: locale))"
     }
 
     static func paceUnit(for unit: DistanceUnit, locale: Locale) -> String {

@@ -153,10 +153,11 @@ struct Phase2FixesTests {
         let std = makeIsolatedDefaults("pedometer")
         defer { std.defaults.removePersistentDomain(forName: std.suite) }
 
+        let isolatedCenter = NotificationCenter()
         let pedoProvider = ControllablePedometer()
-        let pedometer = PedometerService(provider: pedoProvider)
+        let pedometer = PedometerService(provider: pedoProvider, notificationCenter: isolatedCenter)
         let profile = UserProfileStore(defaults: std.defaults)
-        let health = HealthKitManager(storeProvider: StubHealthStore(), userProfile: profile)
+        let health = HealthKitManager(storeProvider: StubHealthStore(), userProfile: profile, notificationCenter: isolatedCenter)
         let eco = EcosystemSyncManager(
             ecosystemDefaults: std.defaults,
             stepperDefaults: std.defaults,
@@ -364,5 +365,200 @@ struct Phase2FixesTests {
         #expect(settings.language == .system)
         #expect(settings.hapticsEnabled == true)
         #expect(settings.notificationsEnabled == false)
+    }
+
+    @Test("LocalizedUnits resolves AppLanguage rawValues and formats RU distance with comma separator")
+    func localizedUnitsAppLanguageAndCommaDecimal() {
+        let std = makeIsolatedDefaults("locale-fix")
+        defer { std.defaults.removePersistentDomain(forName: std.suite) }
+
+        let settings = SettingsStore(defaults: std.defaults)
+        settings.language = .russian
+        let ruLocale = LocalizedUnits.resolvedAppLocale(defaults: std.defaults)
+        #expect(LocalizedUnits.isRussian(ruLocale))
+        #expect(DistanceUnit.kilometres.format(meters: 6_280, locale: ruLocale) == "6,28")
+        #expect(LocalizedUnits.distance(meters: 6_280, unit: .kilometres, locale: ruLocale) == "6,28 км")
+
+        settings.language = .english
+        let enLocale = LocalizedUnits.resolvedAppLocale(defaults: std.defaults)
+        #expect(!LocalizedUnits.isRussian(enLocale))
+        #expect(DistanceUnit.kilometres.format(meters: 6_280, locale: enLocale) == "6.28")
+        #expect(LocalizedUnits.distance(meters: 6_280, unit: .kilometres, locale: enLocale) == "6.28 km")
+    }
+
+    @Test("WorkoutRecorder banks pre-midnight pedometer delta across midnight rollover")
+    func midnightWorkoutPedometerBanking() async {
+        let std = makeIsolatedDefaults("midnight-bank")
+        defer { std.defaults.removePersistentDomain(forName: std.suite) }
+
+        let isolatedCenter = NotificationCenter()
+        let pedoProvider = ControllablePedometer()
+        let pedometer = PedometerService(provider: pedoProvider, notificationCenter: isolatedCenter)
+        let profile = UserProfileStore(defaults: std.defaults)
+        let health = HealthKitManager(storeProvider: StubHealthStore(), userProfile: profile, notificationCenter: isolatedCenter)
+        let eco = EcosystemSyncManager(
+            ecosystemDefaults: std.defaults,
+            stepperDefaults: std.defaults,
+            standardDefaults: std.defaults
+        )
+        let recorder = WorkoutRecorder(
+            locationManager: LocationManager(),
+            healthManager: health,
+            pedometer: pedometer,
+            ecosystemSync: eco,
+            cloudSync: StubCloudSync(),
+            userProfile: profile
+        )
+
+        recorder.start(activity: .walk)
+        for _ in 0..<200 {
+            if pedoProvider.hasContinuation { break }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        pedoProvider.emit(steps: 5_000)
+        for _ in 0..<200 {
+            if pedometer.liveTodaySteps == 5_000 { break }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        await Task.yield()
+        recorder.capturePedometerBaselineIfNeeded()
+
+        pedoProvider.emit(steps: 5_120)
+        for _ in 0..<200 {
+            if pedometer.liveTodaySteps == 5_120 { break }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(recorder.currentWorkoutStepsDelta == 120)
+
+        isolatedCenter.post(name: .NSCalendarDayChanged, object: nil)
+        for _ in 0..<200 {
+            if pedometer.liveTodaySteps == 0 && pedoProvider.hasContinuation { break }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(recorder.currentWorkoutStepsDelta == 120)
+
+        pedoProvider.emit(steps: 35)
+        for _ in 0..<200 {
+            if pedometer.liveTodaySteps == 35 { break }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(recorder.currentWorkoutStepsDelta == 155)
+
+        recorder.discard()
+        pedometer.stopLiveUpdates()
+    }
+
+    @Test("EcosystemSyncManager diff-gates and throttles WidgetKit reloads while invoking Watch callback")
+    func widgetReloadDiffGatingAndWatchCallback() {
+        let eco = makeIsolatedDefaults("eco-gate")
+        let own = makeIsolatedDefaults("own-gate")
+        let std = makeIsolatedDefaults("std-gate")
+        defer {
+            eco.defaults.removePersistentDomain(forName: eco.suite)
+            own.defaults.removePersistentDomain(forName: own.suite)
+            std.defaults.removePersistentDomain(forName: std.suite)
+        }
+
+        var watchPushes: [StepperWidgetSnapshot] = []
+        let manager = EcosystemSyncManager(
+            ecosystemDefaults: eco.defaults,
+            stepperDefaults: own.defaults,
+            standardDefaults: std.defaults,
+            minWidgetReloadInterval: 300
+        )
+        manager.onWidgetSnapshotUpdated = { snapshot in
+            watchPushes.append(snapshot)
+        }
+
+        let today = Date()
+        manager.publishDailySnapshot(
+            for: today,
+            steps: 1_000,
+            stepGoal: 10_000,
+            distanceMeters: 750,
+            activeCaloriesBurned: 45,
+            streakDays: 2
+        )
+        #expect(manager.widgetReloadCount == 1)
+        #expect(watchPushes.count == 1)
+
+        // Identical snapshot -> skipped widget reload.
+        manager.publishDailySnapshot(
+            for: today,
+            steps: 1_000,
+            stepGoal: 10_000,
+            distanceMeters: 750,
+            activeCaloriesBurned: 45,
+            streakDays: 2
+        )
+        #expect(manager.widgetReloadCount == 1)
+
+        // Minor step delta within throttle window -> throttled.
+        manager.publishDailySnapshot(
+            for: today,
+            steps: 1_010,
+            stepGoal: 10_000,
+            distanceMeters: 760,
+            activeCaloriesBurned: 46,
+            streakDays: 2
+        )
+        #expect(manager.widgetReloadCount == 1)
+        #expect(watchPushes.last?.todaySteps == 1_010)
+
+        // Goal change bypasses throttle immediately.
+        manager.publishDailySnapshot(
+            for: today,
+            steps: 1_010,
+            stepGoal: 8_000,
+            distanceMeters: 760,
+            activeCaloriesBurned: 46,
+            streakDays: 2
+        )
+        #expect(manager.widgetReloadCount == 2)
+    }
+
+    @Test("AccountManager invokes pre-purge hook and surfaces partial deletion retry state")
+    func accountManagerPrePurgeAndPartialDeletionRetry() async {
+        struct MockError: Error {}
+
+        let std = makeIsolatedDefaults("account-partial")
+        defer { std.defaults.removePersistentDomain(forName: std.suite) }
+
+        var events: [String] = []
+        var failDeleteAuthOnce = true
+        let manager = AccountManager(
+            defaults: std.defaults,
+            keychain: KeychainStore(service: std.suite, backing: EmptyKeychainBacking()),
+            cloudDeletionActions: .init(
+                requiresCloudDelete: { true },
+                hasRecentLogin: { true },
+                deleteCloudData: { events.append("cloudDelete") },
+                revokeAppleToken: { _ in events.append("revoke") },
+                deleteAuthUser: {
+                    events.append("deleteAuth")
+                    if failDeleteAuthOnce {
+                        failDeleteAuthOnce = false
+                        throw MockError()
+                    }
+                },
+                isRequiresRecentLoginError: { _ in false }
+            ),
+            onBeforePurge: { events.append("beforePurge") }
+        )
+        manager.setAppleAuthorizationCodeForTesting("code-xyz")
+
+        // First attempt: cloudDelete + revoke succeed, deleteAuth fails -> retry finalization state set.
+        let first = await manager.deleteAccount()
+        #expect(first == false)
+        #expect(manager.needsDeletionFinalization == true)
+        #expect(manager.hasCachedAppleAuthorizationCode == false)
+        #expect(manager.lastError != nil)
+        #expect(events == ["cloudDelete", "revoke", "deleteAuth"])
+
+        // Retry finalization skips already-completed cloudDelete/revoke and calls beforePurge before completion.
+        let second = await manager.deleteAccount()
+        #expect(second == true)
+        #expect(manager.needsDeletionFinalization == false)
+        #expect(events == ["cloudDelete", "revoke", "deleteAuth", "deleteAuth", "beforePurge"])
     }
 }

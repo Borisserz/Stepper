@@ -462,8 +462,9 @@ struct AICoachChatView: View {
                         .opacity(isGuestLocked ? 0.45 : 1.0)
                     }
                 }
-                .padding(.horizontal, 4)
             }
+            .contentMargins(.horizontal, 16, for: .scrollContent)
+            .padding(.horizontal, -16)
             .padding(.top, 4)
         }
         .padding(.vertical, 24)
@@ -564,14 +565,12 @@ struct AICoachChatView: View {
                 .accessibilityLabel(Text("ai.coach.send.accessibility"))
             }
 
-            if !coach.transcript.isEmpty {
-                Text("ai.coach.disclaimer")
-                    .font(.caption)
-                    .foregroundStyle(Color("StepperTextSecondary"))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 4)
-            }
+            Text("ai.coach.disclaimer")
+                .font(.caption)
+                .foregroundStyle(Color("StepperTextSecondary"))
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 4)
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)

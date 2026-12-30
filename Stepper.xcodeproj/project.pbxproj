@@ -497,9 +497,8 @@
 				INFOPLIST_FILE = Stepper/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Stepper;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "Stepper reads your steps, distance, active energy, body weight, workouts, and heart rate from Apple Health to track your daily progress and calculate accurate workout calories.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "Stepper reads your steps, distance, active energy, exercise time, step length, walking asymmetry, body weight, workouts, and heart rate from Apple Health to track your daily progress and calculate accurate workout calories.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Stepper writes completed GPS workouts, active energy, distance, and routes to Apple Health so they sync cleanly across your fitness apps.";
-				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "Stepper uses your location during runs and walks to draw your route on the map and calculate accurate distance, even when the app is in the background.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Stepper uses your location to track your route on the map and calculate distance and pace during workouts.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Stepper uses the microphone so you can talk to the AI Coach by voice.";
 				INFOPLIST_KEY_NSMotionUsageDescription = "Stepper uses motion data to count your daily steps and detect activity type when Apple Health is unavailable.";
@@ -542,9 +541,8 @@
 				INFOPLIST_FILE = Stepper/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Stepper;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "Stepper reads your steps, distance, active energy, body weight, workouts, and heart rate from Apple Health to track your daily progress and calculate accurate workout calories.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "Stepper reads your steps, distance, active energy, exercise time, step length, walking asymmetry, body weight, workouts, and heart rate from Apple Health to track your daily progress and calculate accurate workout calories.";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Stepper writes completed GPS workouts, active energy, distance, and routes to Apple Health so they sync cleanly across your fitness apps.";
-				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "Stepper uses your location during runs and walks to draw your route on the map and calculate accurate distance, even when the app is in the background.";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Stepper uses your location to track your route on the map and calculate distance and pace during workouts.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Stepper uses the microphone so you can talk to the AI Coach by voice.";
 				INFOPLIST_KEY_NSMotionUsageDescription = "Stepper uses motion data to count your daily steps and detect activity type when Apple Health is unavailable.";

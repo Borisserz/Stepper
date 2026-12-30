@@ -24,14 +24,20 @@ nonisolated enum DistanceUnit: String, Codable, CaseIterable, Identifiable, Send
         LocalizedUnits.distanceSymbol(for: self, locale: locale)
     }
 
-    /// Convert metres → user's preferred unit.
-    func format(meters: Double) -> String {
+    /// Convert metres → user's preferred unit with locale-aware decimal separator.
+    func format(meters: Double, locale: Locale = LocalizedUnits.resolvedAppLocale()) -> String {
+        let value: Double
         switch self {
         case .kilometres:
-            return String(format: "%.2f", meters / 1000.0)
+            value = meters / 1000.0
         case .miles:
-            return String(format: "%.2f", meters / 1609.344)
+            value = meters / 1609.344
         }
+        return value.formatted(
+            .number
+                .precision(.fractionLength(2))
+                .locale(locale)
+        )
     }
 }
 

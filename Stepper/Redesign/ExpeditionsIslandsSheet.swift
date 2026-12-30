@@ -302,6 +302,7 @@ struct ExpeditionsIslandsSheet: View {
                 updateFloatAnimation()
             }
         }
+        .presentationSizing(.page)
     }
 
     private func updateFloatAnimation() {

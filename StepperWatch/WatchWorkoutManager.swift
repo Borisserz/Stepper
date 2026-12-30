@@ -168,12 +168,17 @@ final class WatchWorkoutManager: NSObject {
         }
 
         let endDate = Date()
+        let finishedDuration = activeBuilder.elapsedTime
+        let finishedWorkoutID = activeWorkoutID
+        let finishedActivity = selectedActivity
+        let finishedStartedAt = startedAt
+        elapsedSeconds = finishedDuration
         stopElapsedTimer()
         activeSession.end()
 
         do {
             try await activeBuilder.endCollection(at: endDate)
-            if elapsedSeconds >= 60 {
+            if finishedDuration >= 60 {
                 _ = try await activeBuilder.finishWorkout()
             } else {
                 activeBuilder.discardWorkout()
@@ -185,7 +190,12 @@ final class WatchWorkoutManager: NSObject {
         }
 
         resetSessionState()
-        broadcastWorkoutState(isActive: false)
+        broadcastWorkoutState(
+            isActive: false,
+            workoutID: finishedWorkoutID,
+            activity: finishedActivity,
+            startedAt: finishedStartedAt
+        )
         reloadComplications()
     }
 
@@ -207,13 +217,18 @@ final class WatchWorkoutManager: NSObject {
         wcSession = defaultSession
     }
 
-    private func broadcastWorkoutState(isActive: Bool) {
+    private func broadcastWorkoutState(
+        isActive: Bool,
+        workoutID: UUID? = nil,
+        activity: WatchWorkoutActivity? = nil,
+        startedAt: Date? = nil
+    ) {
         guard let wcSession, wcSession.activationState == .activated else { return }
         let payload = WatchSessionPolicy.makeWorkoutStatePayload(
             isActive: isActive,
-            workoutID: activeWorkoutID,
-            activity: selectedActivity,
-            startedAt: startedAt
+            workoutID: workoutID ?? activeWorkoutID,
+            activity: activity ?? selectedActivity,
+            startedAt: startedAt ?? self.startedAt
         )
         try? wcSession.updateApplicationContext(payload)
         if wcSession.isReachable {

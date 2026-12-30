@@ -252,10 +252,13 @@ struct WidgetsSetupGuideSheet: View {
                         .rotationEffect(.degrees(-90))
                         .frame(width: 54, height: 54)
                 }
-                Text(snapshot.compactStepsLabel)
+                Text(snapshot.compactStepsLabel(locale: locale))
                     .font(.caption2.weight(.heavy))
                     .fontDesign(.rounded)
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.68)
+                    .padding(.horizontal, 6)
                     .foregroundStyle(.white)
             }
 

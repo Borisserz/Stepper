@@ -41,7 +41,7 @@ enum LegalSheetKind: String, Identifiable {
         case .terms: path = "terms-of-service.html"
         case .support: path = "support.html"
         }
-        return URL(string: "https://borisserzhanovich.github.io/Stepper/\(path)")
+        return URL(string: "https://borisserz.github.io/Stepper/\(path)")
     }
 }
 
@@ -111,7 +111,7 @@ struct LegalSheet: View {
                 locale: locale,
                 defaultValue: "Read the latest version at %@."
             ),
-            kind.hostedURL?.absoluteString ?? "https://borisserzhanovich.github.io/Stepper/"
+            kind.hostedURL?.absoluteString ?? "https://borisserz.github.io/Stepper/"
         )
         return [.paragraph(id: 0, text: fallback)]
     }

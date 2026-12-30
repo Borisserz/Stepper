@@ -104,19 +104,59 @@ final class EcosystemSyncManager: EcosystemSyncing {
     private(set) var workoutTrackerCaloriesToday: Int = 0
     private(set) var sharedWaterLitersToday: Double?
     private(set) var workoutTrackerWidgetSummary: WorkoutTrackerWidgetSummary?
+    private(set) var widgetReloadCount: Int = 0
+
+    /// Optional hook invoked whenever `stepper_widget_snapshot_v1` updates (e.g. Watch sync).
+    @ObservationIgnored var onWidgetSnapshotUpdated: ((StepperWidgetSnapshot) -> Void)?
 
     @ObservationIgnored private let injectedEcosystemDefaults: UserDefaults?
     @ObservationIgnored private let injectedStepperDefaults: UserDefaults?
     @ObservationIgnored private let standardDefaults: UserDefaults
+    @ObservationIgnored private let minWidgetReloadInterval: TimeInterval
+    @ObservationIgnored private var lastReloadedWidgetSignature: WidgetReloadSignature?
+    @ObservationIgnored private var lastWidgetReloadAt: Date = .distantPast
+
+    private struct WidgetReloadSignature: Equatable {
+        let dateKey: String
+        let todaySteps: Int
+        let stepGoal: Int
+        let todayDistanceMetersRounded: Int
+        let todayActiveCalories: Int
+        let streakDays: Int
+        let last7Days: [StepperWidgetSnapshot.DailyStepPoint]
+        let activeIslandID: String
+        let distanceUnitRaw: String
+
+        init(_ snapshot: StepperWidgetSnapshot) {
+            self.dateKey = snapshot.dateKey
+            self.todaySteps = snapshot.todaySteps
+            self.stepGoal = snapshot.stepGoal
+            self.todayDistanceMetersRounded = Int(snapshot.todayDistanceMeters.rounded())
+            self.todayActiveCalories = snapshot.todayActiveCalories
+            self.streakDays = snapshot.streakDays
+            self.last7Days = snapshot.last7Days
+            self.activeIslandID = snapshot.activeIslandID
+            self.distanceUnitRaw = snapshot.distanceUnitRaw
+        }
+
+        func hasConfigChange(from previous: WidgetReloadSignature) -> Bool {
+            stepGoal != previous.stepGoal
+                || distanceUnitRaw != previous.distanceUnitRaw
+                || activeIslandID != previous.activeIslandID
+                || dateKey != previous.dateKey
+        }
+    }
 
     init(
         ecosystemDefaults: UserDefaults? = UserDefaults(suiteName: EcosystemSyncManager.ecosystemSuiteName),
         stepperDefaults: UserDefaults? = UserDefaults(suiteName: EcosystemSyncManager.stepperSuiteName),
-        standardDefaults: UserDefaults = .standard
+        standardDefaults: UserDefaults = .standard,
+        minWidgetReloadInterval: TimeInterval = 60.0
     ) {
         self.injectedEcosystemDefaults = ecosystemDefaults
         self.injectedStepperDefaults = stepperDefaults
         self.standardDefaults = standardDefaults
+        self.minWidgetReloadInterval = minWidgetReloadInterval
     }
 
     // MARK: - Date Key Formatting (delegated to shared EcosystemReadHelper)
@@ -213,7 +253,8 @@ final class EcosystemSyncManager: EcosystemSyncing {
             ownDefaults.set(encoded, forKey: Self.widgetSnapshotKey)
         }
 
-        reloadWidgets()
+        onWidgetSnapshotUpdated?(widgetSnapshot)
+        reloadWidgetsIfNeeded(for: widgetSnapshot, now: Date())
     }
 
     /// Recomputes Stepper's GPS workout aggregates for `date` from SwiftData and updates
@@ -267,9 +308,9 @@ final class EcosystemSyncManager: EcosystemSyncing {
             if let encoded = try? JSONEncoder().encode(refreshed) {
                 ownDefaults.set(encoded, forKey: Self.widgetSnapshotKey)
             }
+            onWidgetSnapshotUpdated?(refreshed)
+            reloadWidgetsIfNeeded(for: refreshed, now: Date())
         }
-
-        reloadWidgets()
     }
 
     func readStepperActivityPayload(
@@ -347,7 +388,9 @@ final class EcosystemSyncManager: EcosystemSyncing {
         workoutTrackerCaloriesToday = 0
         sharedWaterLitersToday = nil
         workoutTrackerWidgetSummary = nil
-        reloadWidgets()
+        lastReloadedWidgetSignature = nil
+        lastWidgetReloadAt = .distantPast
+        reloadWidgets(force: true)
     }
 
     // MARK: - Internals
@@ -423,7 +466,21 @@ final class EcosystemSyncManager: EcosystemSyncing {
         }
     }
 
-    private func reloadWidgets() {
+    private func reloadWidgetsIfNeeded(for snapshot: StepperWidgetSnapshot, now: Date) {
+        let signature = WidgetReloadSignature(snapshot)
+        guard signature != lastReloadedWidgetSignature else { return }
+        let isConfigChange = lastReloadedWidgetSignature.map { signature.hasConfigChange(from: $0) } ?? true
+        guard isConfigChange || now.timeIntervalSince(lastWidgetReloadAt) >= minWidgetReloadInterval else {
+            return
+        }
+        lastReloadedWidgetSignature = signature
+        lastWidgetReloadAt = now
+        reloadWidgets(force: true)
+    }
+
+    private func reloadWidgets(force: Bool = false) {
+        guard force else { return }
+        widgetReloadCount += 1
         #if canImport(WidgetKit)
         WidgetCenter.shared.reloadTimelines(ofKind: Self.stepsWidgetKind)
         #endif

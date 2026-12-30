@@ -18,15 +18,22 @@ final class PedometerService {
     private(set) var floorsAscended: Int?
     private(set) var isActive: Bool = false
 
+    @ObservationIgnored var onBeforeDayChangeReset: (() -> Void)?
+
     @ObservationIgnored private let provider: any PedometerProviding
+    @ObservationIgnored private let notificationCenter: NotificationCenter
     @ObservationIgnored private var streamTask: Task<Void, Never>?
     @ObservationIgnored private var dayChangeTask: Task<Void, Never>?
 
     var isAvailable: Bool { provider.isStepCountingAvailable }
     var authorizationStatus: CMAuthorizationStatus { provider.authorizationStatus }
 
-    init(provider: any PedometerProviding = LivePedometerProvider()) {
+    init(
+        provider: any PedometerProviding = LivePedometerProvider(),
+        notificationCenter: NotificationCenter = .default
+    ) {
         self.provider = provider
+        self.notificationCenter = notificationCenter
     }
 
     func startLiveUpdates() {
@@ -66,9 +73,11 @@ final class PedometerService {
 
     private func observeMidnightRollover() {
         dayChangeTask?.cancel()
+        let center = notificationCenter
         dayChangeTask = Task { @MainActor [weak self] in
-            for await _ in NotificationCenter.default.notifications(named: .NSCalendarDayChanged) {
+            for await _ in center.notifications(named: .NSCalendarDayChanged) {
                 guard let self, !Task.isCancelled, self.isActive else { break }
+                self.onBeforeDayChangeReset?()
                 self.liveTodaySteps = 0
                 self.currentCadence = nil
                 self.floorsAscended = nil

@@ -522,48 +522,66 @@ struct ProgressAnalyticsView: View {
                 .buttonStyle(.plain)
             }
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
+            if horizontalSizeClass == .regular {
+                LazyVGrid(
+                    columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 4),
+                    spacing: 14
+                ) {
                     ForEach(ExpeditionIsland.all) { island in
-                        Button {
-                            StepperHaptics.impact(.light)
-                            activeIslandID = island.id
-                            showExpeditionsSheet = true
-                        } label: {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Image(island.imageName)
-                                    .resizable()
-                                    .scaledToFill()
-                                    .frame(width: 152, height: 108)
-                                    .clipShape(.rect(cornerRadius: 18))
-                                    .accessibilityHidden(true)
-
-                                Text(island.titleKey)
-                                    .font(.footnote.weight(.bold))
-                                    .fontDesign(.rounded)
-                                    .foregroundStyle(p.primaryText)
-                                    .lineLimit(1)
-
-                                HStack(spacing: 4) {
-                                    Text(LocalizedUnits.distance(meters: island.totalKm * 1000, unit: settings.distanceUnit, locale: locale))
-                                    Text("·")
-                                    Text(island.badgeKey)
-                                }
-                                .font(.caption)
-                                .monospacedDigit()
-                                .foregroundStyle(p.secondaryText)
-                                .lineLimit(1)
-                            }
-                            .frame(width: 152)
-                            .padding(8)
-                            .background(p.cardSurface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(p.cardBorder, lineWidth: 1))
+                        expeditionCardButton(island, fillWidth: true, palette: p)
+                    }
+                }
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 12) {
+                        ForEach(ExpeditionIsland.all) { island in
+                            expeditionCardButton(island, fillWidth: false, palette: p)
                         }
-                        .buttonStyle(.plain)
                     }
                 }
             }
         }
+    }
+
+    private func expeditionCardButton(_ island: ExpeditionIsland, fillWidth: Bool, palette p: StepperPalette) -> some View {
+        Button {
+            StepperHaptics.impact(.light)
+            activeIslandID = island.id
+            showExpeditionsSheet = true
+        } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                Image(island.imageName)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(maxWidth: fillWidth ? .infinity : 152)
+                    .frame(height: 108)
+                    .clipped()
+                    .clipShape(.rect(cornerRadius: 18))
+                    .accessibilityHidden(true)
+
+                Text(island.titleKey)
+                    .font(.footnote.weight(.bold))
+                    .fontDesign(.rounded)
+                    .foregroundStyle(p.primaryText)
+                    .lineLimit(1)
+
+                HStack(spacing: 4) {
+                    Text(LocalizedUnits.distance(meters: island.totalKm * 1000, unit: settings.distanceUnit, locale: locale))
+                    Text("·")
+                    Text(island.badgeKey)
+                }
+                .font(.caption)
+                .monospacedDigit()
+                .foregroundStyle(p.secondaryText)
+                .lineLimit(1)
+            }
+            .frame(maxWidth: fillWidth ? .infinity : nil, alignment: .leading)
+            .frame(width: fillWidth ? nil : 152)
+            .padding(8)
+            .background(p.cardSurface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(p.cardBorder, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
     }
 
     private func summaryTile(

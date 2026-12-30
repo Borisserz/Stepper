@@ -51,23 +51,6 @@ private enum Stepper3DSceneHelpers {
         ambientNode.light?.intensity = isCharacter ? 440 : 340
         scene.rootNode.addChildNode(ambientNode)
     }
-
-    static func setLoopingAnimations(on node: SCNNode, playing: Bool) {
-        for key in node.animationKeys {
-            if let player = node.animationPlayer(forKey: key) {
-                player.animation.repeatCount = .infinity
-                player.animation.usesSceneTimeBase = false
-                if playing {
-                    player.play()
-                } else {
-                    player.stop()
-                }
-            }
-        }
-        for child in node.childNodes {
-            setLoopingAnimations(on: child, playing: playing)
-        }
-    }
 }
 
 // MARK: - 3D Running Sneaker Stage
@@ -88,6 +71,7 @@ struct Sneaker3DView: View {
     var onTap: (() -> Void)?
 
     @State private var loadFailed = false
+    @State private var isLoaded = false
     @State private var accessibilityHopCount = 0
 
     private var shouldAnimate: Bool {
@@ -98,14 +82,29 @@ struct Sneaker3DView: View {
         if loadFailed {
             fallbackView
         } else {
-            SneakerSCNRepresentable(
-                mode: mode,
-                hopTrigger: hopTrigger + accessibilityHopCount,
-                isForegroundActive: scenePhase == .active && isVisible,
-                reduceMotion: reduceMotion,
-                onTap: onTap,
-                onLoadFailure: { loadFailed = true }
-            )
+            ZStack {
+                if !isLoaded {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(StepperPalette.coral.opacity(0.65))
+                        .accessibilityHidden(true)
+                }
+
+                SneakerSCNRepresentable(
+                    mode: mode,
+                    hopTrigger: hopTrigger + accessibilityHopCount,
+                    isForegroundActive: scenePhase == .active && isVisible,
+                    reduceMotion: reduceMotion,
+                    onTap: onTap,
+                    onLoaded: {
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            isLoaded = true
+                        }
+                    },
+                    onLoadFailure: { loadFailed = true }
+                )
+                .opacity(isLoaded ? 1 : 0)
+            }
             .accessibilityLabel(Text("sneaker3d.accessibility"))
             .accessibilityHint(mode == .hero ? Text("sneaker3d.accessibility.hint") : Text(""))
             .accessibilityAddTraits(mode == .hero ? .isButton : [])
@@ -170,6 +169,7 @@ private struct SneakerSCNRepresentable: UIViewRepresentable {
     let isForegroundActive: Bool
     let reduceMotion: Bool
     let onTap: (() -> Void)?
+    let onLoaded: () -> Void
     let onLoadFailure: () -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -226,7 +226,7 @@ private struct SneakerSCNRepresentable: UIViewRepresentable {
         view.scene = scene
         view.delegate = context.coordinator
 
-        context.coordinator.startAssetLoad(onFailure: onLoadFailure)
+        context.coordinator.startAssetLoad(onLoaded: onLoaded, onFailure: onLoadFailure)
         return view
     }
 
@@ -271,7 +271,7 @@ private struct SneakerSCNRepresentable: UIViewRepresentable {
         }
 
         @MainActor
-        func startAssetLoad(onFailure: @escaping () -> Void) {
+        func startAssetLoad(onLoaded: @escaping () -> Void, onFailure: @escaping () -> Void) {
             loadTask?.cancel()
             loadTask = Task { @MainActor [weak self] in
                 let loaded = await Stepper3DAssetCache.shared.clonedNode(
@@ -287,6 +287,7 @@ private struct SneakerSCNRepresentable: UIViewRepresentable {
                 if let pivot = self.pivotBox.withLock({ $0?.node }) {
                     pivot.addChildNode(loaded.node)
                     self.scnView?.setNeedsDisplay()
+                    onLoaded()
                 }
             }
         }
@@ -439,6 +440,7 @@ struct MaxMascot3DView: View {
     var isVisible: Bool = true
 
     @State private var loadFailed = false
+    @State private var isLoaded = false
 
     var body: some View {
         if loadFailed {
@@ -452,13 +454,28 @@ struct MaxMascot3DView: View {
             }
             .accessibilityHidden(true)
         } else {
-            MaxMascotSCNRepresentable(
-                pose: pose,
-                interactive: interactive,
-                isForegroundActive: scenePhase == .active && isVisible,
-                reduceMotion: reduceMotion,
-                onLoadFailure: { loadFailed = true }
-            )
+            ZStack {
+                if !isLoaded {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(StepperPalette.coral.opacity(0.65))
+                        .accessibilityHidden(true)
+                }
+
+                MaxMascotSCNRepresentable(
+                    pose: pose,
+                    interactive: interactive,
+                    isForegroundActive: scenePhase == .active && isVisible,
+                    reduceMotion: reduceMotion,
+                    onLoaded: {
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            isLoaded = true
+                        }
+                    },
+                    onLoadFailure: { loadFailed = true }
+                )
+                .opacity(isLoaded ? 1 : 0)
+            }
             .accessibilityHidden(true)
         }
     }
@@ -477,6 +494,7 @@ private struct MaxMascotSCNRepresentable: UIViewRepresentable {
     let interactive: Bool
     let isForegroundActive: Bool
     let reduceMotion: Bool
+    let onLoaded: () -> Void
     let onLoadFailure: () -> Void
 
     func makeCoordinator() -> Coordinator {
@@ -525,7 +543,7 @@ private struct MaxMascotSCNRepresentable: UIViewRepresentable {
         view.scene = scene
         view.delegate = context.coordinator
 
-        context.coordinator.startAssetLoad(onFailure: onLoadFailure)
+        context.coordinator.startAssetLoad(onLoaded: onLoaded, onFailure: onLoadFailure)
         return view
     }
 
@@ -562,7 +580,7 @@ private struct MaxMascotSCNRepresentable: UIViewRepresentable {
         }
 
         @MainActor
-        func startAssetLoad(onFailure: @escaping () -> Void) {
+        func startAssetLoad(onLoaded: @escaping () -> Void, onFailure: @escaping () -> Void) {
             loadTask?.cancel()
             let assetName = pose.rawValue
             loadTask = Task { @MainActor [weak self] in
@@ -577,9 +595,9 @@ private struct MaxMascotSCNRepresentable: UIViewRepresentable {
                     return
                 }
                 if let pivot = self.pivotBox.withLock({ $0?.node }) {
-                    Stepper3DSceneHelpers.setLoopingAnimations(on: loaded.node, playing: !self.reduceMotion)
                     pivot.addChildNode(loaded.node)
                     self.scnView?.setNeedsDisplay()
+                    onLoaded()
                 }
             }
         }
@@ -591,10 +609,6 @@ private struct MaxMascotSCNRepresentable: UIViewRepresentable {
             let dragging = renderState.withLock { $0.isDragging }
             let shouldPlay = foregroundActive && (!reduceMotion || dragging)
             renderState.withLock { $0.isPaused = !shouldPlay }
-
-            if let pivot = pivotBox.withLock({ $0?.node }) {
-                Stepper3DSceneHelpers.setLoopingAnimations(on: pivot, playing: foregroundActive && !reduceMotion)
-            }
 
             guard let view = scnView else { return }
             if shouldPlay {
@@ -663,8 +677,9 @@ private struct MaxMascotSCNRepresentable: UIViewRepresentable {
                     state.yaw += state.velYaw
                 }
                 state.hopEnergy *= 0.87
+                let breatheY = sin(t * 2.1) * 0.018
                 let aliveSway = sin(t * 1.15) * 0.14
-                return (SCNVector3(0, state.hopEnergy * 0.16, 0), SCNVector3(0, state.yaw + aliveSway, 0))
+                return (SCNVector3(0, breatheY + state.hopEnergy * 0.16, 0), SCNVector3(0, state.yaw + aliveSway, 0))
             }
 
             if let (pos, euler) = transform {

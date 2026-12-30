@@ -84,6 +84,7 @@ struct RootRouterView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppRouter.self) private var router
     @Environment(AccountManager.self) private var account
+    @Environment(WorkoutRecorder.self) private var recorder
     @Environment(\.modelContext) private var modelContext
 
     var body: some View {
@@ -120,6 +121,9 @@ struct RootRouterView: View {
         }
         .onChange(of: account.isSignedIn) { _, signedIn in
             if !signedIn && router.flowState != .auth {
+                if recorder.state != .idle {
+                    recorder.discard(in: modelContext)
+                }
                 LocalDataPurger.purgeWorkouts(in: modelContext)
                 if reduceMotion {
                     router.handleSignOut()

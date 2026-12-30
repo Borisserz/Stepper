@@ -1065,6 +1065,23 @@
         }
       }
     },
+    "auth.delete.finalizationPending": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloud data was removed, but final account deletion could not finish. Please try deleting your account again."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Данные в облаке удалены, но завершить удаление аккаунта не удалось. Пожалуйста, повторите попытку."
+          }
+        }
+      }
+    },
     "auth.delete.requiresRecentLogin": {
       "extractionState": "manual",
       "localizations": {
@@ -1625,7 +1642,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Цель взята"
+            "value": "Цель выполнена"
           }
         }
       }
@@ -3489,7 +3506,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Steps, distance and heart-rate are read-only without Health."
+            "value": "Steps, distance, and heart rate are unavailable without Apple Health."
           }
         },
         "ru": {
@@ -3733,7 +3750,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Не выполнен вход"
+            "value": "Без входа"
           }
         }
       }
@@ -3860,13 +3877,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "For your security, Apple requires a fresh Sign in with Apple before permanently deleting your Stepper account and cloud workouts."
+            "value": "For your security, Apple requires a fresh Sign in with Apple before deleting your Stepper account, cloud workouts, and shared Sign in with Apple login used across FoodTracker, WorkoutTracker, FitRPG, and Yoga Coach. Their app data stays in the cloud, but you will lose login access to it with the deleted account."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "В целях безопасности Apple требует повторный вход через Apple ID перед безвозвратным удалением аккаунта Stepper и облачных тренировок."
+            "value": "В целях безопасности Apple требует повторный вход через Apple ID перед удалением аккаунта Stepper, облачных тренировок и общего входа для FoodTracker, WorkoutTracker, FitRPG и Yoga Coach. Данные этих приложений останутся в облаке, но доступ по удалённому аккаунту пропадёт."
           }
         }
       }

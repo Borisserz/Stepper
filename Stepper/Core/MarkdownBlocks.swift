@@ -56,7 +56,7 @@ nonisolated enum MarkdownBlocksParser: Sendable {
 
         func flushParagraph() {
             guard !paragraphBuffer.isEmpty else { return }
-            let joined = paragraphBuffer.joined(separator: " ")
+            let joined = paragraphBuffer.joined()
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             paragraphBuffer.removeAll(keepingCapacity: true)
             if !joined.isEmpty {
@@ -66,6 +66,7 @@ nonisolated enum MarkdownBlocksParser: Sendable {
         }
 
         for rawLine in lines {
+            let hasHardBreak = rawLine.hasSuffix("  ")
             let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
 
             if trimmed.isEmpty {
@@ -101,7 +102,8 @@ nonisolated enum MarkdownBlocksParser: Sendable {
                 continue
             }
 
-            paragraphBuffer.append(trimmed)
+            let separator = paragraphBuffer.isEmpty ? "" : (paragraphBuffer.last?.hasSuffix("\n") == true ? "" : " ")
+            paragraphBuffer.append("\(separator)\(trimmed)\(hasHardBreak ? "\n" : "")")
         }
 
         flushParagraph()

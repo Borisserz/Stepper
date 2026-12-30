@@ -48,6 +48,10 @@ final class AccountManager {
     /// Set when Firebase requires fresh Sign in with Apple re-authentication to complete deletion.
     var needsReauthForDeletion: Bool = false
 
+    /// Set when cloud deletion / Apple token revocation succeeded but Firebase Auth deletion failed,
+    /// so the user must retry to finish removing the account.
+    var needsDeletionFinalization: Bool = false
+
     struct CloudDeletionActions {
         var requiresCloudDelete: @MainActor () -> Bool
         var hasRecentLogin: @MainActor () -> Bool
@@ -72,6 +76,7 @@ final class AccountManager {
     @ObservationIgnored private let liveActivity: WorkoutLiveActivityController?
     @ObservationIgnored private let notifications: StepperNotificationManager?
     @ObservationIgnored private let cloudDeletionActions: CloudDeletionActions?
+    @ObservationIgnored var onBeforePurge: (@MainActor () -> Void)?
 
     private static let appleAuthCodeMaxAgeSeconds: TimeInterval = 240
     private static let recentLoginMaxAgeSeconds: TimeInterval = 240
@@ -104,7 +109,8 @@ final class AccountManager {
         settings: SettingsStore? = nil,
         liveActivity: WorkoutLiveActivityController? = nil,
         notifications: StepperNotificationManager? = nil,
-        cloudDeletionActions: CloudDeletionActions? = nil
+        cloudDeletionActions: CloudDeletionActions? = nil,
+        onBeforePurge: (@MainActor () -> Void)? = nil
     ) {
         self.defaults = defaults
         self.keychain = keychain
@@ -116,6 +122,7 @@ final class AccountManager {
         self.liveActivity = liveActivity
         self.notifications = notifications
         self.cloudDeletionActions = cloudDeletionActions
+        self.onBeforePurge = onBeforePurge
         self.account = Self.loadAndMigrateLegacySnapshot(
             keychain: keychain,
             defaults: defaults,
@@ -275,6 +282,7 @@ final class AccountManager {
     // MARK: - Sign out / Bulletproof Account Deletion (Guideline 5.1.1(v))
 
     func signOut() {
+        onBeforePurge?()
         FirebaseAuthBridge.signOut()
         (cloudSync as? FirestoreSyncService)?.clearPendingOutbox()
         ecosystemSync?.clearStepperEcosystemState()
@@ -289,6 +297,7 @@ final class AccountManager {
         recentAppleAuthCodeDate = nil
         lastAppleAuthDate = nil
         needsReauthForDeletion = false
+        needsDeletionFinalization = false
         account = nil
         lastError = nil
     }
@@ -316,24 +325,40 @@ final class AccountManager {
                 return false
             }
 
+            var didCompleteCloudWipeAndRevoke = needsDeletionFinalization
             do {
-                // Step 1: Wipe Stepper-owned cloud subcollections first so a failed wipe
-                // never leaves an Apple authorization token prematurely revoked.
-                try await actions.deleteCloudData()
+                if !needsDeletionFinalization {
+                    // Step 1: Wipe Stepper-owned cloud subcollections first so a failed wipe
+                    // never leaves an Apple authorization token prematurely revoked.
+                    try await actions.deleteCloudData()
 
-                // Step 2: Revoke Apple token immediately before Auth deletion (avoiding
-                // post-delete Firebase SDK deadlock).
-                if let authCode = freshAppleAuthorizationCode() {
-                    try await actions.revokeAppleToken(authCode)
+                    // Step 2: Revoke Apple token immediately before Auth deletion (avoiding
+                    // post-delete Firebase SDK deadlock).
+                    if let authCode = freshAppleAuthorizationCode() {
+                        try await actions.revokeAppleToken(authCode)
+                        recentAppleAuthCode = nil
+                        recentAppleAuthCodeDate = nil
+                    }
+                    didCompleteCloudWipeAndRevoke = true
                 }
 
                 // Step 3: Delete the Firebase Auth user record.
                 try await actions.deleteAuthUser()
                 recentAppleAuthCode = nil
                 recentAppleAuthCodeDate = nil
+                needsDeletionFinalization = false
             } catch {
+                if didCompleteCloudWipeAndRevoke {
+                    needsDeletionFinalization = true
+                }
                 if actions.isRequiresRecentLoginError(error) {
                     markRequiresRecentLogin()
+                } else if didCompleteCloudWipeAndRevoke {
+                    lastError = LocalizedUnits.localized(
+                        "auth.delete.finalizationPending",
+                        locale: LocalizedUnits.resolvedAppLocale(defaults: defaults),
+                        defaultValue: "Cloud data was removed, but final account deletion could not finish. Please try deleting your account again."
+                    )
                 } else {
                     lastError = error.localizedDescription
                 }
@@ -341,7 +366,8 @@ final class AccountManager {
             }
         }
 
-        // Cloud deletion succeeded (or guest mode): atomically purge all local Stepper data.
+        // Cloud deletion succeeded (or guest mode): stop active recording before purging SwiftData.
+        onBeforePurge?()
         if let modelContext {
             purgeSwiftDataWorkouts(in: modelContext)
         }
@@ -368,6 +394,7 @@ final class AccountManager {
         recentAppleAuthCodeDate = nil
         lastAppleAuthDate = nil
         needsReauthForDeletion = false
+        needsDeletionFinalization = false
         account = nil
         lastError = nil
         return true
