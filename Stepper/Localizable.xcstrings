@@ -7730,6 +7730,22 @@
           }
         }
       }
+    },
+    "ecosystem.action.getApp": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App Store"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App Store"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

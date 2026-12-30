@@ -184,12 +184,23 @@ struct ConnectedEcosystemCard: View {
                 }
                 .buttonStyle(.plain)
             } else {
-                Text("ecosystem.status.notInstalled")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(p.secondaryText)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
+                Button {
+                    StepperHaptics.impact(.light)
+                    SisterAppsCatalog.open(app)
+                } label: {
+                    HStack(spacing: 4) {
+                        Text("ecosystem.action.getApp")
+                        Image(systemName: "arrow.up.right")
+                            .font(.caption2.weight(.bold))
+                    }
+                    .font(.caption.weight(.bold))
+                    .fontDesign(.rounded)
+                    .foregroundStyle(p.primaryText)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 44)
                     .background(p.subtleSurface, in: Capsule())
+                }
+                .buttonStyle(.plain)
             }
         }
         .padding(.horizontal, 10)

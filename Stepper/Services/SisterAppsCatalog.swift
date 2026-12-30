@@ -16,6 +16,7 @@ struct SisterAppInfo: Identifiable {
     let iconName: String
     let accentColor: Color
     let urlScheme: String
+    let appStoreURL: URL
 
     var launchURL: URL? {
         URL(string: "\(urlScheme)://")
@@ -29,7 +30,8 @@ enum SisterAppsCatalog {
         subtitleKey: "ecosystem.app.workoutTracker.subtitle",
         iconName: "dumbbell.fill",
         accentColor: StepperPalette.wayfinderBlue,
-        urlScheme: "workouttracker"
+        urlScheme: "workouttracker",
+        appStoreURL: URL(string: "https://apps.apple.com/app/id6774895106")!
     )
 
     static let foodTracker = SisterAppInfo(
@@ -38,7 +40,8 @@ enum SisterAppsCatalog {
         subtitleKey: "ecosystem.app.foodTracker.subtitle",
         iconName: "fork.knife.circle.fill",
         accentColor: StepperPalette.emerald,
-        urlScheme: "foodtracker"
+        urlScheme: "foodtracker",
+        appStoreURL: URL(string: "https://apps.apple.com/app/id6778506345")!
     )
 
     static let all: [SisterAppInfo] = [workoutTracker, foodTracker]
@@ -51,7 +54,10 @@ enum SisterAppsCatalog {
 
     @MainActor
     static func open(_ app: SisterAppInfo) {
-        guard let url = app.launchURL else { return }
-        UIApplication.shared.open(url)
+        if isInstalled(app), let url = app.launchURL {
+            UIApplication.shared.open(url)
+        } else {
+            UIApplication.shared.open(app.appStoreURL)
+        }
     }
 }

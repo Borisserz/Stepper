@@ -67,45 +67,61 @@ struct TodayDashboardView: View {
             ZStack {
                 p.canvas.ignoresSafeArea()
 
-                ScrollView(showsIndicators: false) {
-                    VStack(spacing: 16) {
-                        permissionBanners
+                ScrollViewReader { scrollProxy in
+                    ScrollView(showsIndicators: false) {
+                        VStack(spacing: 16) {
+                            permissionBanners
 
-                        if horizontalSizeClass == .regular {
-                            HStack(alignment: .top, spacing: 18) {
-                                VStack(spacing: 16) {
-                                    heroKineticCard(palette: p)
-                                    expeditionPortalButton(palette: p)
-                                    quickActionsRow(palette: p)
-                                }
-                                .frame(maxWidth: .infinity)
+                            if horizontalSizeClass == .regular {
+                                HStack(alignment: .top, spacing: 18) {
+                                    VStack(spacing: 16) {
+                                        heroKineticCard(palette: p)
+                                        expeditionPortalButton(palette: p)
+                                        quickActionsRow(palette: p)
+                                    }
+                                    .frame(maxWidth: .infinity)
 
-                                VStack(spacing: 16) {
-                                    maxGuideCard
-                                    streakCard(palette: p)
+                                    VStack(spacing: 16) {
+                                        maxGuideCard
+                                        streakCard(palette: p)
+                                    }
+                                    .frame(maxWidth: .infinity)
                                 }
-                                .frame(maxWidth: .infinity)
+
+                                ConnectedEcosystemCard()
+                                    .id("stepper_ecosystem_card")
+                            } else {
+                                heroKineticCard(palette: p)
+                                maxGuideCard
+                                streakCard(palette: p)
+                                expeditionPortalButton(palette: p)
+                                quickActionsRow(palette: p)
+                                ConnectedEcosystemCard()
+                                    .id("stepper_ecosystem_card")
                             }
-
-                            ConnectedEcosystemCard()
-                        } else {
-                            heroKineticCard(palette: p)
-                            maxGuideCard
-                            streakCard(palette: p)
-                            expeditionPortalButton(palette: p)
-                            quickActionsRow(palette: p)
-                            ConnectedEcosystemCard()
                         }
+                        .frame(maxWidth: 940)
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 8)
+                        .padding(.bottom, 28)
                     }
-                    .frame(maxWidth: 940)
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
-                    .padding(.bottom, 28)
-                }
-                .refreshable {
-                    await health.refreshAll(context: modelContext)
-                    ecosystemSync.refreshEcosystemReadState()
+                    .onAppear {
+                        #if DEBUG
+                        if ProcessInfo.processInfo.arguments.contains("-stepperDebugScrollEcosystem") {
+                            ecosystemSync.refreshEcosystemReadState()
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                                withAnimation(.easeOut(duration: 0.2)) {
+                                    scrollProxy.scrollTo("stepper_ecosystem_card", anchor: .center)
+                                }
+                            }
+                        }
+                        #endif
+                    }
+                    .refreshable {
+                        await health.refreshAll(context: modelContext)
+                        ecosystemSync.refreshEcosystemReadState()
+                    }
                 }
             }
             .navigationTitle(Text("tab.today"))
