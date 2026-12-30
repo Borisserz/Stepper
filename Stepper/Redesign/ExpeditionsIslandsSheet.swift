@@ -23,6 +23,20 @@ struct ExpeditionIsland: Identifiable, Equatable {
         lhs.id == rhs.id
     }
 
+    static func formatDistanceValue(meters: Double, unit: DistanceUnit, locale: Locale) -> String {
+        let value = unit == .kilometres ? (meters / 1000.0) : (meters / 1609.344)
+        let isWhole = abs(value - value.rounded()) < 0.005
+        return value.formatted(
+            .number
+                .precision(.fractionLength(isWhole ? 0 : 2))
+                .locale(locale)
+        )
+    }
+
+    static func formatDistance(meters: Double, unit: DistanceUnit, locale: Locale) -> String {
+        "\(formatDistanceValue(meters: meters, unit: unit, locale: locale)) \(unit.symbol(locale: locale))"
+    }
+
     static let all: [ExpeditionIsland] = [
         ExpeditionIsland(
             id: "kyoto",
@@ -195,13 +209,13 @@ struct ExpeditionsIslandsSheet: View {
 
                             VStack(spacing: 8) {
                                 HStack {
-                                    Text("expedition.walked \(settings.distanceUnit.format(meters: walkedMeters)) \(settings.distanceUnit.symbol(locale: locale))")
+                                    Text("expedition.walked \(ExpeditionIsland.formatDistanceValue(meters: walkedMeters, unit: settings.distanceUnit, locale: locale)) \(settings.distanceUnit.symbol(locale: locale))")
                                         .font(.footnote.weight(.bold))
                                         .fontDesign(.rounded)
                                         .monospacedDigit()
                                         .foregroundStyle(island.accentColor)
                                     Spacer()
-                                    Text("expedition.goal \(settings.distanceUnit.format(meters: totalMeters)) \(settings.distanceUnit.symbol(locale: locale))")
+                                    Text("expedition.goal \(ExpeditionIsland.formatDistanceValue(meters: totalMeters, unit: settings.distanceUnit, locale: locale)) \(settings.distanceUnit.symbol(locale: locale))")
                                         .font(.footnote.weight(.semibold))
                                         .fontDesign(.rounded)
                                         .monospacedDigit()
@@ -259,7 +273,7 @@ struct ExpeditionsIslandsSheet: View {
                                                 .foregroundStyle(p.primaryText)
                                                 .lineLimit(1)
 
-                                            Text(LocalizedUnits.distance(meters: item.totalKm * 1000, unit: settings.distanceUnit, locale: locale))
+                                            Text(ExpeditionIsland.formatDistance(meters: item.totalKm * 1000, unit: settings.distanceUnit, locale: locale))
                                                 .font(.caption.weight(.semibold))
                                                 .monospacedDigit()
                                                 .foregroundStyle(selected ? item.accentColor : p.secondaryText)

@@ -218,7 +218,7 @@ private struct MetricsInputStepView: View {
                         )
                         MetricWheelColumn(
                             headerText: "\(LocalizedUnits.localized("onboarding.metrics.weight", locale: locale, defaultValue: "Weight")), \(LocalizedUnits.weightSymbol(locale: locale))",
-                            range: 35...220,
+                            range: 30...250,
                             selection: $metrics.weight
                         )
                     }

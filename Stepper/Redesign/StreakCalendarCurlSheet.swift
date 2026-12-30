@@ -17,6 +17,7 @@ struct StreakCalendarCurlSheet: View {
     @Environment(\.locale) private var locale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(HealthKitManager.self) private var health
+    @Environment(PedometerService.self) private var pedometer
     @Environment(UserProfileStore.self) private var userProfile
 
     @State private var monthOffset: Int = 0
@@ -286,7 +287,7 @@ struct StreakCalendarCurlSheet: View {
                     if let day = dateOpt {
                         let isToday = (day == todayStart)
                         let steps = isToday
-                            ? (health.todaySteps ?? health.recentDailySteps[day] ?? 0)
+                            ? max(health.todaySteps ?? health.recentDailySteps[day] ?? 0, Double(pedometer.liveTodaySteps))
                             : (health.recentDailySteps[day] ?? 0)
                         let progress = dailyGoal > 0 ? min(1.0, steps / dailyGoal) : 0
                         let metGoal = progress >= 1.0
@@ -301,6 +302,16 @@ struct StreakCalendarCurlSheet: View {
                                     Circle()
                                         .fill(StepperPalette.coralFill)
                                         .frame(width: 36, height: 36)
+                                    Circle()
+                                        .stroke(Color.white.opacity(0.35), lineWidth: 2.2)
+                                        .frame(width: 30, height: 30)
+                                    if progress > 0.02 {
+                                        Circle()
+                                            .trim(from: 0, to: progress)
+                                            .stroke(.white, style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
+                                            .rotationEffect(.degrees(-90))
+                                            .frame(width: 30, height: 30)
+                                    }
                                 } else {
                                     Circle()
                                         .stroke(p.secondaryText.opacity(0.18), lineWidth: 2.5)
@@ -402,6 +413,7 @@ struct DayHourlyBreakdownSheet: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.locale) private var locale
     @Environment(HealthKitManager.self) private var health
+    @Environment(PedometerService.self) private var pedometer
     @Environment(UserProfileStore.self) private var userProfile
 
     let date: Date
@@ -423,7 +435,7 @@ struct DayHourlyBreakdownSheet: View {
         let cal = Calendar.current
         let key = cal.startOfDay(for: date)
         if key == cal.startOfDay(for: Date()) {
-            return Int((health.todaySteps ?? 0).rounded())
+            return max(Int((health.todaySteps ?? 0).rounded()), pedometer.liveTodaySteps)
         }
         return Int((health.recentDailySteps[key] ?? 0).rounded())
     }
@@ -522,8 +534,12 @@ struct DayHourlyBreakdownSheet: View {
                                     }
                                 }
                                 .chartXScale(domain: 0...23)
+                                .chartYScale(domain: .automatic(includesZero: true))
+                                .chartYAxis {
+                                    AxisMarks(position: .leading, values: .automatic(desiredCount: 4))
+                                }
                                 .chartXAxis {
-                                    AxisMarks(values: [0, 6, 12, 18, 23]) { val in
+                                    AxisMarks(values: [0, 6, 12, 18]) { val in
                                         if let hr = val.as(Int.self) {
                                             AxisValueLabel(LocalizedUnits.hourAxisLabel(hour: hr, locale: locale))
                                         }

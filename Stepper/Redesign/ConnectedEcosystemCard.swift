@@ -121,10 +121,10 @@ struct ConnectedEcosystemCard: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 4) {
                 Image(systemName: icon)
-                    .font(.caption2.weight(.bold))
+                    .font(.caption.weight(.bold))
                     .foregroundStyle(accent)
                 Text(labelKey)
-                    .font(.caption2.weight(.semibold))
+                    .font(.caption.weight(.semibold))
                     .foregroundStyle(p.secondaryText)
                     .lineLimit(1)
             }
@@ -185,7 +185,7 @@ struct ConnectedEcosystemCard: View {
                 .buttonStyle(.plain)
             } else {
                 Text("ecosystem.status.notInstalled")
-                    .font(.caption2.weight(.semibold))
+                    .font(.caption.weight(.semibold))
                     .foregroundStyle(p.secondaryText)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)

@@ -325,13 +325,13 @@ struct GuestModeSheet: View {
 
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 12) {
-                            guestOfflineButton(palette: p)
-                            guestSignInButton
+                            guestOfflineButton(palette: p, singleLine: true)
+                            guestSignInButton(singleLine: true)
                         }
 
                         VStack(spacing: 10) {
-                            guestSignInButton
-                            guestOfflineButton(palette: p)
+                            guestSignInButton(singleLine: false)
+                            guestOfflineButton(palette: p, singleLine: false)
                         }
                     }
                     .padding(.top, 4)
@@ -341,7 +341,7 @@ struct GuestModeSheet: View {
         }
     }
 
-    private func guestOfflineButton(palette p: StepperPalette) -> some View {
+    private func guestOfflineButton(palette p: StepperPalette, singleLine: Bool) -> some View {
         Button {
             StepperHaptics.impact(.light)
             onStayGuest()
@@ -350,7 +350,8 @@ struct GuestModeSheet: View {
                 .font(.subheadline.weight(.bold))
                 .fontDesign(.rounded)
                 .foregroundStyle(p.primaryText)
-                .fixedSize(horizontal: false, vertical: true)
+                .lineLimit(singleLine ? 1 : nil)
+                .fixedSize(horizontal: singleLine, vertical: !singleLine)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 12)
                 .frame(maxWidth: .infinity)
@@ -360,7 +361,7 @@ struct GuestModeSheet: View {
         .buttonStyle(.plain)
     }
 
-    private var guestSignInButton: some View {
+    private func guestSignInButton(singleLine: Bool) -> some View {
         Button {
             StepperHaptics.impact(.medium)
             onBackToSignIn()
@@ -369,7 +370,8 @@ struct GuestModeSheet: View {
                 .font(.subheadline.weight(.bold))
                 .fontDesign(.rounded)
                 .foregroundStyle(.white)
-                .fixedSize(horizontal: false, vertical: true)
+                .lineLimit(singleLine ? 1 : nil)
+                .fixedSize(horizontal: singleLine, vertical: !singleLine)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 12)
                 .frame(maxWidth: .infinity)

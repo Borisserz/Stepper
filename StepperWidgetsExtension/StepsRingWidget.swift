@@ -23,7 +23,7 @@ struct StepperWidgetConfigIntent: WidgetConfigurationIntent {
         IntentDescription(
             LocalizedStringResource(
                 "widget.config.description",
-                defaultValue: "Choose whether to display read-only gym calories and water from your connected fitness apps."
+                defaultValue: "Choose whether to display gym calories and water from your connected fitness apps."
             )
         )
     }
@@ -151,6 +151,7 @@ struct StepsRingWidget: Widget {
 
 private enum WidgetTheme {
     static let coral = Color(red: 1.00, green: 0.34, blue: 0.20)
+    static let coralTextLight = Color(red: 0xC7 / 255.0, green: 0x36 / 255.0, blue: 0x0E / 255.0)
     static let coralGlow = Color(red: 1.00, green: 0.50, blue: 0.28)
     static let emerald = Color(red: 0.14, green: 0.74, blue: 0.48)
     static let wayfinderBlue = Color(red: 0.18, green: 0.52, blue: 0.96)
@@ -186,7 +187,8 @@ struct StepsRingWidgetView: View {
     }
 
     private var accentColor: Color {
-        isFullColor ? WidgetTheme.coral : .primary
+        guard isFullColor else { return .primary }
+        return colorScheme == .dark ? WidgetTheme.coral : WidgetTheme.coralTextLight
     }
 
     private var primaryInk: Color {

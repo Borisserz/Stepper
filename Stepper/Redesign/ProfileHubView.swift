@@ -377,28 +377,16 @@ struct ProfileHubView: View {
                     .foregroundStyle(StepperPalette.coral)
             }
 
-            HStack(spacing: 8) {
-                ForEach(goalPresets, id: \.self) { target in
-                    let selected = Int(dailyGoal.rounded()) == target
-                    Button {
-                        StepperHaptics.selection()
-                        updateStepGoal(Double(target))
-                    } label: {
-                        Text(LocalizedUnits.compactStepGoal(Double(target), locale: locale))
-                            .font(.subheadline.weight(.heavy))
-                            .fontDesign(.rounded)
-                            .foregroundStyle(selected ? .white : p.primaryText)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.75)
-                            .frame(maxWidth: .infinity)
-                            .frame(minHeight: 44)
-                            .background(
-                                RoundedRectangle(cornerRadius: 13, style: .continuous)
-                                    .fill(selected ? StepperPalette.coralFill : p.subtleSurface)
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(selected ? .isSelected : [])
+            if dynamicTypeSize.isAccessibilitySize {
+                LazyVGrid(
+                    columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
+                    spacing: 8
+                ) {
+                    goalPresetButtons(palette: p)
+                }
+            } else {
+                HStack(spacing: 8) {
+                    goalPresetButtons(palette: p)
                 }
             }
 
@@ -420,20 +408,26 @@ struct ProfileHubView: View {
 
                     Slider(
                         value: $customStepGoal,
-                        in: minStepGoal...maxStepGoal,
-                        step: stepGoalIncrement
+                        in: minStepGoal...maxStepGoal
                     ) {
                         Text("profile.goal.title")
                     } onEditingChanged: { editing in
                         if !editing {
                             StepperHaptics.selection()
-                            userProfile.dailyStepGoal = customStepGoal
+                            let snapped = (customStepGoal / stepGoalIncrement).rounded() * stepGoalIncrement
+                            let clamped = min(maxStepGoal, max(minStepGoal, snapped))
+                            if abs(customStepGoal - clamped) >= 1 {
+                                customStepGoal = clamped
+                            }
+                            userProfile.dailyStepGoal = clamped
                         }
                     }
                     .tint(StepperPalette.coral)
                     .onChange(of: customStepGoal) { _, newValue in
-                        if abs(userProfile.dailyStepGoal - newValue) >= 1 {
-                            userProfile.dailyStepGoal = newValue
+                        let snapped = (newValue / stepGoalIncrement).rounded() * stepGoalIncrement
+                        let clamped = min(maxStepGoal, max(minStepGoal, snapped))
+                        if abs(userProfile.dailyStepGoal - clamped) >= 1 {
+                            userProfile.dailyStepGoal = clamped
                         }
                     }
 
@@ -463,6 +457,31 @@ struct ProfileHubView: View {
             }
         }
         .stepperCard(cornerRadius: 24, padding: 16)
+    }
+
+    private func goalPresetButtons(palette p: StepperPalette) -> some View {
+        ForEach(goalPresets, id: \.self) { target in
+            let selected = Int(dailyGoal.rounded()) == target
+            Button {
+                StepperHaptics.selection()
+                updateStepGoal(Double(target))
+            } label: {
+                Text(LocalizedUnits.compactStepGoal(Double(target), locale: locale))
+                    .font(.subheadline.weight(.heavy))
+                    .fontDesign(.rounded)
+                    .foregroundStyle(selected ? .white : p.primaryText)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .frame(maxWidth: .infinity)
+                    .frame(minHeight: 44)
+                    .background(
+                        RoundedRectangle(cornerRadius: 13, style: .continuous)
+                            .fill(selected ? StepperPalette.coralFill : p.subtleSurface)
+                    )
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+        }
     }
 
     private func navigationRowsCard(palette p: StepperPalette) -> some View {
@@ -678,26 +697,13 @@ struct ProfileHubView: View {
                 .accessibilityAddTraits(.isHeader)
 
             // Appearance Picker
-            HStack(spacing: 6) {
-                ForEach(StepperAppearanceMode.allCases) { mode in
-                    let active = (appearanceRaw == mode.rawValue)
-                    Button {
-                        StepperHaptics.selection()
-                        appearanceRaw = mode.rawValue
-                    } label: {
-                        Text(mode.labelKey)
-                            .font(.footnote.weight(.bold))
-                            .fontDesign(.rounded)
-                            .foregroundStyle(active ? .white : p.primaryText)
-                            .frame(maxWidth: .infinity)
-                            .frame(minHeight: 44)
-                            .background(
-                                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                    .fill(active ? StepperPalette.coralFill : p.subtleSurface)
-                            )
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(active ? .isSelected : [])
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(spacing: 8) {
+                    appearancePickerButtons(palette: p)
+                }
+            } else {
+                HStack(spacing: 6) {
+                    appearancePickerButtons(palette: p)
                 }
             }
 
@@ -847,6 +853,29 @@ struct ProfileHubView: View {
             }
         }
         .stepperCard(cornerRadius: 24, padding: 16)
+    }
+
+    private func appearancePickerButtons(palette p: StepperPalette) -> some View {
+        ForEach(StepperAppearanceMode.allCases) { mode in
+            let active = (appearanceRaw == mode.rawValue)
+            Button {
+                StepperHaptics.selection()
+                appearanceRaw = mode.rawValue
+            } label: {
+                Text(mode.labelKey)
+                    .font(.footnote.weight(.bold))
+                    .fontDesign(.rounded)
+                    .foregroundStyle(active ? .white : p.primaryText)
+                    .frame(maxWidth: .infinity)
+                    .frame(minHeight: 44)
+                    .background(
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .fill(active ? StepperPalette.coralFill : p.subtleSurface)
+                    )
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(active ? .isSelected : [])
+        }
     }
 
     private var healthStatusKey: LocalizedStringKey {
@@ -1134,6 +1163,12 @@ struct BodyMetricsEditorSheet: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("common.cancel") { dismiss() }
                         .foregroundStyle(p.secondaryText)
+                }
+                ToolbarItem(placement: .principal) {
+                    Text("profile.nav.bodyMetrics.title")
+                        .font(.headline)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.72)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("common.save") {

@@ -23,6 +23,7 @@ struct AICoachChatView: View {
     @Environment(AccountManager.self) private var account
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.locale) private var locale
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @Query(sort: \WorkoutSession.startedAt, order: .reverse)
@@ -102,6 +103,11 @@ struct AICoachChatView: View {
                 speech.stopRecording()
             }
         }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background && speech.isRecording {
+                speech.stopRecording()
+            }
+        }
         .alert(
             Text("ai.coach.mic.denied.title"),
             isPresented: $speech.permissionDenied
@@ -169,7 +175,7 @@ struct AICoachChatView: View {
                     .foregroundStyle(Color("StepperTextPrimary"))
                     Spacer(minLength: 4)
                     Image(systemName: "chevron.down")
-                        .font(.caption2.weight(.bold))
+                        .font(.caption.weight(.bold))
                         .foregroundStyle(Color("StepperTextSecondary"))
                 }
                 .padding(.horizontal, 12)
@@ -214,22 +220,20 @@ struct AICoachChatView: View {
                     )
                     .accessibilityHidden(true)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("ai.coach.consent.title")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color("StepperTextPrimary"))
-                    Text("ai.coach.consent.subtitle")
-                        .font(.caption)
-                        .foregroundStyle(Color("StepperTextSecondary"))
-                        .fixedSize(horizontal: false, vertical: true)
+                Toggle(isOn: $coach.hasConsentedToActivityContext) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("ai.coach.consent.title")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Color("StepperTextPrimary"))
+                        Text("ai.coach.consent.subtitle")
+                            .font(.caption)
+                            .foregroundStyle(Color("StepperTextSecondary"))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.trailing, 8)
                 }
-
-                Spacer(minLength: 8)
-
-                Toggle("", isOn: $coach.hasConsentedToActivityContext)
-                    .labelsHidden()
-                    .tint(Color("StepperCoral"))
-                    .accessibilityLabel(Text("ai.coach.consent.accessibility"))
+                .tint(Color("StepperCoral"))
+                .accessibilityLabel(Text("ai.coach.consent.accessibility"))
             }
 
             if !coach.transcript.isEmpty {
@@ -861,7 +865,7 @@ private struct CoachTurnBubble: View {
                     HStack(spacing: 4) {
                         if reduceMotion {
                             Text("ai.coach.streaming.static")
-                                .font(.caption2)
+                                .font(.caption)
                                 .foregroundStyle(Color("StepperTextSecondary"))
                         } else {
                             ProgressView()

@@ -619,7 +619,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose whether to display read-only gym calories and water from your connected fitness apps."
+            "value" : "Choose whether to display gym calories and water from your connected fitness apps."
           }
         },
         "ru" : {

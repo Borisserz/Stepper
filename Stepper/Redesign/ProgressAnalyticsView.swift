@@ -165,7 +165,6 @@ struct ProgressAnalyticsView: View {
                         Image(systemName: "calendar")
                             .font(.headline.weight(.bold))
                             .foregroundStyle(StepperPalette.coral)
-                            .frame(minWidth: 44, minHeight: 44)
                     }
                     .accessibilityLabel(Text("progress.openCalendar.accessibility"))
                 }
@@ -242,20 +241,27 @@ struct ProgressAnalyticsView: View {
                 scrubPopoverBanner(point: selected, palette: p)
             }
 
+            HStack {
+                Spacer()
+                HStack(spacing: 6) {
+                    Capsule()
+                        .fill(p.secondaryText.opacity(0.55))
+                        .frame(width: 14, height: 1.5)
+                    Text("ring.ofGoal \(LocalizedUnits.compactStepGoal(dailyGoal, locale: locale))")
+                        .font(.caption.weight(.semibold))
+                        .fontDesign(.rounded)
+                        .monospacedDigit()
+                        .foregroundStyle(p.secondaryText)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(p.subtleSurface, in: Capsule())
+            }
+
             Chart {
                 RuleMark(y: .value("Goal", dailyGoal))
                     .foregroundStyle(p.secondaryText.opacity(0.45))
                     .lineStyle(StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
-                    .annotation(position: .top, alignment: .trailing) {
-                        Text(LocalizedUnits.compactStepGoal(dailyGoal, locale: locale))
-                            .font(.caption2.weight(.bold))
-                            .fontDesign(.rounded)
-                            .monospacedDigit()
-                            .foregroundStyle(p.secondaryText)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(p.subtleSurface, in: Capsule())
-                    }
 
                 if let selected = activeSelection {
                     RuleMark(x: .value("Selected", selected.date, unit: .day))
@@ -293,7 +299,7 @@ struct ProgressAnalyticsView: View {
                     AxisValueLabel {
                         if let steps = value.as(Int.self) {
                             Text(LocalizedUnits.compactStepGoal(Double(steps), locale: locale))
-                                .font(.caption2)
+                                .font(.caption)
                                 .monospacedDigit()
                                 .foregroundStyle(p.secondaryText)
                         }
@@ -303,11 +309,11 @@ struct ProgressAnalyticsView: View {
             .chartXAxis {
                 if rangeMode == .week {
                     AxisMarks(values: .stride(by: .day)) { _ in
-                        AxisValueLabel(format: .dateTime.weekday(.abbreviated).locale(locale))
+                        AxisValueLabel(format: .dateTime.weekday(.abbreviated).locale(locale), centered: true)
                     }
                 } else {
                     AxisMarks(values: .stride(by: .day, count: 6)) { _ in
-                        AxisValueLabel(format: .dateTime.day().locale(locale))
+                        AxisValueLabel(format: .dateTime.day().locale(locale), centered: true)
                     }
                 }
             }
@@ -351,7 +357,7 @@ struct ProgressAnalyticsView: View {
                 HStack(spacing: 4) {
                     Text("progress.chart.hourlyDetails")
                     Image(systemName: "chevron.right")
-                        .font(.caption2.weight(.bold))
+                        .font(.caption.weight(.bold))
                 }
                 .font(.caption.weight(.bold))
                 .fontDesign(.rounded)
@@ -479,7 +485,7 @@ struct ProgressAnalyticsView: View {
 
     private func pressureWaveCanvas(time t: TimeInterval, palette p: StepperPalette) -> some View {
         Canvas { ctx, size in
-            let floorY = size.height * 0.84
+            let floorY = size.height * 0.50
             let phase = t * 2.55
             let norm = 0.5 + 0.34 * sin(phase + 0.35)
             let px = size.width * (0.18 + norm * 0.64)
@@ -487,20 +493,20 @@ struct ProgressAnalyticsView: View {
             var base = Path()
             base.move(to: CGPoint(x: 8, y: floorY))
             base.addLine(to: CGPoint(x: size.width - 8, y: floorY))
-            ctx.stroke(base, with: .color(p.secondaryText.opacity(0.22)), lineWidth: 1.5)
+            ctx.stroke(base, with: .color(p.secondaryText.opacity(0.24)), lineWidth: 1.5)
 
             var wave = Path()
             for x in stride(from: 10.0, through: Double(size.width) - 10.0, by: 4.0) {
                 let dist = abs(x - px) / 28.0
-                let amp = exp(-dist * dist * 1.4) * 8.0
-                let y = floorY + 1 + amp * sin((x - px) * 0.12 + Double.pi * 0.5)
+                let amp = exp(-dist * dist * 1.4) * 6.5
+                let y = floorY + amp * sin((x - px) * 0.12 + Double.pi * 0.5)
                 if x == 10.0 {
                     wave.move(to: CGPoint(x: x, y: y))
                 } else {
                     wave.addLine(to: CGPoint(x: x, y: y))
                 }
             }
-            ctx.stroke(wave, with: .color(StepperPalette.wayfinderBlue.opacity(0.85)), lineWidth: 2.2)
+            ctx.stroke(wave, with: .color(StepperPalette.wayfinderBlue.opacity(0.88)), lineWidth: 2.2)
         }
     }
 
@@ -570,7 +576,7 @@ struct ProgressAnalyticsView: View {
                     .lineLimit(1)
 
                 HStack(spacing: 4) {
-                    Text(LocalizedUnits.distance(meters: island.totalKm * 1000, unit: settings.distanceUnit, locale: locale))
+                    Text(ExpeditionIsland.formatDistance(meters: island.totalKm * 1000, unit: settings.distanceUnit, locale: locale))
                     Text("·")
                     Text(island.badgeKey)
                 }
@@ -648,19 +654,22 @@ struct ProgressAnalyticsView: View {
     }
 
     private func gaitSneakerStage(palette p: StepperPalette) -> some View {
-        ZStack(alignment: .bottom) {
-            if !reduceMotion && isTabVisible {
-                TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
-                    pressureWaveCanvas(time: timeline.date.timeIntervalSinceReferenceDate, palette: p)
-                }
-            } else {
-                pressureWaveCanvas(time: 0, palette: p)
-            }
-
+        VStack(spacing: 0) {
             Sneaker3DView(mode: .gait, isVisible: isTabVisible)
-                .frame(width: 132, height: 88)
+                .frame(width: 132, height: 74)
+
+            Group {
+                if !reduceMotion && isTabVisible {
+                    TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+                        pressureWaveCanvas(time: timeline.date.timeIntervalSinceReferenceDate, palette: p)
+                    }
+                } else {
+                    pressureWaveCanvas(time: 0, palette: p)
+                }
+            }
+            .frame(width: 132, height: 24)
         }
-        .frame(width: 132, height: 94)
+        .frame(width: 132, height: 98)
     }
 
     private func gaitMetricsDetails(

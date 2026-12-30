@@ -259,28 +259,29 @@ struct WidgetsSetupGuideSheet: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.68)
                     .padding(.horizontal, 6)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Color("StepperTextPrimary"))
             }
 
             VStack(alignment: .leading, spacing: 4) {
                 Text("widgets.preview.dailyGoal")
                     .font(.caption.weight(.bold))
                     .fontDesign(.rounded)
-                    .foregroundStyle(Color.white.opacity(0.70))
+                    .foregroundStyle(Color("StepperTextSecondary"))
                 Text("\(snapshot.todaySteps.formatted(.number.grouping(.automatic).locale(locale))) / \(snapshot.stepGoal.formatted(.number.grouping(.automatic).locale(locale)))")
                     .font(.headline.weight(.heavy))
                     .fontDesign(.rounded)
                     .monospacedDigit()
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Color("StepperTextPrimary"))
             }
             Spacer()
         }
         .padding(16)
-        .background(Color(red: 0.08, green: 0.095, blue: 0.135), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(Color("StepperSurface"), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(colorScheme == .dark ? Color.white.opacity(0.14) : Color.clear, lineWidth: 1)
+                .strokeBorder(colorScheme == .dark ? Color("StepperBorder") : Color.clear, lineWidth: 1)
         )
+        .environment(\.colorScheme, .dark)
     }
 
     private func liveActivityPreviewCard(palette p: StepperPalette) -> some View {

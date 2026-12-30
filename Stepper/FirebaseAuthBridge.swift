@@ -30,15 +30,32 @@ nonisolated enum FirebaseBridgeError: Error, LocalizedError {
     case missingAppCheckToken
 
     var errorDescription: String? {
+        let locale = LocalizedUnits.resolvedAppLocale()
         switch self {
         case .notConfigured:
-            return "Cloud service is not configured."
+            return LocalizedUnits.localized(
+                "firebase.error.notConfigured",
+                locale: locale,
+                defaultValue: "Cloud service is not configured."
+            )
         case .notAuthenticated:
-            return "Please sign in with Apple to use cloud features."
+            return LocalizedUnits.localized(
+                "firebase.error.notAuthenticated",
+                locale: locale,
+                defaultValue: "Please sign in with Apple to use cloud features."
+            )
         case .invalidIdentityToken:
-            return "Could not read Apple identity token."
+            return LocalizedUnits.localized(
+                "firebase.error.invalidIdentityToken",
+                locale: locale,
+                defaultValue: "Could not read Apple identity token."
+            )
         case .missingAppCheckToken:
-            return "App attestation is currently unavailable."
+            return LocalizedUnits.localized(
+                "firebase.error.missingAppCheckToken",
+                locale: locale,
+                defaultValue: "App attestation is currently unavailable."
+            )
         }
     }
 }

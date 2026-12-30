@@ -269,7 +269,7 @@ struct PersonalHubView: View {
                     .lineLimit(2)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .stepperCard(cornerRadius: 20, padding: 14)
     }
 }

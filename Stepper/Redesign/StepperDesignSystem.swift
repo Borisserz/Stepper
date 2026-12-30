@@ -164,7 +164,19 @@ struct TitaniumStepRingView: View {
     let goal: Int
     var size: CGFloat = 148
 
-    @State private var animatedProgress: Double = 0
+    @State private var animatedProgress: Double
+
+    init(steps: Int, goal: Int, size: CGFloat = 148) {
+        self.steps = steps
+        self.goal = goal
+        self.size = size
+        _animatedProgress = State(initialValue: Self.computeProgress(steps: steps, goal: goal))
+    }
+
+    private static func computeProgress(steps: Int, goal: Int) -> Double {
+        guard goal > 0, steps > 0 else { return 0 }
+        return min(max(Double(steps) / Double(goal), 0), 1.0)
+    }
 
     private var effectiveSize: CGFloat {
         let factor = min(1.38, max(1.0, dynamicScaleMetric / 100.0))
@@ -172,8 +184,7 @@ struct TitaniumStepRingView: View {
     }
 
     private var targetProgress: Double {
-        guard goal > 0, steps > 0 else { return 0 }
-        return min(max(Double(steps) / Double(goal), 0), 1.0)
+        Self.computeProgress(steps: steps, goal: goal)
     }
 
     private var pct: Int {
@@ -182,7 +193,7 @@ struct TitaniumStepRingView: View {
     }
 
     private var hasProgress: Bool {
-        steps > 0 && animatedProgress > 0.001
+        steps > 0 && (animatedProgress > 0.001 || targetProgress > 0.001)
     }
 
     var body: some View {
@@ -298,13 +309,12 @@ struct TitaniumStepRingView: View {
         }
         .frame(width: ringSize, height: ringSize)
         .onAppear {
-            updateProgress(animated: !reduceMotion)
+            let syncImmediately = animatedProgress == 0 && targetProgress > 0
+            updateProgress(animated: !reduceMotion && !syncImmediately)
         }
-        .onChange(of: steps) { _, _ in
-            updateProgress(animated: !reduceMotion)
-        }
-        .onChange(of: goal) { _, _ in
-            updateProgress(animated: !reduceMotion)
+        .onChange(of: targetProgress) { oldValue, newValue in
+            let syncImmediately = oldValue == 0 && newValue > 0 && animatedProgress == 0
+            updateProgress(animated: !reduceMotion && !syncImmediately)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("ring.accessibility \(steps) \(goal) \(pct)"))

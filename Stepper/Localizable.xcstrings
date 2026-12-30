@@ -1,108 +1,6 @@
 {
   "sourceLanguage": "en",
   "strings": {
-    "Check my steps in ${applicationName}": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Check my steps in ${applicationName}"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Проверь мои шаги в ${applicationName}"
-          }
-        }
-      }
-    },
-    "How many steps today in ${applicationName}": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "How many steps today in ${applicationName}"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Сколько шагов сегодня в ${applicationName}"
-          }
-        }
-      }
-    },
-    "Show today's steps in ${applicationName}": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Show today's steps in ${applicationName}"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Покажи шаги за сегодня в ${applicationName}"
-          }
-        }
-      }
-    },
-    "Start a walk in ${applicationName}": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Start a walk in ${applicationName}"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Начни прогулку в ${applicationName}"
-          }
-        }
-      }
-    },
-    "Start walking in ${applicationName}": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Start walking in ${applicationName}"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Запусти ходьбу в ${applicationName}"
-          }
-        }
-      }
-    },
-    "Track a walk with ${applicationName}": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Track a walk with ${applicationName}"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Запиши прогулку в ${applicationName}"
-          }
-        }
-      }
-    },
     "activity.hike": {
       "localizations": {
         "en": {
@@ -431,13 +329,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Today's steps, goal, streak, and last 3 walks only. No medical records. You can turn this off anytime."
+            "value": "Shares your Apple Health step summary (today's steps, goal, streak, and last 3 walks) with OpenRouter (zero-retention). No medical records. Turn off anytime."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Только шаги за сегодня, цель, серия и 3 последние прогулки. Без медданных. Вы можете отключить это в любой момент."
+            "value": "Передаёт сводку шагов Apple Health (сегодня, цель, серия и 3 последние прогулки) в OpenRouter (без хранения данных). Без медицинских данных. Можно отключить в любой момент."
           }
         }
       }
@@ -498,13 +396,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ask about pacing, step goals, warm-ups, or post-walk recovery. Not medical advice."
+            "value": "Ask about pacing, step goals, warm-ups, or post-walk recovery."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Спрашивайте о темпе, целях по шагам, разминке и восстановлении. Не является медицинской консультацией."
+            "value": "Спрашивайте о темпе, целях по шагам, разминке и восстановлении."
           }
         }
       }
@@ -702,7 +600,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Войдите через Apple, чтобы задать вопрос"
+            "value": "Войдите с Apple для чата"
           }
         }
       }
@@ -713,13 +611,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Voice prompts won't work until you re-enable Microphone access in Settings."
+            "value": "Voice input won't work until you re-enable Microphone access in Settings."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Голосовые подсказки не работают без доступа к микрофону. Включите его в Настройках."
+            "value": "Голосовой ввод не работает без доступа к микрофону. Включите его в Настройках."
           }
         }
       }
@@ -1391,6 +1289,23 @@
         }
       }
     },
+    "Check my steps in ${applicationName}": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check my steps in ${applicationName}"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверь мои шаги в ${applicationName}"
+          }
+        }
+      }
+    },
     "common.back": {
       "extractionState": "manual",
       "localizations": {
@@ -1926,13 +1841,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Live read-only metrics from your fitness apps"
+            "value": "Today's activity from your fitness apps"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Актуальные данные только для чтения из ваших приложений"
+            "value": "Данные за сегодня из ваших приложений"
           }
         }
       }
@@ -2310,6 +2225,74 @@
         }
       }
     },
+    "firebase.error.invalidIdentityToken": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not read Apple identity token."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось прочитать токен входа Apple."
+          }
+        }
+      }
+    },
+    "firebase.error.missingAppCheckToken": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App attestation is currently unavailable."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверка подлинности приложения сейчас недоступна."
+          }
+        }
+      }
+    },
+    "firebase.error.notAuthenticated": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Please sign in with Apple to use cloud features."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Войдите через Apple, чтобы использовать облачные функции."
+          }
+        }
+      }
+    },
+    "firebase.error.notConfigured": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloud service is not configured."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Облачный сервис не настроен."
+          }
+        }
+      }
+    },
     "guide.dismiss": {
       "extractionState": "manual",
       "localizations": {
@@ -2357,6 +2340,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Apple Health недоступен на этом устройстве."
+          }
+        }
+      }
+    },
+    "How many steps today in ${applicationName}": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "How many steps today in ${applicationName}"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сколько шагов сегодня в ${applicationName}"
           }
         }
       }
@@ -3178,7 +3178,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Начать с Stepper"
+            "value": "Начать со Stepper"
           }
         }
       }
@@ -3296,7 +3296,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Продолжая, вы принимаете"
+            "value": "Продолжая, вы соглашаетесь с документами:"
           }
         }
       }
@@ -3322,7 +3322,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Move With Clarity."
+            "value": "Every step, clearly tracked."
           }
         },
         "ru": {
@@ -3395,7 +3395,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Остаться локально"
+            "value": "Без входа"
           }
         }
       }
@@ -3631,7 +3631,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Без Health не видим шаги, дистанцию и пульс."
+            "value": "Без доступа к Apple Health шаги, дистанция и пульс недоступны."
           }
         }
       }
@@ -3659,13 +3659,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "We'll only read steps, distance, calories and heart-rate."
+            "value": "We'll read steps, distance, active energy, exercise time, gait, weight, workouts, and heart rate."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Считываем только шаги, дистанцию, калории и пульс."
+            "value": "Считываем шаги, дистанцию, активную энергию, время активности, походку, вес, тренировки и пульс."
           }
         }
       }
@@ -3699,7 +3699,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "GPS-тренировки и live-трекинг недоступны без геолокации."
+            "value": "GPS-тренировки и запись маршрутов недоступны без геолокации."
           }
         }
       }
@@ -3947,13 +3947,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This permanently deletes your Stepper cloud workouts, AI usage logs, local Stepper data, and your shared Sign in with Apple account used across Serzhanovich apps (such as FoodTracker and WorkoutTracker). Their app data stays in the cloud, but you will be signed out and unable to access it with the deleted login."
+            "value": "This permanently deletes your Stepper cloud workouts, AI usage logs, local Stepper data, and your shared Sign in with Apple account used across Serzhanovich apps (FoodTracker, WorkoutTracker, FitRPG, and Yoga Coach). Their app data stays in the cloud, but you will be signed out and unable to access it with the deleted login."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Это навсегда удалит облачные тренировки Stepper, историю запросов ИИ, локальные данные Stepper и общий аккаунт входа через Apple ID для приложений экосистемы (включая FoodTracker и WorkoutTracker). Данные этих приложений останутся в облаке, но доступ по удалённому аккаунту пропадёт."
+            "value": "Это навсегда удалит облачные тренировки Stepper, историю запросов ИИ, локальные данные Stepper и общий аккаунт входа через Apple ID для приложений экосистемы (FoodTracker, WorkoutTracker, FitRPG и Yoga Coach). Данные этих приложений останутся в облаке, но доступ по удалённому аккаунту пропадёт."
           }
         }
       }
@@ -4133,7 +4133,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Read-only sync with WorkoutTracker & FoodTracker"
+            "value": "Sync with WorkoutTracker & FoodTracker"
           }
         },
         "ru": {
@@ -4322,7 +4322,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Switch between Auto, Daylight, and OLED Night themes. Contrast adjusts automatically."
+            "value": "Switch between Auto, Day, and OLED Night themes. Contrast adjusts automatically."
           }
         },
         "ru": {
@@ -5672,6 +5672,23 @@
         }
       }
     },
+    "Show today's steps in ${applicationName}": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show today's steps in ${applicationName}"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Покажи шаги за сегодня в ${applicationName}"
+          }
+        }
+      }
+    },
     "sneaker3d.accessibility": {
       "extractionState": "manual",
       "localizations": {
@@ -5702,6 +5719,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Коснитесь дважды, чтобы подбросить и покрутить кроссовок"
+          }
+        }
+      }
+    },
+    "Start a walk in ${applicationName}": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start a walk in ${applicationName}"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Начни прогулку в ${applicationName}"
+          }
+        }
+      }
+    },
+    "Start walking in ${applicationName}": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start walking in ${applicationName}"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запусти ходьбу в ${applicationName}"
           }
         }
       }
@@ -6010,13 +6061,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Explore Expeditions: every real kilometer in Apple Health moves you along iconic world routes."
+            "value": "Explore Expeditions: every real walk and run in Apple Health moves you along iconic world routes."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Откройте экспедиции: каждый реальный километр из Apple Health продвигает вас по мировым маршрутам."
+            "value": "Откройте экспедиции: каждая прогулка и пробежка из Apple Health продвигает вас по мировым маршрутам."
           }
         }
       }
@@ -6135,6 +6186,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Сменить тему оформления"
+          }
+        }
+      }
+    },
+    "Track a walk with ${applicationName}": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Track a walk with ${applicationName}"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запиши прогулку в ${applicationName}"
           }
         }
       }
@@ -6892,13 +6960,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Live snapshot synced via App Group"
+            "value": "Updates automatically from Stepper"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Живой снимок синхронизируется через App Group"
+            "value": "Данные обновляются автоматически"
           }
         }
       }
@@ -7321,7 +7389,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Отменить"
+            "value": "Сбросить"
           }
         }
       }
@@ -7355,7 +7423,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Отменить тренировку?"
+            "value": "Сбросить тренировку?"
           }
         }
       }

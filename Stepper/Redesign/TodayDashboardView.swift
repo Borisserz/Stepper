@@ -75,6 +75,7 @@ struct TodayDashboardView: View {
                             HStack(alignment: .top, spacing: 18) {
                                 VStack(spacing: 16) {
                                     heroKineticCard(palette: p)
+                                    expeditionPortalButton(palette: p)
                                     quickActionsRow(palette: p)
                                 }
                                 .frame(maxWidth: .infinity)
@@ -82,7 +83,6 @@ struct TodayDashboardView: View {
                                 VStack(spacing: 16) {
                                     maxGuideCard
                                     streakCard(palette: p)
-                                    expeditionPortalButton(palette: p)
                                 }
                                 .frame(maxWidth: .infinity)
                             }
@@ -119,7 +119,6 @@ struct TodayDashboardView: View {
                         Image(systemName: "sparkles")
                             .font(.subheadline.weight(.bold))
                             .foregroundStyle(StepperPalette.wayfinderBlue)
-                            .frame(minWidth: 44, minHeight: 44)
                     }
                     .accessibilityLabel(Text("today.action.aiCoach"))
 
@@ -186,7 +185,6 @@ struct TodayDashboardView: View {
             Image(systemName: themeSymbol(for: currentAppearance))
                 .font(.subheadline.weight(.bold))
                 .foregroundStyle(StepperPalette.coral)
-                .frame(minWidth: 44, minHeight: 44)
         }
         .accessibilityLabel(Text("today.themeToggle.accessibility"))
     }
@@ -213,25 +211,48 @@ struct TodayDashboardView: View {
                 }
             }
 
-            HStack(spacing: 10) {
-                metricPill(
-                    titleKey: "metric.distance",
-                    value: formattedDistance,
-                    accent: StepperPalette.wayfinderBlue,
-                    palette: p
-                )
-                metricPill(
-                    titleKey: "metric.energy",
-                    value: formattedCalories,
-                    accent: StepperPalette.coral,
-                    palette: p
-                )
-                metricPill(
-                    titleKey: "metric.time",
-                    value: formattedMinutes,
-                    accent: StepperPalette.emerald,
-                    palette: p
-                )
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(spacing: 8) {
+                    metricPill(
+                        titleKey: "metric.distance",
+                        value: formattedDistance,
+                        accent: StepperPalette.wayfinderBlue,
+                        palette: p
+                    )
+                    metricPill(
+                        titleKey: "metric.energy",
+                        value: formattedCalories,
+                        accent: StepperPalette.coral,
+                        palette: p
+                    )
+                    metricPill(
+                        titleKey: "metric.time",
+                        value: formattedMinutes,
+                        accent: StepperPalette.emerald,
+                        palette: p
+                    )
+                }
+            } else {
+                HStack(spacing: 10) {
+                    metricPill(
+                        titleKey: "metric.distance",
+                        value: formattedDistance,
+                        accent: StepperPalette.wayfinderBlue,
+                        palette: p
+                    )
+                    metricPill(
+                        titleKey: "metric.energy",
+                        value: formattedCalories,
+                        accent: StepperPalette.coral,
+                        palette: p
+                    )
+                    metricPill(
+                        titleKey: "metric.time",
+                        value: formattedMinutes,
+                        accent: StepperPalette.emerald,
+                        palette: p
+                    )
+                }
             }
         }
         .stepperCard(cornerRadius: 26, padding: 16)
@@ -321,18 +342,18 @@ struct TodayDashboardView: View {
         let remain = max(0, goalInt - stepsToday)
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: 12) {
-                startWalkQuickButton(remain: remain)
+                startWalkQuickButton(remain: remain, isVertical: false)
                 aiCoachQuickButton(palette: p, fullWidth: false)
             }
 
             VStack(spacing: 10) {
-                startWalkQuickButton(remain: remain)
+                startWalkQuickButton(remain: remain, isVertical: true)
                 aiCoachQuickButton(palette: p, fullWidth: true)
             }
         }
     }
 
-    private func startWalkQuickButton(remain: Int) -> some View {
+    private func startWalkQuickButton(remain: Int, isVertical: Bool) -> some View {
         let isWorkoutActive = recorder.state != .idle
         return Button {
             StepperHaptics.impact(.heavy)
@@ -356,30 +377,30 @@ struct TodayDashboardView: View {
                             .font(.subheadline.weight(.bold))
                             .fontDesign(.rounded)
                             .foregroundStyle(.white)
-                            .fixedSize(horizontal: true, vertical: false)
+                            .fixedSize(horizontal: !isVertical, vertical: isVertical)
                         Text(recorder.state == .recording ? "workout.record.status.recording" : "workout.record.status.paused")
                             .font(.caption.weight(.medium))
                             .fontDesign(.rounded)
                             .foregroundStyle(Color.white.opacity(0.92))
-                            .fixedSize(horizontal: true, vertical: false)
+                            .fixedSize(horizontal: !isVertical, vertical: isVertical)
                     } else {
                         Text("today.action.startWalk")
                             .font(.subheadline.weight(.bold))
                             .fontDesign(.rounded)
                             .foregroundStyle(.white)
-                            .fixedSize(horizontal: true, vertical: false)
+                            .fixedSize(horizontal: !isVertical, vertical: isVertical)
                         if remain > 0 {
                             Text("today.action.remaining \(remain)")
                                 .font(.caption.weight(.medium))
                                 .fontDesign(.rounded)
                                 .foregroundStyle(Color.white.opacity(0.92))
-                                .fixedSize(horizontal: true, vertical: false)
+                                .fixedSize(horizontal: !isVertical, vertical: isVertical)
                         } else {
                             Text("today.action.goalComplete")
                                 .font(.caption.weight(.medium))
                                 .fontDesign(.rounded)
                                 .foregroundStyle(Color.white.opacity(0.92))
-                                .fixedSize(horizontal: true, vertical: false)
+                                .fixedSize(horizontal: !isVertical, vertical: isVertical)
                         }
                     }
                 }

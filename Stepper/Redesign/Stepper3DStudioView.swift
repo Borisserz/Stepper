@@ -84,10 +84,15 @@ struct Sneaker3DView: View {
         } else {
             ZStack {
                 if !isLoaded {
-                    ProgressView()
-                        .controlSize(.small)
-                        .tint(StepperPalette.coral.opacity(0.65))
-                        .accessibilityHidden(true)
+                    ZStack {
+                        Circle()
+                            .fill(StepperPalette.coral.opacity(0.08))
+                            .padding(mode == .gait ? 8 : 14)
+                        Image(systemName: mode == .gait ? "figure.walk.motion" : "shoeprints.fill")
+                            .font(mode == .mini ? .title3.weight(.semibold) : .title.weight(.semibold))
+                            .foregroundStyle(StepperPalette.coral.opacity(0.45))
+                    }
+                    .accessibilityHidden(true)
                 }
 
                 SneakerSCNRepresentable(
@@ -456,10 +461,15 @@ struct MaxMascot3DView: View {
         } else {
             ZStack {
                 if !isLoaded {
-                    ProgressView()
-                        .controlSize(.small)
-                        .tint(StepperPalette.coral.opacity(0.65))
-                        .accessibilityHidden(true)
+                    ZStack {
+                        Circle()
+                            .fill(StepperPalette.coral.opacity(0.08))
+                            .padding(12)
+                        Image(systemName: pose.fallbackSymbol)
+                            .font(.title2.weight(.semibold))
+                            .foregroundStyle(StepperPalette.coral.opacity(0.45))
+                    }
+                    .accessibilityHidden(true)
                 }
 
                 MaxMascotSCNRepresentable(

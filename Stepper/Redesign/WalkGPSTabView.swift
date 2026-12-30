@@ -46,59 +46,70 @@ struct WalkGPSTabView: View {
 
         GeometryReader { proxy in
             if horizontalSizeClass == .regular {
-                let sidebarWidth = min(390, max(320, proxy.size.width * 0.36))
-                HStack(spacing: 0) {
+                let cardWidth = min(390, max(320, proxy.size.width * 0.34))
+                ZStack(alignment: .bottomTrailing) {
                     mapSection(palette: p)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                    controlDeck(palette: p, isSidebar: true)
-                        .frame(width: sidebarWidth)
-                        .background(p.canvas)
-                        .overlay(alignment: .leading) {
-                            Rectangle()
-                                .fill(p.cardBorder)
-                                .frame(width: 1)
-                        }
+                    controlDeckCard(palette: p, isSidebar: true, isCompactHeight: false)
+                        .frame(width: cardWidth)
+                        .background(
+                            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                                .fill(p.canvas)
+                                .shadow(
+                                    color: colorScheme == .dark ? .clear : Color.black.opacity(0.14),
+                                    radius: colorScheme == .dark ? 0 : 18,
+                                    y: colorScheme == .dark ? 0 : 6
+                                )
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                                .strokeBorder(p.cardBorder, lineWidth: 1)
+                        )
+                        .padding(.trailing, 20)
+                        .padding(.bottom, 20)
                 }
             } else {
                 let isCompactHeight = proxy.size.height < 760
-                let mapHeight = isCompactHeight
-                    ? max(195, proxy.size.height * 0.34)
-                    : max(220, proxy.size.height * 0.41)
-                let deckHeight = max(240, proxy.size.height - mapHeight)
+                let minMapHeight = max(210, proxy.size.height * (isCompactHeight ? 0.50 : 0.44))
+                let maxDeckHeight = max(240, proxy.size.height - minMapHeight)
 
                 VStack(spacing: 0) {
                     mapSection(palette: p)
-                        .frame(height: mapHeight)
+                        .frame(minHeight: minMapHeight, maxHeight: .infinity)
                         .clipped()
 
-                    controlDeck(palette: p, isSidebar: false, isCompactHeight: isCompactHeight)
-                        .frame(height: deckHeight)
-                        .background(
-                            UnevenRoundedRectangle(
-                                topLeadingRadius: 24,
-                                bottomLeadingRadius: 0,
-                                bottomTrailingRadius: 0,
-                                topTrailingRadius: 24,
-                                style: .continuous
-                            )
-                            .fill(p.canvas)
-                            .shadow(
-                                color: colorScheme == .dark ? .clear : Color.black.opacity(0.08),
-                                radius: colorScheme == .dark ? 0 : 12,
-                                y: colorScheme == .dark ? 0 : -3
-                            )
+                    controlDeck(
+                        palette: p,
+                        isSidebar: false,
+                        isCompactHeight: isCompactHeight,
+                        maxHeight: maxDeckHeight
+                    )
+                    .background(
+                        UnevenRoundedRectangle(
+                            topLeadingRadius: 24,
+                            bottomLeadingRadius: 0,
+                            bottomTrailingRadius: 0,
+                            topTrailingRadius: 24,
+                            style: .continuous
                         )
-                        .overlay(alignment: .top) {
-                            UnevenRoundedRectangle(
-                                topLeadingRadius: 24,
-                                bottomLeadingRadius: 0,
-                                bottomTrailingRadius: 0,
-                                topTrailingRadius: 24,
-                                style: .continuous
-                            )
-                            .strokeBorder(p.cardBorder, lineWidth: colorScheme == .dark ? 1 : 0)
-                        }
+                        .fill(p.canvas)
+                        .shadow(
+                            color: colorScheme == .dark ? .clear : Color.black.opacity(0.08),
+                            radius: colorScheme == .dark ? 0 : 12,
+                            y: colorScheme == .dark ? 0 : -3
+                        )
+                    )
+                    .overlay(alignment: .top) {
+                        UnevenRoundedRectangle(
+                            topLeadingRadius: 24,
+                            bottomLeadingRadius: 0,
+                            bottomTrailingRadius: 0,
+                            topTrailingRadius: 24,
+                            style: .continuous
+                        )
+                        .strokeBorder(p.cardBorder, lineWidth: colorScheme == .dark ? 1 : 0)
+                    }
                 }
             }
         }
@@ -220,11 +231,13 @@ struct WalkGPSTabView: View {
 
                 Spacer()
 
-                HStack {
-                    Spacer()
-                    WayfinderCompassView(headingDegrees: locManager.headingDegrees, size: 50)
-                        .padding(.trailing, 14)
-                        .padding(.bottom, 12)
+                if locManager.headingDegrees != nil {
+                    HStack {
+                        Spacer()
+                        WayfinderCompassView(headingDegrees: locManager.headingDegrees, size: 50)
+                            .padding(.trailing, 14)
+                            .padding(.bottom, 12)
+                    }
                 }
             }
         }
@@ -252,37 +265,85 @@ struct WalkGPSTabView: View {
 
     // MARK: - Control Deck
 
-    private func controlDeck(palette p: StepperPalette, isSidebar: Bool, isCompactHeight: Bool = false) -> some View {
-        ScrollView(showsIndicators: false) {
-            VStack(spacing: isCompactHeight ? 10 : 12) {
-                if isSidebar {
-                    HStack {
-                        Text("tab.walk")
-                            .font(.title2.weight(.heavy))
-                            .fontDesign(.rounded)
-                            .foregroundStyle(p.primaryText)
-                            .accessibilityAddTraits(.isHeader)
-                        Spacer()
-                    }
-                    .padding(.top, 12)
-                }
+    @ViewBuilder
+    private func controlDeck(
+        palette p: StepperPalette,
+        isSidebar: Bool,
+        isCompactHeight: Bool = false,
+        maxHeight: CGFloat
+    ) -> some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            ScrollView(showsIndicators: false) {
+                controlDeckCard(palette: p, isSidebar: isSidebar, isCompactHeight: isCompactHeight)
+            }
+            .frame(maxHeight: maxHeight)
+        } else {
+            controlDeckCard(palette: p, isSidebar: isSidebar, isCompactHeight: isCompactHeight)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxHeight: maxHeight)
+        }
+    }
 
-                if !isCompactHeight {
-                    MaxGuideCard(
-                        badgeKey: "walk.guide.badge",
-                        tipKeys: [
-                            "walk.guide.tip1",
-                            "walk.guide.tip2"
-                        ],
-                        pose: .walk,
-                        isVisible: isTabVisible
+    private func controlDeckCard(
+        palette p: StepperPalette,
+        isSidebar: Bool,
+        isCompactHeight: Bool
+    ) -> some View {
+        VStack(spacing: isCompactHeight ? 10 : 12) {
+            if isSidebar {
+                HStack {
+                    Text("tab.walk")
+                        .font(.title2.weight(.heavy))
+                        .fontDesign(.rounded)
+                        .foregroundStyle(p.primaryText)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer()
+                }
+                .padding(.top, 16)
+            }
+
+            if !isCompactHeight {
+                MaxGuideCard(
+                    badgeKey: "walk.guide.badge",
+                    tipKeys: [
+                        "walk.guide.tip1",
+                        "walk.guide.tip2"
+                    ],
+                    pose: .walk,
+                    isVisible: isTabVisible
+                )
+            }
+
+            // Activity Type Segmented Pills (adaptive 2x2 on AX sizes)
+            activitySelector(palette: p)
+
+            // Live Telemetry Strip
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(spacing: 8) {
+                    telemetryTile(
+                        labelKey: "metric.distance",
+                        value: LocalizedUnits.distance(
+                            meters: health.todayDistanceMeters ?? 0,
+                            unit: settings.distanceUnit,
+                            locale: locale
+                        ),
+                        accent: StepperPalette.wayfinderBlue,
+                        palette: p
+                    )
+                    telemetryTile(
+                        labelKey: "metric.heartRate",
+                        value: health.latestHeartRate.map { LocalizedUnits.heartRate($0, locale: locale) } ?? "—",
+                        accent: StepperPalette.coral,
+                        palette: p
+                    )
+                    telemetryTile(
+                        labelKey: "metric.time",
+                        value: formattedExerciseMinutes,
+                        accent: StepperPalette.emerald,
+                        palette: p
                     )
                 }
-
-                // Activity Type Segmented Pills (adaptive 2x2 on AX sizes)
-                activitySelector(palette: p)
-
-                // Live Telemetry Strip
+            } else {
                 HStack(spacing: 10) {
                     telemetryTile(
                         labelKey: "metric.distance",
@@ -307,64 +368,64 @@ struct WalkGPSTabView: View {
                         palette: p
                     )
                 }
-
-                // Primary Start / Return to Active GPS Workout CTA
-                Button {
-                    StepperHaptics.impact(.heavy)
-                    showRecordWorkout = true
-                } label: {
-                    let isActive = recorder.state != .idle
-                    HStack(spacing: 8) {
-                        if isActive {
-                            Circle()
-                                .fill(recorder.state == .recording ? StepperPalette.emerald : StepperPalette.amber)
-                                .frame(width: 9, height: 9)
-                                .overlay(Circle().stroke(Color.white.opacity(0.8), lineWidth: 1))
-                            Text("walk.action.returnToWorkout")
-                                .font(.headline.weight(.heavy))
-                                .fontDesign(.rounded)
-                            Text(formattedActiveElapsed)
-                                .font(.subheadline.weight(.bold))
-                                .fontDesign(.rounded)
-                                .monospacedDigit()
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(Color.white.opacity(0.20), in: Capsule())
-                        } else {
-                            Image(systemName: selectedActivity.icon)
-                                .font(.headline.weight(.bold))
-                            Text(selectedActivity.startActionKey)
-                                .font(.headline.weight(.heavy))
-                                .fontDesign(.rounded)
-                        }
-                    }
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(minHeight: 54)
-                    .background(
-                        StepperPalette.coralFill,
-                        in: RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    )
-                }
-                .buttonStyle(.plain)
-
-                // Secondary Expeditions & Personal Routes/Records Row
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 10) {
-                        expeditionsActionButton(palette: p)
-                        routesRecordsActionButton
-                    }
-
-                    VStack(spacing: 10) {
-                        expeditionsActionButton(palette: p)
-                        routesRecordsActionButton
-                    }
-                }
-                .padding(.bottom, 20)
             }
-            .padding(.top, isSidebar ? 0 : (isCompactHeight ? 12 : 14))
-            .padding(.horizontal, 16)
+
+            // Primary Start / Return to Active GPS Workout CTA
+            Button {
+                StepperHaptics.impact(.heavy)
+                showRecordWorkout = true
+            } label: {
+                let isActive = recorder.state != .idle
+                HStack(spacing: 8) {
+                    if isActive {
+                        Circle()
+                            .fill(recorder.state == .recording ? StepperPalette.emerald : StepperPalette.amber)
+                            .frame(width: 9, height: 9)
+                            .overlay(Circle().stroke(Color.white.opacity(0.8), lineWidth: 1))
+                        Text("walk.action.returnToWorkout")
+                            .font(.headline.weight(.heavy))
+                            .fontDesign(.rounded)
+                        Text(formattedActiveElapsed)
+                            .font(.subheadline.weight(.bold))
+                            .fontDesign(.rounded)
+                            .monospacedDigit()
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Color.white.opacity(0.20), in: Capsule())
+                    } else {
+                        Image(systemName: selectedActivity.icon)
+                            .font(.headline.weight(.bold))
+                        Text(selectedActivity.startActionKey)
+                            .font(.headline.weight(.heavy))
+                            .fontDesign(.rounded)
+                    }
+                }
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity)
+                .frame(minHeight: 54)
+                .background(
+                    StepperPalette.coralFill,
+                    in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+                )
+            }
+            .buttonStyle(.plain)
+
+            // Secondary Expeditions & Personal Routes/Records Row
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    expeditionsActionButton(palette: p)
+                    routesRecordsActionButton
+                }
+
+                VStack(spacing: 10) {
+                    expeditionsActionButton(palette: p)
+                    routesRecordsActionButton
+                }
+            }
+            .padding(.bottom, isSidebar ? 18 : 16)
         }
+        .padding(.top, isSidebar ? 0 : (isCompactHeight ? 12 : 14))
+        .padding(.horizontal, 16)
     }
 
     private func expeditionsActionButton(palette p: StepperPalette) -> some View {
