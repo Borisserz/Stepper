@@ -22,6 +22,7 @@ import WidgetKit
 struct ProfileHubView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.modelContext) private var modelContext
@@ -325,7 +326,8 @@ struct ProfileHubView: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
                 .background(
-                    (account.account?.method == .apple ? StepperPalette.emerald : StepperPalette.wayfinderBlue).opacity(0.14),
+                    (account.account?.method == .apple ? StepperPalette.emerald : StepperPalette.wayfinderBlue)
+                        .opacity(StepperPalette.pillTintOpacity(for: colorScheme)),
                     in: Capsule()
                 )
         }
@@ -449,7 +451,7 @@ struct ProfileHubView: View {
                     Spacer()
                     Text(LocalizedUnits.compactStepGoal(maxStepGoal, locale: locale))
                 }
-                .font(.caption2)
+                .font(.caption)
                 .monospacedDigit()
                 .foregroundStyle(p.secondaryText)
             }
@@ -628,7 +630,7 @@ struct ProfileHubView: View {
                         .padding(.horizontal, 12)
                         .frame(minHeight: 44)
                         .background(
-                            StepperPalette.coral.opacity(colorScheme == .dark ? 0.18 : 0.11),
+                            StepperPalette.coral.opacity(StepperPalette.pillTintOpacity(for: colorScheme)),
                             in: Capsule()
                         )
                 }
@@ -710,17 +712,33 @@ struct ProfileHubView: View {
             .frame(minHeight: 44)
 
             // Distance Unit Picker
-            HStack {
-                Label("settings.units.title", systemImage: "ruler")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(p.primaryText)
-                Spacer()
-                Picker("settings.units.title", selection: $settings.distanceUnit) {
-                    Text("unit.km").tag(DistanceUnit.kilometres)
-                    Text("unit.mi").tag(DistanceUnit.miles)
+            Group {
+                if dynamicTypeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label("settings.units.title", systemImage: "ruler")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(p.primaryText)
+                        Picker("settings.units.title", selection: $settings.distanceUnit) {
+                            Text("unit.km").tag(DistanceUnit.kilometres)
+                            Text("unit.mi").tag(DistanceUnit.miles)
+                        }
+                        .pickerStyle(.segmented)
+                    }
+                } else {
+                    HStack {
+                        Label("settings.units.title", systemImage: "ruler")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(p.primaryText)
+                        Spacer()
+                        Picker("settings.units.title", selection: $settings.distanceUnit) {
+                            Text("unit.km").tag(DistanceUnit.kilometres)
+                            Text("unit.mi").tag(DistanceUnit.miles)
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(minWidth: 120)
+                        .fixedSize(horizontal: true, vertical: false)
+                    }
                 }
-                .pickerStyle(.segmented)
-                .frame(width: 140)
             }
             .frame(minHeight: 44)
 
@@ -767,7 +785,7 @@ struct ProfileHubView: View {
                             .padding(.horizontal, 14)
                             .frame(minHeight: 44)
                             .background(
-                                StepperPalette.coral.opacity(colorScheme == .dark ? 0.18 : 0.11),
+                                StepperPalette.coral.opacity(StepperPalette.pillTintOpacity(for: colorScheme)),
                                 in: Capsule()
                             )
                     }
@@ -815,7 +833,7 @@ struct ProfileHubView: View {
                     .padding(.horizontal, 12)
                     .frame(minHeight: 44)
                     .background(
-                        StepperPalette.coral.opacity(colorScheme == .dark ? 0.16 : 0.10),
+                        StepperPalette.coral.opacity(StepperPalette.pillTintOpacity(for: colorScheme)),
                         in: RoundedRectangle(cornerRadius: 12, style: .continuous)
                     )
                 }
@@ -853,6 +871,7 @@ struct ProfileHubView: View {
                     Task { await account.handleAppleResult(result) }
                 }
                 .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
+                .id(colorScheme)
                 .frame(height: 48)
                 .clipShape(.rect(cornerRadius: 14))
                 .disabled(account.isAuthorizing)
@@ -875,12 +894,18 @@ struct ProfileHubView: View {
                         }
                     }
                     .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
+                    .id(colorScheme)
                     .frame(height: 48)
                     .clipShape(.rect(cornerRadius: 14))
                     .disabled(account.isAuthorizing || isDeleting)
                 }
                 .padding(12)
-                .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .background(
+                    StepperPalette.destructive.opacity(
+                        StepperPalette.pillTintOpacity(for: colorScheme, isDestructive: true)
+                    ),
+                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                )
             }
 
             if account.account != nil {
@@ -911,10 +936,15 @@ struct ProfileHubView: View {
                             Text("profile.account.delete")
                                 .font(.subheadline.weight(.bold))
                                 .fontDesign(.rounded)
-                                .foregroundStyle(.red)
+                                .foregroundStyle(StepperPalette.destructive)
                                 .frame(maxWidth: .infinity)
                                 .frame(minHeight: 46)
-                                .background(Color.red.opacity(0.11), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .background(
+                                    StepperPalette.destructive.opacity(
+                                        StepperPalette.pillTintOpacity(for: colorScheme, isDestructive: true)
+                                    ),
+                                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                )
                         }
                     }
                     .buttonStyle(.plain)
@@ -975,7 +1005,7 @@ struct ProfileHubView: View {
 
 // MARK: - Body Metrics Editor Sheet
 
-private struct BodyMetricsEditorSheet: View {
+struct BodyMetricsEditorSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.locale) private var locale
@@ -1095,6 +1125,13 @@ private struct BodyMetricsEditorSheet: View {
             .navigationTitle(Text("profile.nav.bodyMetrics.title"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text("profile.nav.bodyMetrics.title")
+                        .font(.headline.weight(.semibold))
+                        .foregroundStyle(p.primaryText)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
                 ToolbarItem(placement: .topBarLeading) {
                     Button("common.cancel") { dismiss() }
                         .foregroundStyle(p.secondaryText)
@@ -1141,7 +1178,7 @@ private struct BodyMetricsEditorSheet: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
             Text(unitText)
-                .font(.caption2.weight(.semibold))
+                .font(.caption.weight(.semibold))
                 .foregroundStyle(StepperPalette.coral)
 
             Picker("", selection: selection) {
@@ -1153,6 +1190,8 @@ private struct BodyMetricsEditorSheet: View {
                 }
             }
             .pickerStyle(.wheel)
+            .labelsHidden()
+            .accessibilityLabel(Text("\(Text(titleKey)), \(unitText)"))
             .frame(height: 150)
             .clipped()
         }
@@ -1206,7 +1245,12 @@ private struct AccountReauthDeleteSheet: View {
                                 .foregroundStyle(p.primaryText)
                                 .padding(12)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(Color.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .background(
+                                    StepperPalette.destructive.opacity(
+                                        StepperPalette.pillTintOpacity(for: colorScheme, isDestructive: true)
+                                    ),
+                                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                )
                         }
 
                         if isDeleting || account.isDeletingAccount {
@@ -1230,6 +1274,7 @@ private struct AccountReauthDeleteSheet: View {
                                 }
                             }
                             .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
+                            .id(colorScheme)
                             .frame(height: 52)
                             .clipShape(.rect(cornerRadius: 16))
                             .disabled(account.isAuthorizing)

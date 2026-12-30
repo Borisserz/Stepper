@@ -104,7 +104,7 @@ struct PersonalHubView: View {
                                     symbol: "shoeprints.fill",
                                     accent: StepperPalette.coral,
                                     titleKey: "hub.records.bestDay",
-                                    value: bestDaySteps > 0 ? bestDaySteps.formatted() : "—",
+                                    value: bestDaySteps > 0 ? bestDaySteps.formatted(.number.grouping(.automatic).locale(locale)) : "—",
                                     palette: p
                                 )
                                 recordCard(
@@ -208,7 +208,7 @@ struct PersonalHubView: View {
                     Text("hub.goal.title")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(p.secondaryText)
-                    Text("\(stepsToday.formatted()) / \(goalInt.formatted())")
+                    Text("\(stepsToday.formatted(.number.grouping(.automatic).locale(locale))) / \(goalInt.formatted(.number.grouping(.automatic).locale(locale)))")
                         .font(.title2.weight(.heavy))
                         .fontDesign(.rounded)
                         .monospacedDigit()
@@ -223,7 +223,8 @@ struct PersonalHubView: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
                     .background(
-                        (progress >= 1.0 ? StepperPalette.emerald : StepperPalette.coral).opacity(0.14),
+                        (progress >= 1.0 ? StepperPalette.emerald : StepperPalette.coral)
+                            .opacity(StepperPalette.pillTintOpacity(for: colorScheme)),
                         in: Capsule()
                     )
             }

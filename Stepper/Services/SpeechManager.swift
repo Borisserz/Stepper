@@ -144,6 +144,17 @@ final class SpeechManager {
 
         let inputNode = audioEngine.inputNode
         let recordingFormat = inputNode.outputFormat(forBus: 0)
+        guard recordingFormat.sampleRate > 0 && recordingFormat.channelCount > 0 else {
+            tapBridge.setRequest(nil)
+            recognitionRequest = nil
+            try? audioSession.setActive(false, options: .notifyOthersOnDeactivation)
+            lastError = LocalizedUnits.localized(
+                "ai.coach.mic.unavailable",
+                locale: defaultLocale,
+                defaultValue: "Microphone input is currently unavailable. Check your audio device and try again."
+            )
+            return
+        }
         tapBridge.installTap(on: inputNode, format: recordingFormat)
 
         audioEngine.prepare()

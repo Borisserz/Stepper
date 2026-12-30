@@ -48,6 +48,7 @@ final class HealthKitManager {
     @ObservationIgnored private let ecosystemSync: (any EcosystemSyncing)?
     @ObservationIgnored private let userProfile: UserProfileStore?
     @ObservationIgnored private var stepObserverQuery: HKObserverQuery?
+    @ObservationIgnored private var backgroundDeliveryEnabled: Bool = false
     @ObservationIgnored private var dayChangeTask: Task<Void, Never>?
 
     init(
@@ -154,22 +155,25 @@ final class HealthKitManager {
 
     func setupBackgroundDelivery() async {
         guard isAvailable,
-              stepObserverQuery == nil,
               let stepType = HKObjectType.quantityType(forIdentifier: .stepCount) else { return }
 
-        stepObserverQuery = storeProvider.executeObserver(type: stepType) { [weak self] completionHandler in
-            Task { @MainActor [weak self] in
-                defer { completionHandler() }
-                guard let self else { return }
-                await self.refreshSteps()
-                await self.refreshDistance()
-                await self.refreshActiveEnergy()
-                self.publishEcosystemSnapshot(context: nil)
+        if stepObserverQuery == nil {
+            stepObserverQuery = storeProvider.executeObserver(type: stepType) { [weak self] completionHandler in
+                Task { @MainActor [weak self] in
+                    defer { completionHandler() }
+                    guard let self else { return }
+                    await self.refreshSteps()
+                    await self.refreshDistance()
+                    await self.refreshActiveEnergy()
+                    self.publishEcosystemSnapshot(context: nil)
+                }
             }
         }
 
+        guard !backgroundDeliveryEnabled else { return }
         do {
             try await storeProvider.enableBackgroundDelivery(type: stepType, frequency: .hourly)
+            backgroundDeliveryEnabled = true
         } catch {
             #if DEBUG
             print("[HealthKit] Background delivery unavailable: \(error.localizedDescription)")
@@ -236,6 +240,7 @@ final class HealthKitManager {
                 self.todayDistanceMeters = 0
                 self.todayActiveKilocalories = 0
                 self.todayExerciseMinutes = 0
+                self.recentDailySteps = [:]
                 await self.refreshAll()
             }
         }
@@ -318,16 +323,12 @@ final class HealthKitManager {
     private func refreshRecentDailySteps() async {
         guard let type = HKQuantityType.quantityType(forIdentifier: .stepCount) else { return }
         let map = await storeProvider.dailyStatisticsCollection(type: type, unit: .count(), days: 35)
-        if !map.isEmpty {
-            self.recentDailySteps = map
-        }
+        self.recentDailySteps = map
     }
 
     private func refreshLifetimeDistance() async {
         let meters = await storeProvider.lifetimeDistanceMeters()
-        if meters > 0 {
-            self.lifetimeDistanceMeters = meters
-        }
+        self.lifetimeDistanceMeters = max(0, meters)
     }
 
     private func refreshGaitMetrics() async {

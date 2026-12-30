@@ -61,16 +61,16 @@ struct WalkGPSTabView: View {
                         }
                 }
             } else {
-                let minMapHeight = max(220, proxy.size.height * 0.50)
-                let maxDeckHeight = max(220, proxy.size.height * 0.50)
+                let mapHeight = max(220, proxy.size.height * 0.48)
+                let deckHeight = max(220, proxy.size.height - mapHeight)
 
                 VStack(spacing: 0) {
                     mapSection(palette: p)
-                        .frame(minHeight: minMapHeight, maxHeight: .infinity)
-                        .layoutPriority(1)
+                        .frame(height: mapHeight)
+                        .clipped()
 
                     controlDeck(palette: p, isSidebar: false)
-                        .frame(maxHeight: maxDeckHeight)
+                        .frame(height: deckHeight)
                         .background(
                             UnevenRoundedRectangle(
                                 topLeadingRadius: 24,
@@ -101,6 +101,9 @@ struct WalkGPSTabView: View {
         }
         .background(p.canvas.ignoresSafeArea())
         .onAppear {
+            #if DEBUG
+            if AppRouter.debugLaunchRoute != nil { return }
+            #endif
             locManager.requestAuth()
             if recorder.state == .idle {
                 locManager.setMode(.mapPreview)
@@ -311,43 +314,63 @@ struct WalkGPSTabView: View {
                 .buttonStyle(.plain)
 
                 // Secondary Expeditions & Personal Routes/Records Row
-                HStack(spacing: 10) {
-                    Button {
-                        StepperHaptics.impact(.medium)
-                        showExpeditions = true
-                    } label: {
-                        Label("walk.action.expeditions", systemImage: "mountain.2.fill")
-                            .font(.footnote.weight(.bold))
-                            .fontDesign(.rounded)
-                            .foregroundStyle(p.primaryText)
-                            .frame(maxWidth: .infinity)
-                            .frame(minHeight: 46)
-                            .background(p.subtleSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        expeditionsActionButton(palette: p)
+                        routesRecordsActionButton
                     }
-                    .buttonStyle(.plain)
 
-                    Button {
-                        StepperHaptics.impact(.medium)
-                        showPersonalHub = true
-                    } label: {
-                        Label("walk.action.routesRecords", systemImage: "trophy.fill")
-                            .font(.footnote.weight(.bold))
-                            .fontDesign(.rounded)
-                            .foregroundStyle(StepperPalette.coral)
-                            .frame(maxWidth: .infinity)
-                            .frame(minHeight: 46)
-                            .background(
-                                StepperPalette.coral.opacity(colorScheme == .dark ? 0.16 : 0.10),
-                                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            )
+                    VStack(spacing: 10) {
+                        expeditionsActionButton(palette: p)
+                        routesRecordsActionButton
                     }
-                    .buttonStyle(.plain)
                 }
                 .padding(.bottom, 16)
             }
             .padding(.top, isSidebar ? 0 : 14)
             .padding(.horizontal, 16)
         }
+    }
+
+    private func expeditionsActionButton(palette p: StepperPalette) -> some View {
+        Button {
+            StepperHaptics.impact(.medium)
+            showExpeditions = true
+        } label: {
+            Label("walk.action.expeditions", systemImage: "mountain.2.fill")
+                .font(.footnote.weight(.bold))
+                .fontDesign(.rounded)
+                .foregroundStyle(p.primaryText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .frame(maxWidth: .infinity)
+                .frame(minHeight: 46)
+                .padding(.horizontal, 10)
+                .background(p.subtleSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var routesRecordsActionButton: some View {
+        Button {
+            StepperHaptics.impact(.medium)
+            showPersonalHub = true
+        } label: {
+            Label("walk.action.routesRecords", systemImage: "trophy.fill")
+                .font(.footnote.weight(.bold))
+                .fontDesign(.rounded)
+                .foregroundStyle(StepperPalette.coral)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .frame(maxWidth: .infinity)
+                .frame(minHeight: 46)
+                .padding(.horizontal, 10)
+                .background(
+                    StepperPalette.coral.opacity(colorScheme == .dark ? 0.16 : 0.08),
+                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                )
+        }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder

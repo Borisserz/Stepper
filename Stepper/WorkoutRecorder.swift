@@ -63,7 +63,8 @@ final class WorkoutRecorder {
     // MARK: - Internals
 
     @ObservationIgnored private var activeSessionID: UUID = UUID()
-    @ObservationIgnored private var workoutStartPedometerSteps: Int = 0
+    @ObservationIgnored private var workoutStartPedometerSteps: Int?
+    @ObservationIgnored private var isObservingPedometerBaseline: Bool = false
     @ObservationIgnored private var locations: [CLLocation] = []
     @ObservationIgnored private var segmentBreaks: [Int] = []
     @ObservationIgnored private var pendingSegmentBreak: Bool = false
@@ -72,9 +73,14 @@ final class WorkoutRecorder {
     @ObservationIgnored private var lastCheckpointAt: Date = .distantPast
     @ObservationIgnored private var pointsSinceLastCheckpoint: Int = 0
     @ObservationIgnored private var persistedLocationCount: Int = 0
+    @ObservationIgnored private var lastEncodedLocationCount: Int = 0
+    @ObservationIgnored private var cachedEncodedPolyline: String?
+    @ObservationIgnored private var polylineEncodeTask: Task<Void, Never>?
     @ObservationIgnored private var checkpointSession: WorkoutSession?
     @ObservationIgnored private weak var checkpointContext: ModelContext?
     @ObservationIgnored private var clock: Timer?
+
+    private static let syncPolylineEncodeThreshold = 250
 
     init(
         locationManager: LocationManager,
@@ -137,7 +143,7 @@ final class WorkoutRecorder {
         self.activeSessionID = UUID()
         self.activity = activity
         self.startedAt = Date()
-        self.workoutStartPedometerSteps = pedometer.liveTodaySteps
+        self.workoutStartPedometerSteps = pedometer.liveTodaySteps > 0 ? pedometer.liveTodaySteps : nil
         self.distanceMeters = 0
         self.elapsedSeconds = 0
         self.elevationGainMeters = 0
@@ -151,6 +157,10 @@ final class WorkoutRecorder {
         self.lastCheckpointAt = Date()
         self.pointsSinceLastCheckpoint = 0
         self.persistedLocationCount = 0
+        self.lastEncodedLocationCount = 0
+        self.cachedEncodedPolyline = nil
+        self.polylineEncodeTask?.cancel()
+        self.polylineEncodeTask = nil
         self.checkpointSession = nil
         self.checkpointContext = context
         self.lastError = nil
@@ -160,6 +170,7 @@ final class WorkoutRecorder {
         if !pedometer.isActive {
             pedometer.startLiveUpdates()
         }
+        observePedometerBaselineIfNeeded()
         startClock()
         liveActivity?.startWorkout(
             workoutID: activeSessionID,
@@ -213,16 +224,21 @@ final class WorkoutRecorder {
         self.pendingSegmentBreak = !restoredLocations.isEmpty
         self.lastElevationAnchorMeters = restoredLocations.last?.altitude
         self.persistedLocationCount = sorted.count
+        self.lastEncodedLocationCount = sorted.count
+        self.cachedEncodedPolyline = session.encodedPolyline
+        self.polylineEncodeTask?.cancel()
+        self.polylineEncodeTask = nil
         self.pointsSinceLastCheckpoint = 0
         self.lastCheckpointAt = Date()
         self.checkpointSession = session
         self.checkpointContext = context
         self.lastError = nil
         self.state = .paused
-        self.workoutStartPedometerSteps = pedometer.liveTodaySteps
+        self.workoutStartPedometerSteps = pedometer.liveTodaySteps > 0 ? pedometer.liveTodaySteps : nil
 
         rebuildRouteSegments()
         locationManager.setMode(.recording)
+        observePedometerBaselineIfNeeded()
         liveActivity?.startWorkout(
             workoutID: session.id,
             activity: session.activityType,
@@ -263,6 +279,7 @@ final class WorkoutRecorder {
         let finalCalories = caloriesKcal
         let finalElevation = elevationGainMeters
         let finalPace = paceSecPerKm
+        capturePedometerBaselineIfNeeded()
         let finalSteps = workoutStepsDelta
         let finalLocations = locations
         let finalBreaks = segmentBreaks
@@ -338,6 +355,7 @@ final class WorkoutRecorder {
                 }
                 ecosystemSync.recomputeStepperDailyWorkouts(for: started, in: targetContext)
             }
+            await healthManager.refreshAll(context: targetContext)
             let dto = saved.toDTO()
             await cloudSync.push(dto)
             if finalElapsed >= 60 {
@@ -424,6 +442,12 @@ final class WorkoutRecorder {
         lastTickAt = nil
         pointsSinceLastCheckpoint = 0
         persistedLocationCount = 0
+        lastEncodedLocationCount = 0
+        cachedEncodedPolyline = nil
+        polylineEncodeTask?.cancel()
+        polylineEncodeTask = nil
+        workoutStartPedometerSteps = nil
+        isObservingPedometerBaseline = false
         checkpointSession = nil
         checkpointContext = nil
     }
@@ -462,12 +486,45 @@ final class WorkoutRecorder {
         clock = nil
     }
 
+    var currentWorkoutStepsDelta: Int {
+        workoutStepsDelta
+    }
+
+    func capturePedometerBaselineIfNeeded() {
+        guard workoutStartPedometerSteps == nil else { return }
+        let current = pedometer.liveTodaySteps
+        if current > 0 {
+            workoutStartPedometerSteps = current
+            isObservingPedometerBaseline = false
+        }
+    }
+
+    private func observePedometerBaselineIfNeeded() {
+        guard state != .idle, workoutStartPedometerSteps == nil, !isObservingPedometerBaseline else {
+            return
+        }
+        isObservingPedometerBaseline = true
+        withObservationTracking { [weak self] in
+            _ = self?.pedometer.liveTodaySteps
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.isObservingPedometerBaseline = false
+                guard self.state != .idle else { return }
+                self.capturePedometerBaselineIfNeeded()
+                self.observePedometerBaselineIfNeeded()
+            }
+        }
+    }
+
     private var workoutStepsDelta: Int {
-        max(0, pedometer.liveTodaySteps - workoutStartPedometerSteps)
+        guard let baseline = workoutStartPedometerSteps else { return 0 }
+        return max(0, pedometer.liveTodaySteps - baseline)
     }
 
     private func syncLiveActivity(force: Bool) {
         guard state != .idle else { return }
+        capturePedometerBaselineIfNeeded()
         liveActivity?.updateWorkout(
             WorkoutLiveActivityMetrics(
                 distanceMeters: distanceMeters,
@@ -488,6 +545,7 @@ final class WorkoutRecorder {
             elapsedSeconds += max(0, now.timeIntervalSince(last))
         }
         lastTickAt = now
+        capturePedometerBaselineIfNeeded()
         maybeWriteCheckpoint(now: now)
         syncLiveActivity(force: false)
     }
@@ -520,7 +578,7 @@ final class WorkoutRecorder {
                 elevationGainMeters: elevationGainMeters,
                 avgPaceSecPerKm: paceSecPerKm,
                 title: defaultTitle(for: activity, at: started),
-                encodedPolyline: PolylineCodec.encode(locations.map(\.coordinate)),
+                encodedPolyline: nil,
                 segmentBreaksJSON: WorkoutSession.encodeSegmentBreaks(segmentBreaks),
                 isInProgress: true
             )
@@ -536,7 +594,7 @@ final class WorkoutRecorder {
         session.caloriesKcal = caloriesKcal
         session.elevationGainMeters = elevationGainMeters
         session.avgPaceSecPerKm = paceSecPerKm
-        session.encodedPolyline = PolylineCodec.encode(locations.map(\.coordinate))
+        updateCheckpointPolyline(for: session)
         session.segmentBreaksJSON = WorkoutSession.encodeSegmentBreaks(segmentBreaks)
         session.isInProgress = true
 
@@ -550,6 +608,45 @@ final class WorkoutRecorder {
             #if DEBUG
             print("[WorkoutRecorder] checkpoint save failed: \(error.localizedDescription)")
             #endif
+        }
+    }
+
+    private func updateCheckpointPolyline(for session: WorkoutSession) {
+        let count = locations.count
+        guard count > 0 else {
+            cachedEncodedPolyline = nil
+            lastEncodedLocationCount = 0
+            session.encodedPolyline = nil
+            return
+        }
+        guard count != lastEncodedLocationCount else {
+            session.encodedPolyline = cachedEncodedPolyline
+            return
+        }
+        if count < Self.syncPolylineEncodeThreshold {
+            let encoded = PolylineCodec.encode(locations.map(\.coordinate))
+            cachedEncodedPolyline = encoded
+            lastEncodedLocationCount = count
+            session.encodedPolyline = encoded
+            return
+        }
+        guard count - lastEncodedLocationCount >= Self.checkpointPointBatchSize else {
+            session.encodedPolyline = cachedEncodedPolyline
+            return
+        }
+        let pairs = locations.map { ($0.coordinate.latitude, $0.coordinate.longitude) }
+        let targetSessionID = activeSessionID
+        polylineEncodeTask?.cancel()
+        polylineEncodeTask = Task.detached(priority: .utility) { [weak self] in
+            let coords = pairs.map { CLLocationCoordinate2D(latitude: $0.0, longitude: $0.1) }
+            let encoded = PolylineCodec.encode(coords)
+            guard !Task.isCancelled else { return }
+            await MainActor.run { [weak self] in
+                guard let self, self.activeSessionID == targetSessionID, self.state != .idle else { return }
+                self.cachedEncodedPolyline = encoded
+                self.lastEncodedLocationCount = count
+                self.checkpointSession?.encodedPolyline = encoded
+            }
         }
     }
 

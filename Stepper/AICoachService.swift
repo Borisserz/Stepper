@@ -95,7 +95,8 @@ final class AICoachService: AICoachServing {
     @ObservationIgnored private let client: StepperAIProxyClient
     @ObservationIgnored private let remoteConfig: StepperRemoteConfig
     @ObservationIgnored private let defaults: UserDefaults
-    @ObservationIgnored private var activeTask: Task<Void, Never>?
+    @ObservationIgnored private var activeTask: Task<String, Never>?
+    @ObservationIgnored private var activeRequestID: UUID?
 
     init(
         client: StepperAIProxyClient = StepperAIProxyClient(),
@@ -160,6 +161,7 @@ final class AICoachService: AICoachServing {
     }
 
     func resetConversation() {
+        activeRequestID = nil
         activeTask?.cancel()
         activeTask = nil
         transcript.removeAll()
@@ -202,75 +204,99 @@ final class AICoachService: AICoachServing {
                 )
             }
 
+        activeTask?.cancel()
+        let requestID = UUID()
+        activeRequestID = requestID
+
         isThinking = true
         isStreaming = false
-        defer {
-            isThinking = false
-            isStreaming = false
+
+        let task = Task<String, Never> { @MainActor [weak self] in
+            guard let self else { return "" }
+            defer {
+                if self.activeRequestID == requestID {
+                    self.isThinking = false
+                    self.isStreaming = false
+                    self.activeTask = nil
+                    self.activeRequestID = nil
+                }
+            }
+
+            var assistantTurnIndex: Int?
+            var accumulated = ""
+
+            do {
+                let idToken = try await FirebaseAuthBridge.idToken()
+                guard !Task.isCancelled, self.activeRequestID == requestID else { return "" }
+                let appCheckToken = try await FirebaseAuthBridge.appCheckToken()
+                guard !Task.isCancelled, self.activeRequestID == requestID else { return "" }
+                let endpoint = self.remoteConfig.aiProxyURL
+
+                let stream = self.client.streamReply(
+                    messages: historyPayload,
+                    contextSummary: contextSummary,
+                    localeCode: resolvedLocale,
+                    endpointURL: endpoint,
+                    auth: StepperAIProxyAuth(idToken: idToken, appCheckToken: appCheckToken)
+                )
+
+                for try await delta in stream {
+                    guard !Task.isCancelled, self.activeRequestID == requestID else { return accumulated }
+                    if assistantTurnIndex == nil {
+                        self.transcript.append(Turn(role: .assistant, text: delta, isStreaming: true))
+                        assistantTurnIndex = self.transcript.count - 1
+                        self.isStreaming = true
+                    } else if let idx = assistantTurnIndex, self.transcript.indices.contains(idx) {
+                        self.transcript[idx].text += delta
+                    }
+                    accumulated += delta
+                }
+
+                guard !Task.isCancelled, self.activeRequestID == requestID else { return accumulated }
+                if let idx = assistantTurnIndex, self.transcript.indices.contains(idx) {
+                    self.transcript[idx].isStreaming = false
+                }
+
+                if accumulated.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    if let idx = assistantTurnIndex, self.transcript.indices.contains(idx) {
+                        self.transcript.remove(at: idx)
+                    }
+                    throw StepperAIProxyError.emptyResponse
+                }
+
+                self.trimTranscriptIfNeeded()
+                return accumulated
+            } catch is CancellationError {
+                return accumulated
+            } catch let proxyError as StepperAIProxyError {
+                guard !Task.isCancelled, self.activeRequestID == requestID else { return accumulated }
+                self.cleanupIncompleteAssistantTurn(at: assistantTurnIndex, accumulated: accumulated)
+                self.handleProxyError(proxyError, prompt: promptForRetry, locale: activeLocale)
+                return accumulated
+            } catch let bridgeError as FirebaseBridgeError {
+                guard !Task.isCancelled, self.activeRequestID == requestID else { return accumulated }
+                self.cleanupIncompleteAssistantTurn(at: assistantTurnIndex, accumulated: accumulated)
+                switch bridgeError {
+                case .notAuthenticated:
+                    self.lastError = StepperAIProxyError.authenticationRequired.localizedDescription(locale: activeLocale)
+                case .missingAppCheckToken:
+                    self.lastError = StepperAIProxyError.appCheckUnavailable.localizedDescription(locale: activeLocale)
+                case .notConfigured, .invalidIdentityToken:
+                    self.lastError = bridgeError.localizedDescription
+                }
+                self.retryablePrompt = promptForRetry
+                return accumulated
+            } catch {
+                guard !Task.isCancelled, self.activeRequestID == requestID else { return accumulated }
+                self.cleanupIncompleteAssistantTurn(at: assistantTurnIndex, accumulated: accumulated)
+                self.lastError = error.localizedDescription
+                self.retryablePrompt = promptForRetry
+                return accumulated
+            }
         }
 
-        var assistantTurnIndex: Int?
-        var accumulated = ""
-
-        do {
-            let idToken = try await FirebaseAuthBridge.idToken()
-            let appCheckToken = try await FirebaseAuthBridge.appCheckToken()
-            let endpoint = remoteConfig.aiProxyURL
-
-            let stream = client.streamReply(
-                messages: historyPayload,
-                contextSummary: contextSummary,
-                localeCode: resolvedLocale,
-                endpointURL: endpoint,
-                auth: StepperAIProxyAuth(idToken: idToken, appCheckToken: appCheckToken)
-            )
-
-            for try await delta in stream {
-                if assistantTurnIndex == nil {
-                    transcript.append(Turn(role: .assistant, text: delta, isStreaming: true))
-                    assistantTurnIndex = transcript.count - 1
-                    isStreaming = true
-                } else if let idx = assistantTurnIndex, transcript.indices.contains(idx) {
-                    transcript[idx].text += delta
-                }
-                accumulated += delta
-            }
-
-            if let idx = assistantTurnIndex, transcript.indices.contains(idx) {
-                transcript[idx].isStreaming = false
-            }
-
-            if accumulated.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                if let idx = assistantTurnIndex, transcript.indices.contains(idx) {
-                    transcript.remove(at: idx)
-                }
-                throw StepperAIProxyError.emptyResponse
-            }
-
-            trimTranscriptIfNeeded()
-            return accumulated
-        } catch let proxyError as StepperAIProxyError {
-            cleanupIncompleteAssistantTurn(at: assistantTurnIndex, accumulated: accumulated)
-            handleProxyError(proxyError, prompt: promptForRetry, locale: activeLocale)
-            return accumulated
-        } catch let bridgeError as FirebaseBridgeError {
-            cleanupIncompleteAssistantTurn(at: assistantTurnIndex, accumulated: accumulated)
-            switch bridgeError {
-            case .notAuthenticated:
-                lastError = StepperAIProxyError.authenticationRequired.localizedDescription(locale: activeLocale)
-            case .missingAppCheckToken:
-                lastError = StepperAIProxyError.appCheckUnavailable.localizedDescription(locale: activeLocale)
-            case .notConfigured, .invalidIdentityToken:
-                lastError = bridgeError.localizedDescription
-            }
-            retryablePrompt = promptForRetry
-            return accumulated
-        } catch {
-            cleanupIncompleteAssistantTurn(at: assistantTurnIndex, accumulated: accumulated)
-            lastError = error.localizedDescription
-            retryablePrompt = promptForRetry
-            return accumulated
-        }
+        activeTask = task
+        return await task.value
     }
 
     private func cleanupIncompleteAssistantTurn(at index: Int?, accumulated: String) {

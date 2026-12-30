@@ -130,6 +130,11 @@ struct OnboardingMetricsView: View {
             .animation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.84), value: step)
         }
         .onAppear {
+            #if DEBUG
+            if AppRouter.debugLaunchRoute == .metrics2 {
+                step = .activity
+            }
+            #endif
             metrics = UserMetrics(
                 age: userProfile.age,
                 height: userProfile.heightCm,

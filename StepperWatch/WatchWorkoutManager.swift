@@ -247,8 +247,47 @@ final class WatchWorkoutManager: NSObject {
 
     private func reloadComplications() {
         #if canImport(WidgetKit)
-        WidgetCenter.shared.reloadTimelines(ofKind: StepperSharedConstants.stepsWidgetKind)
+        WidgetCenter.shared.reloadAllTimelines()
         #endif
+    }
+
+    private nonisolated struct DailySnapshotPayload: Sendable {
+        let todaySteps: Int?
+        let stepGoal: Int?
+        let distanceMeters: Double?
+        let activeCalories: Int?
+        let streakDays: Int?
+        let distanceUnitRaw: String?
+        let updatedAt: Date
+    }
+
+    private func persistSnapshot(_ payload: DailySnapshotPayload) {
+        let existing = StepperWidgetSnapshot.load(for: payload.updatedAt)
+        let todayKey = EcosystemReadHelper.dateKey(for: payload.updatedAt)
+        var points = existing?.last7Days ?? StepperWidgetSnapshot.empty(
+            for: payload.updatedAt,
+            stepGoal: stepGoal,
+            distanceUnitRaw: distanceUnitRaw
+        ).last7Days
+        if let idx = points.firstIndex(where: { $0.dateKey == todayKey }) {
+            points[idx] = StepperWidgetSnapshot.DailyStepPoint(dateKey: todayKey, steps: todaySteps)
+        }
+        let snapshot = StepperWidgetSnapshot(
+            dateKey: todayKey,
+            updatedAt: payload.updatedAt,
+            todaySteps: todaySteps,
+            stepGoal: stepGoal,
+            todayDistanceMeters: payload.distanceMeters ?? existing?.todayDistanceMeters ?? 0,
+            todayActiveCalories: payload.activeCalories ?? existing?.todayActiveCalories ?? 0,
+            streakDays: payload.streakDays ?? existing?.streakDays ?? 0,
+            last7Days: points,
+            activeIslandID: existing?.activeIslandID ?? "kyoto",
+            distanceUnitRaw: distanceUnitRaw
+        )
+        if let defaults = UserDefaults(suiteName: StepperSharedConstants.stepperSuiteName),
+           let encoded = try? JSONEncoder().encode(snapshot) {
+            defaults.set(encoded, forKey: StepperSharedConstants.widgetSnapshotKey)
+        }
     }
 
     private func applyStatistics(_ statistics: HKStatistics, for type: HKQuantityType) {
@@ -357,22 +396,30 @@ extension WatchWorkoutManager: WCSessionDelegate {
     }
 
     nonisolated func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
-        let steps = applicationContext[WatchConnectivityKey.todaySteps] as? Int
-        let goal = applicationContext[WatchConnectivityKey.stepGoal] as? Int
-        let unitRaw = applicationContext[WatchConnectivityKey.distanceUnitRaw] as? String
+        let updatedAtEpoch = applicationContext[WatchConnectivityKey.updatedAtEpoch] as? Double
+        let payload = DailySnapshotPayload(
+            todaySteps: applicationContext[WatchConnectivityKey.todaySteps] as? Int,
+            stepGoal: applicationContext[WatchConnectivityKey.stepGoal] as? Int,
+            distanceMeters: applicationContext[WatchConnectivityKey.distanceMeters] as? Double,
+            activeCalories: applicationContext[WatchConnectivityKey.activeCalories] as? Int,
+            streakDays: applicationContext[WatchConnectivityKey.streakDays] as? Int,
+            distanceUnitRaw: applicationContext[WatchConnectivityKey.distanceUnitRaw] as? String,
+            updatedAt: updatedAtEpoch.map(Date.init(timeIntervalSince1970:)) ?? Date()
+        )
         Task { @MainActor [weak self] in
             guard let self else { return }
-            if let steps {
+            if let steps = payload.todaySteps {
                 self.todaySteps = max(0, steps)
             }
-            if let goal {
+            if let goal = payload.stepGoal {
                 self.stepGoal = max(1_000, goal)
             }
-            if let unitRaw {
+            if let unitRaw = payload.distanceUnitRaw {
                 self.distanceUnitRaw = unitRaw
             } else if let snapshot = StepperWidgetSnapshot.load() {
                 self.distanceUnitRaw = snapshot.distanceUnitRaw
             }
+            self.persistSnapshot(payload)
             self.reloadComplications()
         }
     }

@@ -84,6 +84,12 @@ struct LegalSheet: View {
                         .accessibilityLabel(Text("legal.openInBrowser"))
                     }
                 }
+                ToolbarItem(placement: .principal) {
+                    Text(kind.titleKey)
+                        .font(.headline)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.72)
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("common.done") { dismiss() }
                         .fontWeight(.semibold)

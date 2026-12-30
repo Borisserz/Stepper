@@ -278,7 +278,20 @@ function buildSystemPrompt(locale = "en", contextSummary = null) {
   ].join("\n");
 }
 
-function buildOpenRouterPayload({ messages, contextSummary, locale, model }) {
+function shouldRetryFreeModelWithoutDataPolicy(status, errText, model) {
+  if (!isFreeModelId(model)) return false;
+  if (status !== 400 && status !== 404) return false;
+  const raw = String(errText || "");
+  return /data[_\s-]?policy|data[_\s-]?collection|no endpoints found/i.test(raw);
+}
+
+function buildOpenRouterPayload({
+  messages,
+  contextSummary,
+  locale,
+  model,
+  allowFreeDataCollectionFallback = false,
+}) {
   const payload = {
     model,
     stream: true,
@@ -289,7 +302,10 @@ function buildOpenRouterPayload({ messages, contextSummary, locale, model }) {
       ...messages,
     ],
   };
-  if (!isFreeModelId(model)) {
+  // Always enforce zero data collection on paid models. On `:free` models, enforce it
+  // by default and only omit on an explicit retry if OpenRouter rejects `:free` due to
+  // provider data-policy availability (e.g. 404 "No endpoints found matching your data policy").
+  if (!isFreeModelId(model) || !allowFreeDataCollectionFallback) {
     payload.provider = { data_collection: "deny" };
   }
   return payload;
@@ -568,8 +584,25 @@ async function streamFromOpenRouter({
   let emittedDone = false;
   let selectedModel = null;
   let lastError = null;
+  let clientDisconnected = false;
+  let activeController = null;
+  let activeReader = null;
+
+  const onClientClose = () => {
+    if (res?.writableEnded) return;
+    clientDisconnected = true;
+    activeController?.abort(new Error("client_disconnected"));
+    if (activeReader && typeof activeReader.cancel === "function") {
+      activeReader.cancel().catch(() => {});
+    }
+  };
+
+  if (typeof res?.on === "function") {
+    res.on("close", onClientClose);
+  }
 
   const emitLine = (rawLine, model) => {
+    if (clientDisconnected) return false;
     const parsed = parseOpenRouterSseLine(rawLine);
     if (!parsed) return false;
     if (parsed.done) {
@@ -588,78 +621,147 @@ async function streamFromOpenRouter({
     return true;
   };
 
-  for (const model of modelChain) {
-    if (yielded) break;
-    const remainingMs = deadlineAt - nowFn();
-    if (shouldYieldFreeSlotToBudgetFallback(model, modelChain, remainingMs)) {
-      continue;
-    }
-    if (remainingMs < 3_000) break;
+  try {
+    for (const model of modelChain) {
+      if (yielded || clientDisconnected) break;
+      const remainingMs = deadlineAt - nowFn();
+      if (shouldYieldFreeSlotToBudgetFallback(model, modelChain, remainingMs)) {
+        continue;
+      }
+      if (remainingMs < 3_000) break;
 
-    const payload = buildOpenRouterPayload({ messages, contextSummary, locale, model });
-    const attemptTimeout = Math.min(perAttemptTimeoutMs, remainingMs);
+      const attemptTimeout = Math.min(perAttemptTimeoutMs, remainingMs);
+      let allowFreeDataCollectionFallback = false;
 
-    for (const apiKey of keys) {
-      if (yielded) break;
-      const keyRemainingMs = deadlineAt - nowFn();
-      if (keyRemainingMs < 2_000) break;
+      for (const apiKey of keys) {
+        if (yielded || clientDisconnected) break;
+        const keyRemainingMs = deadlineAt - nowFn();
+        if (keyRemainingMs < 2_000) break;
 
-      try {
-        const resp = await fetchImpl(OPENROUTER_URL, {
-          method: "POST",
-          headers: openRouterHeaders(apiKey),
-          body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(Math.min(attemptTimeout, keyRemainingMs)),
-        });
+        let shouldStopKeys = false;
+        for (let policyAttempt = 0; policyAttempt < 2; policyAttempt++) {
+          if (yielded || clientDisconnected) break;
+          const payload = buildOpenRouterPayload({
+            messages,
+            contextSummary,
+            locale,
+            model,
+            allowFreeDataCollectionFallback,
+          });
+          const controller = new AbortController();
+          activeController = controller;
+          const timeoutMs = Math.max(1, Math.min(attemptTimeout, deadlineAt - nowFn()));
+          const timeoutHandle = setTimeout(() => {
+            controller.abort(new Error(`OpenRouter timeout on ${model}`));
+          }, timeoutMs);
+          if (typeof timeoutHandle.unref === "function") {
+            timeoutHandle.unref();
+          }
 
-        if (!resp.ok || !resp.body) {
-          const errText = typeof resp.text === "function" ? await resp.text() : "";
-          lastError = new Error(`OpenRouter ${resp.status} on ${model}`);
-          console.warn(
-            JSON.stringify({
-              event: "stepper_openrouter_upstream_failure",
-              model,
-              status: resp.status,
-              freeModel: isFreeModelId(model),
-            })
-          );
-          if (!shouldTryNextKeyForError(resp.status, errText)) {
+          let shouldRetryPolicy = false;
+
+          try {
+            const resp = await fetchImpl(OPENROUTER_URL, {
+              method: "POST",
+              headers: openRouterHeaders(apiKey),
+              body: JSON.stringify(payload),
+              signal: controller.signal,
+            });
+
+            if (clientDisconnected) break;
+
+            if (!resp.ok || !resp.body) {
+              const errText = typeof resp.text === "function" ? await resp.text() : "";
+              lastError = new Error(`OpenRouter ${resp.status} on ${model}`);
+              console.warn(
+                JSON.stringify({
+                  event: "stepper_openrouter_upstream_failure",
+                  model,
+                  status: resp.status,
+                  freeModel: isFreeModelId(model),
+                })
+              );
+              if (
+                !allowFreeDataCollectionFallback &&
+                shouldRetryFreeModelWithoutDataPolicy(resp.status, errText, model)
+              ) {
+                allowFreeDataCollectionFallback = true;
+                shouldRetryPolicy = true;
+                continue;
+              }
+              if (!shouldTryNextKeyForError(resp.status, errText)) {
+                shouldStopKeys = true;
+                break;
+              }
+              break;
+            }
+
+            const reader = resp.body.getReader();
+            activeReader = reader;
+            const decoder = new TextDecoder();
+            let buffer = "";
+            for (;;) {
+              if (clientDisconnected) break;
+              const { done, value } = await reader.read();
+              if (done || clientDisconnected) break;
+              buffer += decoder.decode(value, { stream: true });
+              const lines = buffer.split("\n");
+              buffer = lines.pop() || "";
+              for (const rawLine of lines) {
+                emitLine(rawLine, model);
+              }
+            }
+            if (!clientDisconnected) {
+              buffer += decoder.decode();
+              if (buffer.trim()) {
+                emitLine(buffer, model);
+              }
+            }
+
+            if (clientDisconnected) break;
+
+            if (!yielded) {
+              lastError = new Error(`Empty stream response from ${model}`);
+              shouldStopKeys = true;
+              break;
+            }
+            break;
+          } catch (err) {
+            if (clientDisconnected) break;
+            lastError = err;
+            if (yielded) {
+              throw err;
+            }
+            shouldStopKeys = true;
+            break;
+          } finally {
+            clearTimeout(timeoutHandle);
+            if (activeController === controller) {
+              activeController = null;
+            }
+            activeReader = null;
+          }
+
+          if (!shouldRetryPolicy) {
             break;
           }
-          continue;
         }
 
-        const reader = resp.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = "";
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split("\n");
-          buffer = lines.pop() || "";
-          for (const rawLine of lines) {
-            emitLine(rawLine, model);
-          }
-        }
-        buffer += decoder.decode();
-        if (buffer.trim()) {
-          emitLine(buffer, model);
-        }
-
-        if (!yielded) {
-          lastError = new Error(`Empty stream response from ${model}`);
+        if (shouldStopKeys || clientDisconnected) {
           break;
         }
-        break;
-      } catch (err) {
-        lastError = err;
-        if (yielded) {
-          throw err;
-        }
-        break;
       }
     }
+  } finally {
+    if (typeof res?.off === "function") {
+      res.off("close", onClientClose);
+    } else if (typeof res?.removeListener === "function") {
+      res.removeListener("close", onClientClose);
+    }
+  }
+
+  if (clientDisconnected) {
+    return { yielded, emittedDone, model: selectedModel, aborted: true };
   }
 
   if (!yielded) {
@@ -667,7 +769,7 @@ async function streamFromOpenRouter({
   }
 
   finishSseResponse(res, { yielded, emittedDone });
-  return { yielded, emittedDone, model: selectedModel };
+  return { yielded, emittedDone, model: selectedModel, aborted: false };
 }
 
 async function deleteCollectionInBatches(firestore, collectionRef, batchSize = DELETE_BATCH_LIMIT) {
@@ -794,6 +896,9 @@ exports.stepperAiProxy = onRequest(
         res,
       });
       yielded = result.yielded;
+      if (result.aborted && !yielded) {
+        await refundDailyQuotaSlot({ uid, dayKey: quota.dayKey });
+      }
     } catch (err) {
       if (!yielded) {
         await refundDailyQuotaSlot({ uid, dayKey: quota.dayKey });
@@ -861,6 +966,7 @@ module.exports._test = {
   validateStepperAiBody,
   buildSystemPrompt,
   buildOpenRouterPayload,
+  shouldRetryFreeModelWithoutDataPolicy,
   parseOpenRouterSseLine,
   formatSseDataFrame,
   beginSseResponse,

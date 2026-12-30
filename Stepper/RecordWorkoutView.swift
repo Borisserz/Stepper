@@ -62,6 +62,9 @@ struct RecordWorkoutView: View {
             .padding(.bottom, 24)
         }
         .onAppear {
+            #if DEBUG
+            if AppRouter.debugLaunchRoute != nil { return }
+            #endif
             locManager.requestAuth()
             if autoStart && !didAutoStart && recorder.state == .idle {
                 didAutoStart = true
@@ -162,7 +165,7 @@ struct RecordWorkoutView: View {
                     .disabled(isSaving)
                     .accessibilityLabel(Text("common.close"))
 
-                    Spacer()
+                    Spacer(minLength: 4)
 
                     HStack(spacing: 6) {
                         Circle()
@@ -173,12 +176,14 @@ struct RecordWorkoutView: View {
                             .fontDesign(.rounded)
                             .foregroundStyle(p.primaryText)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                            .layoutPriority(1)
                     }
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, 12)
                     .frame(minHeight: 44)
                     .stepperMapGlass(in: Capsule(), interactive: false)
 
-                    Spacer()
+                    Spacer(minLength: 4)
 
                     Button {
                         StepperHaptics.impact(.light)
@@ -236,7 +241,7 @@ struct RecordWorkoutView: View {
                             .foregroundStyle(p.primaryText)
                     }
                     .padding(.horizontal, 14)
-                    .frame(minHeight: 36)
+                    .frame(minHeight: 44)
                     .stepperMapGlass(in: Capsule(), interactive: !locManager.isAuthorized)
                 }
                 .buttonStyle(.plain)

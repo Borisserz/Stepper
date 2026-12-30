@@ -218,6 +218,7 @@ final class EcosystemSyncManager: EcosystemSyncing {
 
     /// Recomputes Stepper's GPS workout aggregates for `date` from SwiftData and updates
     /// `stepper_activity_yyyy-MM-dd` cleanly on both workout save and workout deletion.
+    /// Avoids fabricating a `steps: 0` payload when no existing daily snapshot exists yet.
     func recomputeStepperDailyWorkouts(
         for date: Date,
         in context: ModelContext,
@@ -226,27 +227,48 @@ final class EcosystemSyncManager: EcosystemSyncing {
         let ecoDefaults = ecosystemDefaults ?? injectedEcosystemDefaults
         let dayKey = Self.dateKey(for: date)
         let stats = computeStepperWorkouts(for: date, in: context)
-        let existing = readStepperActivityPayload(for: date, ecosystemDefaults: ecoDefaults)
-
-        let rawGoal = standardDefaults.double(forKey: "dailyStepGoal")
-        let defaultGoal = rawGoal >= 1_000 ? Int(rawGoal.rounded()) : 10_000
-        let resolvedGoal = existing?.stepGoal ?? defaultGoal
+        guard let existing = readStepperActivityPayload(for: date, ecosystemDefaults: ecoDefaults) else {
+            return
+        }
 
         let payload = StepperDailyActivityPayload(
             dateKey: dayKey,
             updatedAt: Date(),
-            steps: existing?.steps ?? 0,
-            stepGoal: resolvedGoal,
-            distanceMeters: existing?.distanceMeters ?? 0,
-            activeCaloriesBurned: existing?.activeCaloriesBurned ?? stats.calories,
+            steps: existing.steps,
+            stepGoal: existing.stepGoal,
+            distanceMeters: existing.distanceMeters,
+            activeCaloriesBurned: existing.activeCaloriesBurned,
             stepperWorkoutCalories: stats.calories,
             stepperWorkoutCount: stats.count,
             stepperWorkoutDistanceMeters: stats.distanceMeters,
             stepperWorkoutIDs: stats.workoutIDs,
-            streakDays: existing?.streakDays ?? 0
+            streakDays: existing.streakDays
         )
 
         writePayload(payload, to: ecoDefaults, referenceDate: Date())
+
+        // Refresh today's widget snapshot metadata without clobbering known step metrics.
+        if let ownDefaults = injectedStepperDefaults,
+           dayKey == Self.dateKey(for: Date()),
+           let data = ownDefaults.data(forKey: Self.widgetSnapshotKey),
+           let current = try? JSONDecoder().decode(StepperWidgetSnapshot.self, from: data) {
+            let refreshed = StepperWidgetSnapshot(
+                dateKey: current.dateKey,
+                updatedAt: Date(),
+                todaySteps: current.todaySteps,
+                stepGoal: current.stepGoal,
+                todayDistanceMeters: current.todayDistanceMeters,
+                todayActiveCalories: current.todayActiveCalories,
+                streakDays: current.streakDays,
+                last7Days: current.last7Days,
+                activeIslandID: current.activeIslandID,
+                distanceUnitRaw: current.distanceUnitRaw
+            )
+            if let encoded = try? JSONEncoder().encode(refreshed) {
+                ownDefaults.set(encoded, forKey: Self.widgetSnapshotKey)
+            }
+        }
+
         reloadWidgets()
     }
 

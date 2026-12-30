@@ -70,7 +70,9 @@ struct StepperWorkoutActivityWidget: Widget {
                     .fontDesign(.rounded)
                     .monospacedDigit()
                     .foregroundStyle(context.state.isPaused ? LiveActivityPalette.amber : .white)
-                    .frame(minWidth: 42, alignment: .trailing)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.72)
+                    .frame(minWidth: 42, maxWidth: 64, alignment: .trailing)
             } minimal: {
                 Image(systemName: context.attributes.sfSymbolName)
                     .font(.caption.weight(.bold))
@@ -168,13 +170,13 @@ private struct WorkoutDynamicIslandBottomView: View {
                 HStack(spacing: 4) {
                     Image(systemName: context.state.isPaused ? "play.fill" : "pause.fill")
                     Text(context.state.isPaused ? "liveActivity.resume" : "liveActivity.pause")
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
                 .font(.caption.weight(.heavy))
                 .fontDesign(.rounded)
                 .foregroundStyle(.white)
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 9)
                 .padding(.vertical, 6)
                 .background(
                     context.state.isPaused ? LiveActivityPalette.emeraldFill : LiveActivityPalette.coralFill,
@@ -273,7 +275,7 @@ private struct WorkoutLockScreenView: View {
                     .foregroundStyle(context.state.isPaused ? LiveActivityPalette.amber : .white)
             }
 
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 metricCell(
                     labelKey: "liveActivity.distance",
                     value: context.state.formattedDistance(
@@ -350,6 +352,7 @@ private struct WorkoutLockScreenView: View {
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(.white.opacity(0.66))
                 .lineLimit(1)
+                .minimumScaleFactor(0.75)
             Text(value)
                 .font(.footnote.weight(.heavy))
                 .fontDesign(.rounded)
@@ -359,7 +362,7 @@ private struct WorkoutLockScreenView: View {
                 .minimumScaleFactor(0.72)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 6)
         .padding(.vertical, 6)
         .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }

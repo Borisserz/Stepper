@@ -13,6 +13,10 @@ import Observation
 import SwiftData
 import SwiftUI
 
+#if canImport(FirebaseAuth)
+import FirebaseAuth
+#endif
+
 enum AuthMethod: String, Codable, Sendable {
     case apple
     case guest
@@ -44,9 +48,19 @@ final class AccountManager {
     /// Set when Firebase requires fresh Sign in with Apple re-authentication to complete deletion.
     var needsReauthForDeletion: Bool = false
 
+    struct CloudDeletionActions {
+        var requiresCloudDelete: @MainActor () -> Bool
+        var hasRecentLogin: @MainActor () -> Bool
+        var deleteCloudData: @MainActor () async throws -> Void
+        var revokeAppleToken: @MainActor (_ authorizationCode: String) async throws -> Void
+        var deleteAuthUser: @MainActor () async throws -> Void
+        var isRequiresRecentLoginError: (Error) -> Bool
+    }
+
     @ObservationIgnored private var currentRawNonce: String?
     @ObservationIgnored private var recentAppleAuthCode: String?
     @ObservationIgnored private var recentAppleAuthCodeDate: Date?
+    @ObservationIgnored private var lastAppleAuthDate: Date?
     @ObservationIgnored private let storageKey = "com.borisdev.Stepper.account"
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let keychain: KeychainStore
@@ -54,10 +68,13 @@ final class AccountManager {
     @ObservationIgnored private let cloudSync: (any WorkoutCloudSyncing)?
     @ObservationIgnored private let aiCoach: (any AICoachServing)?
     @ObservationIgnored private let userProfile: UserProfileStore?
+    @ObservationIgnored private let settings: SettingsStore?
     @ObservationIgnored private let liveActivity: WorkoutLiveActivityController?
     @ObservationIgnored private let notifications: StepperNotificationManager?
+    @ObservationIgnored private let cloudDeletionActions: CloudDeletionActions?
 
     private static let appleAuthCodeMaxAgeSeconds: TimeInterval = 240
+    private static let recentLoginMaxAgeSeconds: TimeInterval = 240
 
     private static let stepperDefaultsKeysToPurge: [String] = [
         "dailyStepGoal",
@@ -68,6 +85,9 @@ final class AccountManager {
         "stepper.hasCompletedOnboarding",
         "stepper.aiCoach.activityContextConsent",
         "stepper.appearanceMode",
+        "stepper.activeIslandID",
+        "stepper.review.completedWorkoutsCount",
+        "stepper.review.lastPromptedVersion",
         "settings.distanceUnit",
         "settings.language",
         "settings.haptics",
@@ -81,8 +101,10 @@ final class AccountManager {
         cloudSync: (any WorkoutCloudSyncing)? = nil,
         aiCoach: (any AICoachServing)? = nil,
         userProfile: UserProfileStore? = nil,
+        settings: SettingsStore? = nil,
         liveActivity: WorkoutLiveActivityController? = nil,
-        notifications: StepperNotificationManager? = nil
+        notifications: StepperNotificationManager? = nil,
+        cloudDeletionActions: CloudDeletionActions? = nil
     ) {
         self.defaults = defaults
         self.keychain = keychain
@@ -90,8 +112,10 @@ final class AccountManager {
         self.cloudSync = cloudSync
         self.aiCoach = aiCoach
         self.userProfile = userProfile
+        self.settings = settings
         self.liveActivity = liveActivity
         self.notifications = notifications
+        self.cloudDeletionActions = cloudDeletionActions
         self.account = Self.loadAndMigrateLegacySnapshot(
             keychain: keychain,
             defaults: defaults,
@@ -170,6 +194,7 @@ final class AccountManager {
             }
 
             persist(snapshot)
+            lastAppleAuthDate = Date()
             needsReauthForDeletion = false
             lastError = nil
 
@@ -220,6 +245,7 @@ final class AccountManager {
                 return false
             }
 
+            lastAppleAuthDate = Date()
             needsReauthForDeletion = false
             return await deleteAccount(modelContext: modelContext)
 
@@ -261,16 +287,20 @@ final class AccountManager {
         defaults.removeObject(forKey: storageKey)
         recentAppleAuthCode = nil
         recentAppleAuthCodeDate = nil
+        lastAppleAuthDate = nil
         needsReauthForDeletion = false
         account = nil
         lastError = nil
     }
 
     /// Deletes cloud Stepper subcollections (`users/{uid}/stepper_workouts/*` and
-    /// `users/{uid}/stepper_ai_usage/*` — NEVER root `users/{uid}`), revokes the
-    /// Apple token when available, deletes the Firebase Auth user, and only on cloud
-    /// success (or guest mode) purges all local Stepper state. Returns `false` and sets
-    /// `lastError` if cloud deletion fails.
+    /// `users/{uid}/stepper_ai_usage/*` — NEVER root `users/{uid}`), verifies recent
+    /// login first, revokes the Apple token immediately before `deleteAccount()`, and
+    /// only on cloud success (or guest mode) purges all local Stepper state. Returns
+    /// `false` and sets `lastError` if cloud deletion or re-auth fails.
+    ///
+    /// Note: Deleting the Firebase Auth user deletes the shared Auth UID on
+    /// `serzhanovich-ecosystem-ce700` while preserving sibling Firestore collections.
     @discardableResult
     func deleteAccount(modelContext: ModelContext? = nil) async -> Bool {
         guard !isDeletingAccount else { return false }
@@ -278,30 +308,32 @@ final class AccountManager {
         defer { isDeletingAccount = false }
         lastError = nil
 
-        let requiresCloudDelete = (account?.method == .apple || FirebaseAuthBridge.hasActiveFirebaseUser)
-            && FirebaseBootstrap.isConfigured
+        let actions = resolvedCloudDeletionActions()
 
-        if requiresCloudDelete {
+        if actions.requiresCloudDelete() {
+            guard actions.hasRecentLogin() else {
+                markRequiresRecentLogin()
+                return false
+            }
+
             do {
+                // Step 1: Wipe Stepper-owned cloud subcollections first so a failed wipe
+                // never leaves an Apple authorization token prematurely revoked.
+                try await actions.deleteCloudData()
+
+                // Step 2: Revoke Apple token immediately before Auth deletion (avoiding
+                // post-delete Firebase SDK deadlock).
                 if let authCode = freshAppleAuthorizationCode() {
-                    try await FirebaseAuthBridge.revokeAppleToken(authorizationCode: authCode)
-                    recentAppleAuthCode = nil
-                    recentAppleAuthCodeDate = nil
+                    try await actions.revokeAppleToken(authCode)
                 }
 
-                try await FirebaseAuthBridge.deleteStepperCloudDataViaFunction(
-                    firestoreSync: cloudSync as? FirestoreSyncService
-                )
-
-                try await FirebaseAuthBridge.deleteAccount()
+                // Step 3: Delete the Firebase Auth user record.
+                try await actions.deleteAuthUser()
+                recentAppleAuthCode = nil
+                recentAppleAuthCodeDate = nil
             } catch {
-                if FirebaseAuthBridge.isRequiresRecentLoginError(error) {
-                    needsReauthForDeletion = true
-                    lastError = LocalizedUnits.localized(
-                        "auth.delete.requiresRecentLogin",
-                        locale: LocalizedUnits.resolvedAppLocale(defaults: defaults),
-                        defaultValue: "Please sign in with Apple once more to confirm permanent account deletion."
-                    )
+                if actions.isRequiresRecentLoginError(error) {
+                    markRequiresRecentLogin()
                 } else {
                     lastError = error.localizedDescription
                 }
@@ -318,10 +350,14 @@ final class AccountManager {
         aiCoach?.resetConversation()
         ecosystemSync?.clearStepperEcosystemState()
         userProfile?.reset()
+        resetInMemorySettings()
         notifications?.cancelAllReminders()
         await liveActivity?.endWorkout(immediate: true)
 
         for key in Self.stepperDefaultsKeysToPurge {
+            defaults.removeObject(forKey: key)
+        }
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix("stepper.review.") {
             defaults.removeObject(forKey: key)
         }
         defaults.removeObject(forKey: storageKey)
@@ -330,10 +366,86 @@ final class AccountManager {
         FirebaseAuthBridge.signOut()
         recentAppleAuthCode = nil
         recentAppleAuthCodeDate = nil
+        lastAppleAuthDate = nil
         needsReauthForDeletion = false
         account = nil
         lastError = nil
         return true
+    }
+
+    // MARK: - Deletion Helpers
+
+    private func resolvedCloudDeletionActions() -> CloudDeletionActions {
+        if let cloudDeletionActions {
+            return cloudDeletionActions
+        }
+        return CloudDeletionActions(
+            requiresCloudDelete: { [weak self] in
+                (self?.account?.method == .apple || FirebaseAuthBridge.hasActiveFirebaseUser)
+                    && FirebaseBootstrap.isConfigured
+            },
+            hasRecentLogin: { [weak self] in
+                self?.isFirebaseLoginRecent() ?? false
+            },
+            deleteCloudData: { [weak self] in
+                try await FirebaseAuthBridge.deleteStepperCloudDataViaFunction(
+                    firestoreSync: self?.cloudSync as? FirestoreSyncService
+                )
+            },
+            revokeAppleToken: { authCode in
+                try await FirebaseAuthBridge.revokeAppleToken(authorizationCode: authCode)
+            },
+            deleteAuthUser: {
+                try await FirebaseAuthBridge.deleteAccount()
+            },
+            isRequiresRecentLoginError: { error in
+                FirebaseAuthBridge.isRequiresRecentLoginError(error)
+            }
+        )
+    }
+
+    private func isFirebaseLoginRecent() -> Bool {
+        if let lastAuth = lastAppleAuthDate,
+           Date().timeIntervalSince(lastAuth) <= Self.recentLoginMaxAgeSeconds {
+            return true
+        }
+        #if canImport(FirebaseAuth)
+        guard FirebaseBootstrap.isConfigured else { return true }
+        guard let user = Auth.auth().currentUser else { return true }
+        if let signInDate = user.metadata.lastSignInDate {
+            return Date().timeIntervalSince(signInDate) <= Self.recentLoginMaxAgeSeconds
+        }
+        return false
+        #else
+        return true
+        #endif
+    }
+
+    private func markRequiresRecentLogin() {
+        needsReauthForDeletion = true
+        lastError = LocalizedUnits.localized(
+            "auth.delete.requiresRecentLogin",
+            locale: LocalizedUnits.resolvedAppLocale(defaults: defaults),
+            defaultValue: "Please sign in with Apple once more to confirm permanent account deletion."
+        )
+    }
+
+    private func resetInMemorySettings() {
+        guard let settings else { return }
+        settings.distanceUnit = .kilometres
+        settings.language = .system
+        settings.hapticsEnabled = true
+        settings.notificationsEnabled = false
+    }
+
+    /// Test/debug helper to seed a fresh Apple authorization code without invoking ASAuthorization.
+    func setAppleAuthorizationCodeForTesting(_ code: String, capturedAt: Date = Date()) {
+        recentAppleAuthCode = code
+        recentAppleAuthCodeDate = capturedAt
+    }
+
+    var hasCachedAppleAuthorizationCode: Bool {
+        recentAppleAuthCode != nil
     }
 
     // MARK: - Persistence & Migration

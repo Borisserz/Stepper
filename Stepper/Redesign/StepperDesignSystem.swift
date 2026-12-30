@@ -53,6 +53,16 @@ struct StepperPalette {
     static let amber = Color("StepperAmber")
     static let lavender = Color("StepperLavender")
     static let pastelOat = Color("StepperPastelOat")
+    static let destructive = Color("StepperDestructive")
+
+    /// Translucent tint opacity for pills/badges carrying same-hue accent text.
+    /// Verified >= 4.5:1 WCAG AA normal contrast on `#FFFFFF` (Light) and `#13161E` (Dark).
+    static func pillTintOpacity(for colorScheme: ColorScheme, isDestructive: Bool = false) -> Double {
+        if isDestructive {
+            return colorScheme == .dark ? 0.16 : 0.07
+        }
+        return colorScheme == .dark ? 0.16 : 0.08
+    }
 
     static let canvasColor = Color("StepperCanvas")
     static let surfaceColor = Color("StepperSurface")
@@ -146,6 +156,7 @@ struct StepperGlassContainer<Content: View>: View {
 
 struct TitaniumStepRingView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.locale) private var locale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .body) private var dynamicScaleMetric: CGFloat = 100
 
@@ -266,7 +277,7 @@ struct TitaniumStepRingView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.65)
 
-                Text(steps.formatted(.number.grouping(.automatic)))
+                Text(steps.formatted(.number.grouping(.automatic).locale(locale)))
                     .font(.title2.weight(.heavy))
                     .fontDesign(.rounded)
                     .foregroundStyle(p.primaryText)
@@ -275,8 +286,8 @@ struct TitaniumStepRingView: View {
                     .minimumScaleFactor(0.55)
                     .lineLimit(1)
 
-                Text("ring.ofGoal \(goal.formatted(.number.grouping(.automatic)))")
-                    .font(.caption2.weight(.medium))
+                Text("ring.ofGoal \(goal.formatted(.number.grouping(.automatic).locale(locale)))")
+                    .font(.caption.weight(.medium))
                     .fontDesign(.rounded)
                     .foregroundStyle(p.secondaryText)
                     .monospacedDigit()

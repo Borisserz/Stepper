@@ -178,7 +178,7 @@ struct ConnectedEcosystemCard: View {
                         .padding(.horizontal, 14)
                         .frame(minHeight: 44)
                         .background(
-                            StepperPalette.coral.opacity(colorScheme == .dark ? 0.18 : 0.11),
+                            StepperPalette.coral.opacity(StepperPalette.pillTintOpacity(for: colorScheme)),
                             in: Capsule()
                         )
                 }

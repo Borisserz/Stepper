@@ -69,7 +69,9 @@ struct WorkoutRecoverySheet: View {
                             )
                             statTile(
                                 titleKey: "recovery.started",
-                                value: session.startedAt.formatted(date: .omitted, time: .shortened),
+                                value: session.startedAt.formatted(
+                                    Date.FormatStyle(date: .omitted, time: .shortened, locale: locale)
+                                ),
                                 palette: p
                             )
                         }
@@ -97,10 +99,13 @@ struct WorkoutRecoverySheet: View {
                                 Text("recovery.discard")
                                     .font(.subheadline.weight(.semibold))
                                     .fontDesign(.rounded)
-                                    .foregroundStyle(.red)
+                                    .foregroundStyle(Color("StepperDestructive"))
                                     .frame(maxWidth: .infinity)
                                     .frame(minHeight: 48)
-                                    .background(Color.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                    .background(
+                                        Color("StepperDestructive").opacity(colorScheme == .dark ? 0.14 : 0.07),
+                                        in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                    )
                             }
                             .buttonStyle(.plain)
                         }
@@ -123,7 +128,7 @@ struct WorkoutRecoverySheet: View {
                 Text("recovery.discard.confirm.message")
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.fraction(0.68), .large])
         .presentationDragIndicator(.visible)
     }
 

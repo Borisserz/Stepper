@@ -341,10 +341,19 @@ nonisolated struct StepperWidgetSnapshot: Codable, Equatable, Sendable {
     }
 
     var compactStepsLabel: String {
+        compactStepsLabel(locale: .current)
+    }
+
+    func compactStepsLabel(locale: Locale) -> String {
         if todaySteps >= 10_000 {
-            return String(format: "%.1fk", Double(todaySteps) / 1000.0)
+            let value = (Double(todaySteps) / 1000.0).formatted(
+                .number
+                    .precision(.fractionLength(1))
+                    .locale(locale)
+            )
+            return StepperSharedUnits.isRussian(locale) ? "\(value) тыс." : "\(value)k"
         }
-        return todaySteps.formatted(.number.grouping(.automatic))
+        return todaySteps.formatted(.number.grouping(.automatic).locale(locale))
     }
 
     /// Loads the latest persisted snapshot from `group.com.borisdev.FootStepper`.

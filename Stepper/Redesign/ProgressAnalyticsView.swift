@@ -24,6 +24,7 @@ struct ProgressDayPoint: Identifiable {
 struct ProgressAnalyticsView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppRouter.self) private var router
@@ -223,32 +224,14 @@ struct ProgressAnalyticsView: View {
             .padding(4)
             .background(p.subtleSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
 
-            HStack(spacing: 10) {
-                summaryTile(
-                    titleKey: "progress.summary.average",
-                    value: avgSteps.formatted(.number.grouping(.automatic).locale(locale)),
-                    subtitleKey: "progress.summary.stepsPerDay",
-                    accent: p.primaryText,
-                    palette: p
-                )
-                summaryTile(
-                    titleKey: "metric.distance",
-                    value: LocalizedUnits.distance(
-                        meters: estimatedMeters,
-                        unit: settings.distanceUnit,
-                        locale: locale
-                    ),
-                    subtitleKey: "progress.summary.estimated",
-                    accent: StepperPalette.wayfinderBlue,
-                    palette: p
-                )
-                summaryTile(
-                    titleKey: "progress.summary.best",
-                    value: bestDaySteps.formatted(.number.grouping(.automatic).locale(locale)),
-                    subtitleKey: "progress.summary.personalRecord",
-                    accent: StepperPalette.emerald,
-                    palette: p
-                )
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(spacing: 8) {
+                    summaryTilesContent(palette: p)
+                }
+            } else {
+                HStack(spacing: 10) {
+                    summaryTilesContent(palette: p)
+                }
             }
 
             if let selected = activeSelection {
@@ -424,49 +407,27 @@ struct ProgressAnalyticsView: View {
                         .foregroundStyle(status.color)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
-                        .background(status.color.opacity(0.14), in: Capsule())
+                        .background(
+                            status.color.opacity(StepperPalette.pillTintOpacity(for: colorScheme)),
+                            in: Capsule()
+                        )
                 }
             }
 
             if hasGaitData {
-                HStack(spacing: 12) {
-                    ZStack(alignment: .bottom) {
-                        if !reduceMotion && isTabVisible {
-                            TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
-                                pressureWaveCanvas(time: timeline.date.timeIntervalSinceReferenceDate, palette: p)
-                            }
-                        } else {
-                            pressureWaveCanvas(time: 0, palette: p)
+                Group {
+                    if dynamicTypeSize.isAccessibilitySize {
+                        VStack(alignment: .leading, spacing: 12) {
+                            gaitSneakerStage(palette: p)
+                            gaitMetricsDetails(stepLenCm: stepLenCm, asymPercent: asymPercent, palette: p)
                         }
-
-                        Sneaker3DView(mode: .gait, isVisible: isTabVisible)
-                            .frame(width: 132, height: 88)
+                    } else {
+                        HStack(spacing: 12) {
+                            gaitSneakerStage(palette: p)
+                            gaitMetricsDetails(stepLenCm: stepLenCm, asymPercent: asymPercent, palette: p)
+                            Spacer(minLength: 0)
+                        }
                     }
-                    .frame(width: 132, height: 94)
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        if let asym = asymPercent {
-                            let balance = String(format: "%.1f%%", max(0, 100.0 - asym))
-                            Text("progress.gait.balance \(balance)")
-                                .font(.headline.weight(.heavy))
-                                .fontDesign(.rounded)
-                                .monospacedDigit()
-                                .foregroundStyle(p.primaryText)
-                        }
-
-                        if let len = stepLenCm {
-                            let cmUnit = LocalizedUnits.lengthSymbol(locale: locale)
-                            Text("progress.gait.stepLength \(Int(len.rounded())) \(cmUnit)")
-                                .font(.footnote.weight(.semibold))
-                                .monospacedDigit()
-                                .foregroundStyle(p.secondaryText)
-                        }
-
-                        Text("progress.gait.sourceNote")
-                            .font(.caption)
-                            .foregroundStyle(p.secondaryText)
-                    }
-                    Spacer(minLength: 0)
                 }
                 .padding(12)
                 .background(p.subtleSurface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -625,12 +586,89 @@ struct ProgressAnalyticsView: View {
                 .minimumScaleFactor(0.7)
                 .lineLimit(1)
             Text(subtitleKey)
-                .font(.caption2)
+                .font(.caption)
                 .foregroundStyle(p.secondaryText)
                 .lineLimit(1)
+                .minimumScaleFactor(0.75)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
         .background(p.subtleSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    @ViewBuilder
+    private func summaryTilesContent(palette p: StepperPalette) -> some View {
+        summaryTile(
+            titleKey: "progress.summary.average",
+            value: avgSteps.formatted(.number.grouping(.automatic).locale(locale)),
+            subtitleKey: "progress.summary.stepsPerDay",
+            accent: p.primaryText,
+            palette: p
+        )
+        summaryTile(
+            titleKey: "metric.distance",
+            value: LocalizedUnits.distance(
+                meters: estimatedMeters,
+                unit: settings.distanceUnit,
+                locale: locale
+            ),
+            subtitleKey: "progress.summary.estimated",
+            accent: StepperPalette.wayfinderBlue,
+            palette: p
+        )
+        summaryTile(
+            titleKey: "progress.summary.best",
+            value: bestDaySteps.formatted(.number.grouping(.automatic).locale(locale)),
+            subtitleKey: "progress.summary.personalRecord",
+            accent: StepperPalette.emerald,
+            palette: p
+        )
+    }
+
+    private func gaitSneakerStage(palette p: StepperPalette) -> some View {
+        ZStack(alignment: .bottom) {
+            if !reduceMotion && isTabVisible {
+                TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+                    pressureWaveCanvas(time: timeline.date.timeIntervalSinceReferenceDate, palette: p)
+                }
+            } else {
+                pressureWaveCanvas(time: 0, palette: p)
+            }
+
+            Sneaker3DView(mode: .gait, isVisible: isTabVisible)
+                .frame(width: 132, height: 88)
+        }
+        .frame(width: 132, height: 94)
+    }
+
+    private func gaitMetricsDetails(
+        stepLenCm: Double?,
+        asymPercent: Double?,
+        palette p: StepperPalette
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let asym = asymPercent {
+                let balanceValue = max(0, 100.0 - asym)
+                    .formatted(.number.precision(.fractionLength(1)).locale(locale))
+                let balance = "\(balanceValue)%"
+                Text("progress.gait.balance \(balance)")
+                    .font(.headline.weight(.heavy))
+                    .fontDesign(.rounded)
+                    .monospacedDigit()
+                    .foregroundStyle(p.primaryText)
+            }
+
+            if let len = stepLenCm {
+                let cmUnit = LocalizedUnits.lengthSymbol(locale: locale)
+                Text("progress.gait.stepLength \(Int(len.rounded())) \(cmUnit)")
+                    .font(.footnote.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(p.secondaryText)
+            }
+
+            Text("progress.gait.sourceNote")
+                .font(.caption)
+                .foregroundStyle(p.secondaryText)
+        }
     }
 }

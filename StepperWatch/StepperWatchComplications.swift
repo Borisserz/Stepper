@@ -44,6 +44,7 @@ nonisolated struct WatchStepsTimelineProvider: TimelineProvider {
 
 struct StepperWatchComplicationView: View {
     @Environment(\.widgetFamily) private var family
+    @Environment(\.locale) private var locale
     let entry: WatchStepsEntry
 
     private let accent = Color(red: 1.0, green: 0.37, blue: 0.25)
@@ -54,14 +55,16 @@ struct StepperWatchComplicationView: View {
             Gauge(value: entry.snapshot.progress) {
                 Image(systemName: "figure.walk")
             } currentValueLabel: {
-                Text(entry.snapshot.compactStepsLabel)
+                Text(entry.snapshot.compactStepsLabel(locale: locale))
                     .font(.caption2.weight(.semibold).monospacedDigit())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.55)
             }
             .gaugeStyle(.accessoryCircularCapacity)
             .tint(accent)
 
         case .accessoryCorner:
-            Text(entry.snapshot.compactStepsLabel)
+            Text(entry.snapshot.compactStepsLabel(locale: locale))
                 .font(.headline.monospacedDigit())
                 .widgetCurvesContent()
                 .widgetLabel {
@@ -99,7 +102,7 @@ struct StepperWatchComplicationView: View {
         case .accessoryInline:
             Label {
                 if entry.snapshot.todaySteps >= 10_000 {
-                    Text("watch.complication.inlineSteps \(entry.snapshot.compactStepsLabel)")
+                    Text("watch.complication.inlineSteps \(entry.snapshot.compactStepsLabel(locale: locale))")
                 } else {
                     Text("watch.complication.stepsCount \(entry.snapshot.todaySteps)")
                 }
@@ -108,7 +111,7 @@ struct StepperWatchComplicationView: View {
             }
 
         default:
-            Text(entry.snapshot.compactStepsLabel)
+            Text(entry.snapshot.compactStepsLabel(locale: locale))
         }
     }
 }

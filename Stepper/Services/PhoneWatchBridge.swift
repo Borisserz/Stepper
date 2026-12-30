@@ -17,27 +17,40 @@ import WatchConnectivity
 /// exporting a phone-recorded workout to HealthKit.
 nonisolated struct PhoneWatchDedupPolicy: Sendable {
     static let defaultOverlapThreshold: Double = 0.70
+    static let maxActiveWorkoutAge: TimeInterval = 8 * 3600
 
     let isWatchWorkoutActive: Bool
+    let activeWatchWorkoutStartedAt: Date?
     let recentWatchIntervals: [DateInterval]
 
     init(
         isWatchWorkoutActive: Bool = false,
+        activeWatchWorkoutStartedAt: Date? = nil,
         recentWatchIntervals: [DateInterval] = []
     ) {
         self.isWatchWorkoutActive = isWatchWorkoutActive
+        self.activeWatchWorkoutStartedAt = activeWatchWorkoutStartedAt
         self.recentWatchIntervals = recentWatchIntervals
     }
 
     /// Returns `true` when Apple Watch owns HealthKit export for the workout window,
     /// so iPhone should defer writing a duplicate `HKWorkout`.
+    /// Active Watch flags older than `maxActiveWorkoutAge` (8h) are treated as stale
+    /// so a crashed Watch session never permanently suppresses iPhone HealthKit writes.
     func shouldDeferPhoneHealthKitWrite(
         start: Date,
         end: Date,
-        overlapThreshold: Double = Self.defaultOverlapThreshold
+        overlapThreshold: Double = Self.defaultOverlapThreshold,
+        now: Date = Date()
     ) -> Bool {
         if isWatchWorkoutActive {
-            return true
+            if let startedAt = activeWatchWorkoutStartedAt {
+                if now.timeIntervalSince(startedAt) < Self.maxActiveWorkoutAge {
+                    return true
+                }
+            } else {
+                return true
+            }
         }
         let duration = end.timeIntervalSince(start)
         guard duration > 0 else { return false }
@@ -67,6 +80,7 @@ final class PhoneWatchBridge: NSObject {
         static let distanceMeters = "stepper_watch_distance_meters"
         static let activeCalories = "stepper_watch_active_calories"
         static let streakDays = "stepper_watch_streak_days"
+        static let distanceUnitRaw = "stepper_watch_distance_unit"
         static let updatedAtEpoch = "stepper_watch_updated_at"
     }
 
@@ -112,6 +126,7 @@ final class PhoneWatchBridge: NSObject {
     var dedupPolicy: PhoneWatchDedupPolicy {
         PhoneWatchDedupPolicy(
             isWatchWorkoutActive: isWatchWorkoutActive,
+            activeWatchWorkoutStartedAt: activeWatchWorkoutStartedAt,
             recentWatchIntervals: recentWatchIntervals
         )
     }
@@ -120,12 +135,21 @@ final class PhoneWatchBridge: NSObject {
     func shouldDeferPhoneHealthKitWrite(
         start: Date,
         end: Date,
-        overlapThreshold: Double = PhoneWatchDedupPolicy.defaultOverlapThreshold
+        overlapThreshold: Double = PhoneWatchDedupPolicy.defaultOverlapThreshold,
+        now: Date = Date()
     ) -> Bool {
-        dedupPolicy.shouldDeferPhoneHealthKitWrite(
+        if isWatchWorkoutActive,
+           let startedAt = activeWatchWorkoutStartedAt,
+           now.timeIntervalSince(startedAt) >= PhoneWatchDedupPolicy.maxActiveWorkoutAge {
+            isWatchWorkoutActive = false
+            activeWatchWorkoutID = nil
+            activeWatchWorkoutStartedAt = nil
+        }
+        return dedupPolicy.shouldDeferPhoneHealthKitWrite(
             start: start,
             end: end,
-            overlapThreshold: overlapThreshold
+            overlapThreshold: overlapThreshold,
+            now: now
         )
     }
 
@@ -145,6 +169,7 @@ final class PhoneWatchBridge: NSObject {
             PayloadKey.distanceMeters: snapshot.todayDistanceMeters,
             PayloadKey.activeCalories: snapshot.todayActiveCalories,
             PayloadKey.streakDays: snapshot.streakDays,
+            PayloadKey.distanceUnitRaw: snapshot.distanceUnitRaw,
             PayloadKey.updatedAtEpoch: snapshot.updatedAt.timeIntervalSince1970
         ]
         try? session.updateApplicationContext(context)

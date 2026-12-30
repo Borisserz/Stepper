@@ -127,10 +127,10 @@ final class StepperNotificationManager {
                     locale: locale,
                     defaultValue: "Almost at your step goal"
                 )
-                let body = String(
-                    localized: "notification.eveningGoal.body \(remaining)",
-                    bundle: .main,
-                    locale: locale
+                let body = LocalizedUnits.localizedFormat(
+                    "notification.eveningGoal.body %lld",
+                    locale: locale,
+                    arguments: [Int64(remaining)]
                 )
                 await scheduleOneShot(
                     id: Self.eveningGoalIdentifier,
@@ -149,10 +149,10 @@ final class StepperNotificationManager {
                     locale: locale,
                     defaultValue: "Keep your streak alive"
                 )
-                let body = String(
-                    localized: "notification.streakRisk.body \(streakDays) \(remaining)",
-                    bundle: .main,
-                    locale: locale
+                let body = LocalizedUnits.localizedFormat(
+                    "notification.streakRisk.body %lld %lld",
+                    locale: locale,
+                    arguments: [Int64(streakDays), Int64(remaining)]
                 )
                 await scheduleOneShot(
                     id: Self.streakRiskIdentifier,

@@ -140,13 +140,19 @@ final class StepperRemoteConfig {
         return url
     }
 
-    private static func validatedHTTPSURL(from raw: String) -> URL? {
+    nonisolated static let allowedProxyHosts: Set<String> = [
+        "us-central1-serzhanovich-ecosystem-ce700.cloudfunctions.net"
+    ]
+
+    nonisolated static func validatedHTTPSURL(from raw: String) -> URL? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,
               let url = URL(string: trimmed),
               url.scheme?.lowercased() == "https",
-              let host = url.host,
-              !host.isEmpty else {
+              let host = url.host?.lowercased(),
+              allowedProxyHosts.contains(host),
+              url.user == nil,
+              url.password == nil else {
             return nil
         }
         return url

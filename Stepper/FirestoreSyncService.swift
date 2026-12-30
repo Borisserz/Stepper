@@ -54,6 +54,7 @@ nonisolated final class FirestoreSyncService: WorkoutCloudSyncing, @unchecked Se
 
     @ObservationIgnored private let outboxURL: URL
     @ObservationIgnored private let outboxLock: OSAllocatedUnfairLock<SyncOutboxState>
+    @ObservationIgnored private let knownRemoteIDsLock = OSAllocatedUnfairLock<Set<String>>(initialState: [])
 
     init(outboxURL: URL? = nil) {
         let resolvedURL = outboxURL ?? Self.defaultOutboxURL()
@@ -76,6 +77,7 @@ nonisolated final class FirestoreSyncService: WorkoutCloudSyncing, @unchecked Se
         outboxLock.withLock {
             $0 = SyncOutboxState()
         }
+        knownRemoteIDsLock.withLock { $0.removeAll() }
         try? FileManager.default.removeItem(at: outboxURL)
     }
 
@@ -206,7 +208,10 @@ nonisolated final class FirestoreSyncService: WorkoutCloudSyncing, @unchecked Se
     /// 2. Pulls remote documents and merges with local completed sessions by `updatedAt`.
     /// 3. Pushes local sessions that are newer than remote or missing remotely.
     @MainActor
-    func reconcile(in context: ModelContext) async {
+    func reconcile(
+        in context: ModelContext,
+        ecosystemSync: (any EcosystemSyncing)? = nil
+    ) async {
         guard await activeUID() != nil else { return }
 
         await flushOutbox()
@@ -219,6 +224,12 @@ nonisolated final class FirestoreSyncService: WorkoutCloudSyncing, @unchecked Se
             print("[FirestoreSync] reconcile skipped (remote unavailable): \(error.localizedDescription)")
             #endif
             return
+        }
+
+        knownRemoteIDsLock.withLock { ids in
+            for dto in remoteDTOs {
+                ids.insert(dto.id.uuidString)
+            }
         }
 
         let pendingDeleteIDs = outboxLock.withLock { $0.pendingDeletes }
@@ -238,6 +249,7 @@ nonisolated final class FirestoreSyncService: WorkoutCloudSyncing, @unchecked Se
         }
 
         var mutatedLocal = false
+        var affectedDays: Set<Date> = []
         var dtosToPush: [WorkoutSessionDTO] = []
 
         // 1. Merge remote -> local (or queue push if local is newer).
@@ -252,6 +264,8 @@ nonisolated final class FirestoreSyncService: WorkoutCloudSyncing, @unchecked Se
                     continue
                 }
                 if dto.updatedAt > local.updatedAt.addingTimeInterval(1.0) {
+                    affectedDays.insert(Calendar.current.startOfDay(for: local.startedAt))
+                    affectedDays.insert(Calendar.current.startOfDay(for: dto.startedAt))
                     applyRemote(dto, to: local)
                     mutatedLocal = true
                 } else if local.updatedAt > dto.updatedAt.addingTimeInterval(1.0) {
@@ -261,6 +275,7 @@ nonisolated final class FirestoreSyncService: WorkoutCloudSyncing, @unchecked Se
                 let inserted = WorkoutSession.fromDTO(dto)
                 context.insert(inserted)
                 localByID[dto.id] = inserted
+                affectedDays.insert(Calendar.current.startOfDay(for: dto.startedAt))
                 mutatedLocal = true
             }
         }
@@ -278,6 +293,11 @@ nonisolated final class FirestoreSyncService: WorkoutCloudSyncing, @unchecked Se
 
         if mutatedLocal {
             try? context.save()
+            if let ecosystemSync {
+                for day in affectedDays {
+                    ecosystemSync.recomputeStepperDailyWorkouts(for: day, in: context)
+                }
+            }
         }
 
         for dto in dtosToPush {
@@ -287,8 +307,11 @@ nonisolated final class FirestoreSyncService: WorkoutCloudSyncing, @unchecked Se
 
     /// Backwards-compatible entry point invoked at app launch; delegates to full two-way `reconcile(in:)`.
     @MainActor
-    func pullIfNeeded(into context: ModelContext) async {
-        await reconcile(in: context)
+    func pullIfNeeded(
+        into context: ModelContext,
+        ecosystemSync: (any EcosystemSyncing)? = nil
+    ) async {
+        await reconcile(in: context, ecosystemSync: ecosystemSync)
     }
 
     /// Protocol conformance helper (`WorkoutCloudSyncing`). For strict error propagation
@@ -333,14 +356,20 @@ nonisolated final class FirestoreSyncService: WorkoutCloudSyncing, @unchecked Se
 
     // MARK: - Codec (strictly matches `docs/firestore-master-merge-snippet.rules`)
 
+    static func clampFinite(_ value: Double, min minVal: Double = 0, max maxVal: Double) -> Double {
+        guard value.isFinite else { return minVal }
+        return Swift.min(Swift.max(value, minVal), maxVal)
+    }
+
     #if canImport(FirebaseFirestore)
-    static func encode(dto: WorkoutSessionDTO) -> [String: Any] {
+    static func encode(dto: WorkoutSessionDTO, includeCreatedAt: Bool = true) -> [String: Any] {
         let activity = allowedActivityRaws.contains(dto.activityRaw) ? dto.activityRaw : "walk"
         let trimmedTitle = dto.title.trimmingCharacters(in: .whitespacesAndNewlines)
         let safeTitle = trimmedTitle.isEmpty ? "Workout" : String(trimmedTitle.prefix(120))
         let safeStartedAt = dto.startedAt
         let safeEndedAt = max(dto.endedAt, safeStartedAt)
         let safeUpdatedAt = max(dto.updatedAt, safeStartedAt)
+        let isUpdate = !includeCreatedAt
 
         var payload: [String: Any] = [
             "id": dto.id.uuidString,
@@ -348,27 +377,43 @@ nonisolated final class FirestoreSyncService: WorkoutCloudSyncing, @unchecked Se
             "title": safeTitle,
             "startedAt": Timestamp(date: safeStartedAt),
             "endedAt": Timestamp(date: safeEndedAt),
-            "createdAt": Timestamp(date: safeStartedAt),
             "updatedAt": Timestamp(date: safeUpdatedAt),
-            "distanceMeters": min(max(dto.distanceMeters, 0), 500_000),
-            "elapsedSeconds": min(max(dto.elapsedSeconds, 0), 259_200),
-            "caloriesKcal": min(max(dto.caloriesKcal, 0), 25_000),
-            "elevationGainMeters": min(max(dto.elevationGainMeters, 0), 20_000),
+            "distanceMeters": clampFinite(dto.distanceMeters, max: 500_000),
+            "elapsedSeconds": clampFinite(dto.elapsedSeconds, max: 259_200),
+            "caloriesKcal": clampFinite(dto.caloriesKcal, max: 25_000),
+            "elevationGainMeters": clampFinite(dto.elevationGainMeters, max: 20_000),
             "schemaVersion": schemaVersion
         ]
 
-        if let pace = dto.avgPaceSecPerKm, pace >= 1, pace <= 7_200 {
+        // Preserve immutable `createdAt` on updates to satisfy Firestore security rules.
+        if includeCreatedAt {
+            payload["createdAt"] = Timestamp(date: safeStartedAt)
+        }
+
+        if let pace = dto.avgPaceSecPerKm, pace.isFinite, pace >= 1, pace <= 7_200 {
             payload["avgPaceSecPerKm"] = pace
+        } else if isUpdate {
+            payload["avgPaceSecPerKm"] = FieldValue.delete()
         }
 
-        if let (polyline, pointCount) = boundedPolyline(from: dto.encodedPolyline) {
-            payload["encodedPolyline"] = polyline
-            payload["pointCount"] = min(max(pointCount, 0), 100_000)
+        let remappedBreaks: [Int]
+        if let bounded = boundedPolyline(from: dto.encodedPolyline, segmentBreaks: dto.segmentBreaks) {
+            payload["encodedPolyline"] = bounded.polyline
+            payload["pointCount"] = min(max(bounded.pointCount, 0), 100_000)
+            remappedBreaks = bounded.remappedBreaks
+        } else {
+            remappedBreaks = dto.segmentBreaks
+            if isUpdate {
+                payload["encodedPolyline"] = FieldValue.delete()
+                payload["pointCount"] = FieldValue.delete()
+            }
         }
 
-        if let breaksJSON = WorkoutSession.encodeSegmentBreaks(dto.segmentBreaks),
+        if let breaksJSON = WorkoutSession.encodeSegmentBreaks(remappedBreaks),
            breaksJSON.count <= maxSegmentBreaksJSONChars {
             payload["segmentBreaksJSON"] = breaksJSON
+        } else if isUpdate {
+            payload["segmentBreaksJSON"] = FieldValue.delete()
         }
 
         return payload
@@ -437,10 +482,21 @@ nonisolated final class FirestoreSyncService: WorkoutCloudSyncing, @unchecked Se
     /// Ensures encoded polylines stay strictly within `maxEncodedPolylineChars` (65,536 chars),
     /// uniformly downsampling extremely long routes (e.g. 20k+ GPS points) before re-encoding.
     static func boundedPolyline(from encoded: String?) -> (String, Int)? {
+        guard let bounded = boundedPolyline(from: encoded, segmentBreaks: []) else { return nil }
+        return (bounded.polyline, bounded.pointCount)
+    }
+
+    /// Ensures encoded polylines stay within `maxEncodedPolylineChars` while proportionally
+    /// remapping `segmentBreaks` indices whenever coordinates are downsampled.
+    static func boundedPolyline(
+        from encoded: String?,
+        segmentBreaks: [Int]
+    ) -> (polyline: String, pointCount: Int, remappedBreaks: [Int])? {
         guard let encoded, !encoded.isEmpty else { return nil }
         let coords = PolylineCodec.decode(encoded)
         if encoded.count <= maxEncodedPolylineChars {
-            return (encoded, coords.count)
+            let validBreaks = Array(Set(segmentBreaks.filter { $0 > 0 && $0 < coords.count })).sorted()
+            return (encoded, coords.count, validBreaks)
         }
         guard !coords.isEmpty else { return nil }
 
@@ -449,11 +505,30 @@ nonisolated final class FirestoreSyncService: WorkoutCloudSyncing, @unchecked Se
             let sampled = downsample(coords, maxPoints: targetCount)
             let reencoded = PolylineCodec.encode(sampled)
             if reencoded.count <= maxEncodedPolylineChars {
-                return (reencoded, sampled.count)
+                let remapped = remapSegmentBreaks(
+                    segmentBreaks,
+                    fromCount: coords.count,
+                    toCount: sampled.count
+                )
+                return (reencoded, sampled.count, remapped)
             }
             targetCount = max(2, (targetCount * 3) / 4)
         }
         return nil
+    }
+
+    static func remapSegmentBreaks(_ breaks: [Int], fromCount: Int, toCount: Int) -> [Int] {
+        guard fromCount > 1, toCount > 1 else { return [] }
+        if fromCount == toCount {
+            return Array(Set(breaks.filter { $0 > 0 && $0 < toCount })).sorted()
+        }
+        let scale = Double(toCount - 1) / Double(fromCount - 1)
+        let mapped = breaks.compactMap { original -> Int? in
+            guard original > 0, original < fromCount else { return nil }
+            let remapped = Int((Double(original) * scale).rounded())
+            return (remapped > 0 && remapped < toCount) ? remapped : nil
+        }
+        return Array(Set(mapped)).sorted()
     }
 
     private static func downsample(_ coords: [CLLocationCoordinate2D], maxPoints: Int) -> [CLLocationCoordinate2D] {
@@ -478,9 +553,19 @@ nonisolated final class FirestoreSyncService: WorkoutCloudSyncing, @unchecked Se
     private func upload(dto: WorkoutSessionDTO, uid: String) async throws {
         #if canImport(FirebaseFirestore)
         let db = Firestore.firestore()
+        let key = dto.id.uuidString
         let docRef = db.collection("users").document(uid)
-            .collection(Self.collectionName).document(dto.id.uuidString)
-        try await docRef.setData(Self.encode(dto: dto), merge: true)
+            .collection(Self.collectionName).document(key)
+        let alreadyKnown = knownRemoteIDsLock.withLock { $0.contains(key) }
+        let exists: Bool
+        if alreadyKnown {
+            exists = true
+        } else {
+            let snap = try await docRef.getDocument()
+            exists = snap.exists
+        }
+        try await docRef.setData(Self.encode(dto: dto, includeCreatedAt: !exists), merge: true)
+        knownRemoteIDsLock.withLock { _ = $0.insert(key) }
         #else
         _ = (dto, uid)
         #endif
@@ -491,6 +576,7 @@ nonisolated final class FirestoreSyncService: WorkoutCloudSyncing, @unchecked Se
         let db = Firestore.firestore()
         try await db.collection("users").document(uid)
             .collection(Self.collectionName).document(sessionID).delete()
+        knownRemoteIDsLock.withLock { _ = $0.remove(sessionID) }
         #else
         _ = (sessionID, uid)
         #endif

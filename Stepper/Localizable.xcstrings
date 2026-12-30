@@ -673,6 +673,23 @@
         }
       }
     },
+    "ai.coach.mic.unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Microphone input is currently unavailable. Check your audio device and try again."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Микрофон сейчас недоступен. Проверьте аудиоустройство и попробуйте снова."
+          }
+        }
+      }
+    },
     "ai.coach.newChat": {
       "extractionState": "manual",
       "localizations": {
@@ -3093,7 +3110,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Шаги, дистанция, калории и биомеханика из Apple Health"
+            "value": "Шаги, дистанция, калории и длина шага из Apple Health"
           }
         }
       }
@@ -3109,7 +3126,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Облачное резервное копирование через Apple ID. Полностью бесплатно."
+            "value": "Бесплатная копия данных в облаке через Apple ID"
           }
         }
       }
@@ -3159,7 +3176,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Отслеживайте шаги в Apple Health, записывайте прогулки и пробежки по GPS и синхронизируйте прогресс между устройствами."
+            "value": "Шаги из Apple Health, GPS-маршруты и прогресс в облаке."
           }
         }
       }
@@ -3794,13 +3811,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This permanently deletes your Stepper cloud workouts, AI usage logs, and local Stepper data. Data in other apps (such as FoodTracker or WorkoutTracker) is not affected."
+            "value": "This permanently deletes your Stepper cloud workouts, AI usage logs, local Stepper data, and your shared Sign in with Apple account used across Serzhanovich apps (such as FoodTracker and WorkoutTracker). Their app data stays in the cloud, but you will be signed out and unable to access it with the deleted login."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Это навсегда удалит ваши облачные тренировки Stepper, историю запросов ИИ и локальные данные Stepper. Данные других приложений (FoodTracker, WorkoutTracker) не затрагиваются."
+            "value": "Это навсегда удалит облачные тренировки Stepper, историю запросов ИИ, локальные данные Stepper и общий аккаунт входа через Apple ID для приложений экосистемы (включая FoodTracker и WorkoutTracker). Данные этих приложений останутся в облаке, но доступ по удалённому аккаунту пропадёт."
           }
         }
       }
@@ -4018,13 +4035,13 @@
                   "one": {
                     "stringUnit": {
                       "state": "translated",
-                      "value": "%arg минута"
+                      "value": "%arg минуты"
                     }
                   },
                   "few": {
                     "stringUnit": {
                       "state": "translated",
-                      "value": "%arg минуты"
+                      "value": "%arg минут"
                     }
                   },
                   "many": {
@@ -4923,23 +4940,6 @@
         }
       }
     },
-    "progress.summary.appleHealth": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Apple Health"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Apple Health"
-          }
-        }
-      }
-    },
     "progress.summary.average": {
       "extractionState": "manual",
       "localizations": {
@@ -5002,7 +5002,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Личный рекорд"
+            "value": "Лучший день"
           }
         }
       }
@@ -5378,7 +5378,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Конфиденциальность"
+            "value": "Политика конфиденциальности"
           }
         }
       }
@@ -5412,7 +5412,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Условия"
+            "value": "Условия использования"
           }
         }
       }
@@ -5992,13 +5992,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Switch between Day and OLED Night theme"
+            "value": "Change appearance theme"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Переключить тему День или Ночь OLED"
+            "value": "Сменить тему оформления"
           }
         }
       }
@@ -6472,7 +6472,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "СПУТН"
+            "value": "СПУТ."
           }
         }
       }
@@ -7505,7 +7505,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Запись тренировки"
+            "value": "Тренировка"
           }
         }
       }

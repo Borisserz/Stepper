@@ -40,6 +40,11 @@ struct StepperApp: App {
                 .environment(\.locale, dependencies.settings.resolvedLocale)
                 .modelContainer(dependencies.modelContainer)
                 .task {
+                    #if DEBUG
+                    if AppRouter.debugLaunchRoute != nil {
+                        return
+                    }
+                    #endif
                     dependencies.ecosystemSync.refreshEcosystemReadState()
                     await dependencies.liveActivity.cleanupOrphanedActivitiesIfNeeded(
                         isRecording: dependencies.recorder.state != .idle
@@ -171,6 +176,11 @@ private struct MainTabsView: View {
     @State private var interruptedSession: WorkoutSession?
     @State private var showRecoveredRecorder: Bool = false
     @State private var deepLinkWorkoutLaunch: WorkoutLaunchRequest?
+    #if DEBUG
+    @State private var debugSheet: DebugLaunchRoute?
+    @State private var debugShowRecord: Bool = false
+    @State private var debugDidPresentRoute: Bool = false
+    #endif
 
     var body: some View {
         @Bindable var router = router
@@ -199,6 +209,16 @@ private struct MainTabsView: View {
             }
         }
         .task {
+            #if DEBUG
+            if let route = AppRouter.debugLaunchRoute {
+                await health.refreshAll(context: modelContext)
+                if AppRouter.debugSeedDataEnabled {
+                    pedometer.startLiveUpdates()
+                }
+                presentDebugRouteIfNeeded(route)
+                return
+            }
+            #endif
             checkForInterruptedWorkout()
             consumeRouterWorkoutActions()
             await firestoreSync.pullIfNeeded(into: modelContext)
@@ -209,6 +229,9 @@ private struct MainTabsView: View {
             await syncRemindersAndReviewMilestone()
         }
         .onChange(of: scenePhase) { _, phase in
+            #if DEBUG
+            if AppRouter.debugLaunchRoute != nil { return }
+            #endif
             if phase == .active {
                 pedometer.startLiveUpdates()
                 if let pending = StepperIntentBridge.consumePendingDeepLink() {
@@ -256,7 +279,81 @@ private struct MainTabsView: View {
         .fullScreenCover(item: $deepLinkWorkoutLaunch) { launch in
             RecordWorkoutView(initialActivity: launch.activity, autoStart: launch.autoStart)
         }
+        #if DEBUG
+        .fullScreenCover(isPresented: $debugShowRecord) {
+            RecordWorkoutView(initialActivity: .walk, autoStart: false)
+        }
+        .sheet(item: $debugSheet) { route in
+            debugSheetView(for: route)
+        }
+        #endif
     }
+
+    #if DEBUG
+    private func presentDebugRouteIfNeeded(_ route: DebugLaunchRoute) {
+        guard !debugDidPresentRoute else { return }
+        debugDidPresentRoute = true
+        switch route {
+        case .record:
+            debugShowRecord = true
+        case .recovery:
+            interruptedSession = WorkoutSession(
+                activityRaw: ActivityType.walk.rawValue,
+                startedAt: Date().addingTimeInterval(-1_420),
+                endedAt: Date(),
+                distanceMeters: 2_180,
+                elapsedSeconds: 1_420,
+                caloriesKcal: 132,
+                avgPaceSecPerKm: 651,
+                title: "Evening Walk",
+                isInProgress: true
+            )
+        case .history, .personalHub, .coach, .calendar, .dayDetail, .expeditions, .widgets, .bodyMetrics, .legalPrivacy:
+            debugSheet = route
+        default:
+            break
+        }
+    }
+
+    @ViewBuilder
+    private func debugSheetView(for route: DebugLaunchRoute) -> some View {
+        let p = StepperPalette(isDark: colorScheme == .dark)
+        switch route {
+        case .history:
+            WorkoutHistoryView()
+        case .personalHub:
+            PersonalHubView()
+        case .coach:
+            NavigationStack {
+                AICoachChatView()
+                    .background(p.canvas.ignoresSafeArea())
+                    .navigationTitle(Text("today.aiCoach.navTitle"))
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("common.done") { debugSheet = nil }
+                                .fontWeight(.semibold)
+                                .foregroundStyle(StepperPalette.coral)
+                        }
+                    }
+            }
+        case .calendar:
+            StreakCalendarCurlSheet()
+        case .dayDetail:
+            DayHourlyBreakdownSheet(date: Date())
+        case .expeditions:
+            ExpeditionsIslandsSheet()
+        case .widgets:
+            WidgetsSetupGuideSheet()
+        case .bodyMetrics:
+            BodyMetricsEditorSheet()
+        case .legalPrivacy:
+            LegalSheet(kind: .privacy)
+        default:
+            EmptyView()
+        }
+    }
+    #endif
 
     private func consumeRouterWorkoutActions() {
         if let requestedActivity = router.pendingWorkoutLaunch {

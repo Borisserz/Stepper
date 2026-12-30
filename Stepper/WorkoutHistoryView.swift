@@ -122,7 +122,7 @@ struct WorkoutRow: View {
                 .monospacedDigit()
                 .foregroundStyle(p.secondaryText)
 
-                Text(session.startedAt, format: .dateTime.day().month().hour().minute())
+                Text(session.startedAt, format: .dateTime.day().month().hour().minute().locale(locale))
                     .font(.caption)
                     .foregroundStyle(p.secondaryText)
             }

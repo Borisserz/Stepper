@@ -56,6 +56,7 @@ final class WorkoutLiveActivityController {
 
     @ObservationIgnored private var currentActivity: Activity<StepperWorkoutActivityAttributes>?
     @ObservationIgnored private var lastUpdateAt: Date = .distantPast
+    @ObservationIgnored private var startTask: Task<Void, Never>?
     @ObservationIgnored private var toggleObserverTask: Task<Void, Never>?
     @ObservationIgnored private let minUpdateInterval: TimeInterval
 
@@ -65,6 +66,7 @@ final class WorkoutLiveActivityController {
     }
 
     deinit {
+        startTask?.cancel()
         toggleObserverTask?.cancel()
     }
 
@@ -83,9 +85,18 @@ final class WorkoutLiveActivityController {
             return
         }
 
-        Task { @MainActor [weak self] in
+        startTask?.cancel()
+        let taskID = UUID()
+        let task = Task { @MainActor [weak self] in
             guard let self else { return }
+            defer {
+                if self.activeStartTaskID == taskID {
+                    self.startTask = nil
+                    self.activeStartTaskID = nil
+                }
+            }
             await self.endAllLingeringActivities(immediate: true)
+            guard !Task.isCancelled else { return }
 
             let now = Date()
             let attributes = StepperWorkoutActivityAttributes(
@@ -119,6 +130,10 @@ final class WorkoutLiveActivityController {
                     pushType: nil,
                     style: .standard
                 )
+                if Task.isCancelled {
+                    await requested.end(content, dismissalPolicy: .immediate)
+                    return
+                }
                 self.currentActivity = requested
                 self.isActivityActive = true
                 self.lastUpdateAt = now
@@ -128,6 +143,8 @@ final class WorkoutLiveActivityController {
                 self.lastError = error.localizedDescription
             }
         }
+        activeStartTaskID = taskID
+        startTask = task
     }
 
     func updateWorkout(_ metrics: WorkoutLiveActivityMetrics, force: Bool = false) {
@@ -166,6 +183,11 @@ final class WorkoutLiveActivityController {
     }
 
     func endWorkout(finalMetrics: WorkoutLiveActivityMetrics? = nil, immediate: Bool = false) async {
+        if let pendingStart = startTask {
+            pendingStart.cancel()
+            await pendingStart.value
+        }
+
         let now = Date()
         let activities = Activity<StepperWorkoutActivityAttributes>.activities
         let policy: ActivityUIDismissalPolicy = immediate
@@ -199,10 +221,16 @@ final class WorkoutLiveActivityController {
             isActivityActive = (currentActivity != nil)
             return
         }
+        if let pendingStart = startTask {
+            pendingStart.cancel()
+            await pendingStart.value
+        }
         await endAllLingeringActivities(immediate: true)
     }
 
     // MARK: - Internals
+
+    @ObservationIgnored private var activeStartTaskID: UUID?
 
     private func endAllLingeringActivities(immediate: Bool) async {
         let activities = Activity<StepperWorkoutActivityAttributes>.activities

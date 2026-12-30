@@ -50,11 +50,7 @@ nonisolated enum StepperAIProxyError: Error, LocalizedError, Equatable, Sendable
                 defaultValue: "Device verification is temporarily unavailable. Please try again."
             )
         case .dailyQuotaReached(let limit, _):
-            return String(
-                localized: "ai.coach.error.dailyQuotaReached \(limit)",
-                bundle: .main,
-                locale: locale
-            )
+            return Self.localizedDailyQuotaMessage(limit: limit, locale: locale)
         case .serviceUnavailable:
             return LocalizedUnits.localized(
                 "ai.coach.error.serviceUnavailable",
@@ -83,6 +79,20 @@ nonisolated enum StepperAIProxyError: Error, LocalizedError, Equatable, Sendable
                 defaultValue: "AI Coach returned an empty response. Please try again."
             )
         }
+    }
+
+    private static func localizedDailyQuotaMessage(limit: Int, locale: Locale) -> String {
+        let key = "ai.coach.error.dailyQuotaReached %lld"
+        let formatted = LocalizedUnits.localizedFormat(key, locale: locale, arguments: [Int64(limit)])
+        if formatted == key || formatted.hasPrefix("ai.coach.error.dailyQuotaReached ") || formatted.isEmpty {
+            if LocalizedUnits.isRussian(locale) {
+                return "Достигнут дневной лимит (\(limit)). Попробуйте снова завтра."
+            }
+            return limit == 1
+                ? "Daily limit reached (1 message). Try again tomorrow."
+                : "Daily limit reached (\(limit) messages). Try again tomorrow."
+        }
+        return formatted
     }
 }
 
@@ -234,7 +244,7 @@ nonisolated struct StepperAIProxyClient: Sendable {
 
         case 429:
             let limit = parsed?.limit ?? StepperRemoteConfig.defaultAIDailyLimit
-            let resetAt = parsed?.resetAt.flatMap { ISO8601DateFormatter().date(from: $0) }
+            let resetAt = parsed?.resetAt.flatMap(Self.parseISO8601Date)
             return .dailyQuotaReached(limit: limit, resetAt: resetAt)
 
         case 503:
@@ -243,6 +253,17 @@ nonisolated struct StepperAIProxyClient: Sendable {
         default:
             return .httpStatus(code: statusCode, message: parsed?.message)
         }
+    }
+
+    static func parseISO8601Date(_ raw: String) -> Date? {
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = fractional.date(from: raw) {
+            return date
+        }
+        let standard = ISO8601DateFormatter()
+        standard.formatOptions = [.withInternetDateTime]
+        return standard.date(from: raw)
     }
 
     private static func normalizeMessages(_ messages: [StepperAIProxyMessage]) -> [StepperAIProxyMessage] {

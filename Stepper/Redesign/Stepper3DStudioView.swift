@@ -679,6 +679,7 @@ private struct MaxMascotSCNRepresentable: UIViewRepresentable {
 
 struct MaxGuideCard: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let badgeKey: LocalizedStringKey
@@ -705,104 +706,120 @@ struct MaxGuideCard: View {
     var body: some View {
         let p = StepperPalette(isDark: colorScheme == .dark)
         if !isDismissed {
-            HStack(spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .fill(
-                            RadialGradient(
-                                colors: [
-                                    StepperPalette.coral.opacity(colorScheme == .dark ? 0.20 : 0.10),
-                                    Color.clear
-                                ],
-                                center: .center,
-                                startRadius: 6,
-                                endRadius: 56
-                            )
-                        )
-                    MaxMascot3DView(pose: pose, interactive: true, isVisible: isVisible)
-                        .frame(width: 92, height: 112)
-                }
-                .frame(width: 92, height: 112)
-
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text(badgeKey)
-                            .font(.caption.weight(.heavy))
-                            .fontDesign(.rounded)
-                            .tracking(0.4)
-                            .foregroundStyle(StepperPalette.coral)
-                        Spacer()
-                        Button {
-                            StepperHaptics.impact(.light)
-                            if reduceMotion {
-                                isDismissed = true
-                            } else {
-                                withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
-                                    isDismissed = true
-                                }
-                            }
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.caption.weight(.bold))
-                                .foregroundStyle(p.secondaryText)
-                                .frame(minWidth: 44, minHeight: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(Text("guide.dismiss"))
+            Group {
+                if dynamicTypeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: 12) {
+                        mascotStage
+                        guideTextColumn(palette: p)
                     }
-
-                    if !tipKeys.isEmpty {
-                        Text(tipKeys[tipIndex % tipKeys.count])
-                            .font(.footnote.weight(.medium))
-                            .fontDesign(.rounded)
-                            .foregroundStyle(p.primaryText)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .lineSpacing(2)
-                    }
-
-                    HStack {
-                        HStack(spacing: 4) {
-                            ForEach(tipKeys.indices, id: \.self) { idx in
-                                Capsule()
-                                    .fill(idx == tipIndex ? StepperPalette.coral : p.secondaryText.opacity(0.28))
-                                    .frame(width: idx == tipIndex ? 16 : 5, height: 5)
-                            }
-                        }
-                        .accessibilityHidden(true)
-
-                        Spacer()
-
-                        if tipKeys.count > 1 {
-                            Button {
-                                StepperHaptics.impact(.light)
-                                if reduceMotion {
-                                    tipIndex = (tipIndex + 1) % tipKeys.count
-                                } else {
-                                    withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
-                                        tipIndex = (tipIndex + 1) % tipKeys.count
-                                    }
-                                }
-                            } label: {
-                                Text("guide.next")
-                                    .font(.caption.weight(.bold))
-                                    .fontDesign(.rounded)
-                                    .foregroundStyle(StepperPalette.coral)
-                                    .padding(.horizontal, 12)
-                                    .frame(minHeight: 34)
-                                    .background(
-                                        StepperPalette.coral.opacity(colorScheme == .dark ? 0.18 : 0.11),
-                                        in: Capsule()
-                                    )
-                                    .frame(minHeight: 44)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                        }
+                } else {
+                    HStack(spacing: 12) {
+                        mascotStage
+                        guideTextColumn(palette: p)
                     }
                 }
             }
             .stepperCard(cornerRadius: 24, padding: 14)
+        }
+    }
+
+    private var mascotStage: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(
+                    RadialGradient(
+                        colors: [
+                            StepperPalette.coral.opacity(colorScheme == .dark ? 0.20 : 0.10),
+                            Color.clear
+                        ],
+                        center: .center,
+                        startRadius: 6,
+                        endRadius: 56
+                    )
+                )
+            MaxMascot3DView(pose: pose, interactive: true, isVisible: isVisible)
+                .frame(width: 92, height: 112)
+        }
+        .frame(width: 92, height: 112)
+    }
+
+    private func guideTextColumn(palette p: StepperPalette) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(badgeKey)
+                    .font(.caption.weight(.heavy))
+                    .fontDesign(.rounded)
+                    .tracking(0.4)
+                    .foregroundStyle(StepperPalette.coral)
+                Spacer()
+                Button {
+                    StepperHaptics.impact(.light)
+                    if reduceMotion {
+                        isDismissed = true
+                    } else {
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                            isDismissed = true
+                        }
+                    }
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(p.secondaryText)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("guide.dismiss"))
+            }
+
+            if !tipKeys.isEmpty {
+                Text(tipKeys[tipIndex % tipKeys.count])
+                    .font(.footnote.weight(.medium))
+                    .fontDesign(.rounded)
+                    .foregroundStyle(p.primaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .lineSpacing(2)
+            }
+
+            HStack {
+                HStack(spacing: 4) {
+                    ForEach(tipKeys.indices, id: \.self) { idx in
+                        Capsule()
+                            .fill(idx == tipIndex ? StepperPalette.coral : p.secondaryText.opacity(0.28))
+                            .frame(width: idx == tipIndex ? 16 : 5, height: 5)
+                    }
+                }
+                .accessibilityHidden(true)
+
+                Spacer()
+
+                if tipKeys.count > 1 {
+                    Button {
+                        StepperHaptics.impact(.light)
+                        if reduceMotion {
+                            tipIndex = (tipIndex + 1) % tipKeys.count
+                        } else {
+                            withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                                tipIndex = (tipIndex + 1) % tipKeys.count
+                            }
+                        }
+                    } label: {
+                        Text("guide.next")
+                            .font(.caption.weight(.bold))
+                            .fontDesign(.rounded)
+                            .foregroundStyle(StepperPalette.coral)
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: 34)
+                            .background(
+                                StepperPalette.coral.opacity(StepperPalette.pillTintOpacity(for: colorScheme)),
+                                in: Capsule()
+                            )
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
         }
     }
 }

@@ -9,13 +9,32 @@ const t = mod._test;
 function createMockResponse() {
   const headers = new Map();
   const chunks = [];
+  const listeners = new Map();
   const res = {
     statusCode: 200,
     headersSent: false,
     jsonBody: null,
     ended: false,
+    writableEnded: false,
     chunks,
     headers,
+    on(event, handler) {
+      if (!listeners.has(event)) listeners.set(event, new Set());
+      listeners.get(event).add(handler);
+      return this;
+    },
+    off(event, handler) {
+      listeners.get(event)?.delete(handler);
+      return this;
+    },
+    emit(event) {
+      for (const handler of Array.from(listeners.get(event) || [])) {
+        handler();
+      }
+    },
+    listenerCount(event) {
+      return listeners.get(event)?.size || 0;
+    },
     status(code) {
       this.statusCode = code;
       return this;
@@ -31,6 +50,7 @@ function createMockResponse() {
       this.headersSent = true;
       this.jsonBody = payload;
       this.ended = true;
+      this.writableEnded = true;
       return this;
     },
     write(chunk) {
@@ -41,6 +61,7 @@ function createMockResponse() {
     end() {
       this.headersSent = true;
       this.ended = true;
+      this.writableEnded = true;
       return this;
     },
   };
@@ -497,4 +518,123 @@ test("deleteStepperUserData deletes ONLY stepper_workouts and stepper_ai_usage f
   assert.equal(firestore.docs.has("shared_workouts/sw-1"), true);
   assert.equal(firestore.docs.has("food_ai_usage/uid-a"), true);
   assert.equal(firestore.docs.has("users/uid-b/stepper_workouts/w-other"), true);
+});
+
+test("streamFromOpenRouter aborts upstream fetch and cancels reader on client disconnect", async () => {
+  const res = createMockResponse();
+  let capturedSignal = null;
+  let readerCancelled = false;
+  let fetchCalls = 0;
+
+  const mockFetch = async (_url, opts) => {
+    fetchCalls += 1;
+    capturedSignal = opts.signal;
+    const encoder = new TextEncoder();
+    let reads = 0;
+    return {
+      ok: true,
+      status: 200,
+      body: {
+        getReader() {
+          return {
+            async read() {
+              reads += 1;
+              if (reads === 1) {
+                return {
+                  done: false,
+                  value: encoder.encode('data: {"choices":[{"delta":{"content":"Hello "}}]}\n'),
+                };
+              }
+              return new Promise((resolve) => {
+                opts.signal.addEventListener("abort", () => {
+                  resolve({ done: true, value: undefined });
+                });
+              });
+            },
+            async cancel() {
+              readerCancelled = true;
+            },
+          };
+        },
+      },
+    };
+  };
+
+  const streamPromise = t.streamFromOpenRouter({
+    apiKeys: ["sk-or-test-key"],
+    messages: [{ role: "user", content: "Plan a long walk" }],
+    contextSummary: null,
+    locale: "en",
+    modelChain: ["google/gemma-4-31b-it:free", "deepseek/deepseek-chat"],
+    res,
+    fetchImpl: mockFetch,
+  });
+
+  // Give the first chunk a tick to flush, then simulate premature client disconnect.
+  await new Promise((resolve) => setTimeout(resolve, 15));
+  assert.equal(res.listenerCount("close"), 1);
+  res.emit("close");
+
+  const result = await streamPromise;
+  assert.equal(result.aborted, true);
+  assert.equal(result.yielded, true);
+  assert.equal(fetchCalls, 1, "must not retry fallback model after client disconnects");
+  assert.equal(capturedSignal.aborted, true, "upstream fetch signal must be aborted");
+  assert.equal(readerCancelled, true, "upstream reader must be cancelled");
+  assert.equal(res.writableEnded, false, "must not call res.end() on disconnected socket");
+  assert.equal(res.listenerCount("close"), 0, "close listener must be cleaned up");
+});
+
+test("streamFromOpenRouter sends data_collection deny by default and falls back safely on :free data-policy rejection", async () => {
+  const attempts = [];
+  const res = createMockResponse();
+
+  const mockFetch = async (_url, opts) => {
+    const body = JSON.parse(opts.body);
+    attempts.push({ model: body.model, provider: body.provider });
+    if (body.model.endsWith(":free") && body.provider?.data_collection === "deny") {
+      return {
+        ok: false,
+        status: 404,
+        async text() {
+          return '{"error":{"message":"No endpoints found matching your data policy"}}';
+        },
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      body: makeSseBody([
+        'data: {"choices":[{"delta":{"content":"Warm up first."}}]}',
+        "data: [DONE]",
+      ]),
+    };
+  };
+
+  const result = await t.streamFromOpenRouter({
+    apiKeys: ["sk-or-test-key"],
+    messages: [{ role: "user", content: "Warmup?" }],
+    contextSummary: null,
+    locale: "en",
+    modelChain: ["google/gemma-4-31b-it:free", "deepseek/deepseek-chat"],
+    res,
+    fetchImpl: mockFetch,
+  });
+
+  assert.equal(result.yielded, true);
+  assert.equal(result.model, "google/gemma-4-31b-it:free");
+  assert.deepEqual(attempts, [
+    { model: "google/gemma-4-31b-it:free", provider: { data_collection: "deny" } },
+    { model: "google/gemma-4-31b-it:free", provider: undefined },
+  ]);
+
+  assert.equal(
+    t.shouldRetryFreeModelWithoutDataPolicy(
+      404,
+      "No endpoints found matching your data policy",
+      "deepseek/deepseek-chat"
+    ),
+    false,
+    "paid models must never drop data_collection deny"
+  );
 });

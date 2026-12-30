@@ -270,6 +270,7 @@ struct AICoachChatView: View {
                         Task { await account.handleAppleResult(result) }
                     }
                     .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
+                    .id(colorScheme)
                     .frame(height: 46)
                     .clipShape(.rect(cornerRadius: 12))
                     .disabled(account.isAuthorizing)
@@ -564,27 +565,12 @@ struct AICoachChatView: View {
             }
 
             if !coach.transcript.isEmpty {
-                HStack {
-                    Text("ai.coach.disclaimer")
-                        .font(.caption2)
-                        .foregroundStyle(Color("StepperTextSecondary"))
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    Spacer(minLength: 8)
-
-                    Button {
-                        StepperHaptics.impact(.light)
-                        showNewChatConfirm = true
-                    } label: {
-                        Text("ai.coach.newChat")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(Color("StepperCoral"))
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-                .padding(.horizontal, 4)
+                Text("ai.coach.disclaimer")
+                    .font(.caption)
+                    .foregroundStyle(Color("StepperTextSecondary"))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 4)
             }
         }
         .padding(.horizontal, 16)

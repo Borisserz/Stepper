@@ -540,11 +540,12 @@ struct StepsRingWidgetView: View {
         Gauge(value: entry.snapshot.progress, in: 0...1) {
             Image(systemName: "figure.walk")
         } currentValueLabel: {
-            Text(entry.snapshot.compactStepsLabel)
+            Text(entry.snapshot.compactStepsLabel(locale: locale))
                 .font(.caption2.weight(.bold))
                 .fontDesign(.rounded)
                 .monospacedDigit()
-                .minimumScaleFactor(0.7)
+                .lineLimit(1)
+                .minimumScaleFactor(0.55)
         }
         .gaugeStyle(.accessoryCircular)
         .widgetAccentable()
@@ -555,7 +556,7 @@ struct StepsRingWidgetView: View {
             HStack(spacing: 4) {
                 Image(systemName: "figure.walk")
                     .font(.caption.weight(.bold))
-                Text(entry.snapshot.todaySteps.formatted(.number.grouping(.automatic)))
+                Text(entry.snapshot.todaySteps.formatted(.number.grouping(.automatic).locale(locale)))
                     .font(.headline.weight(.heavy))
                     .fontDesign(.rounded)
                     .monospacedDigit()
@@ -573,7 +574,7 @@ struct StepsRingWidgetView: View {
             .widgetAccentable()
 
             HStack {
-                Text("widget.steps.goalOf \(entry.snapshot.stepGoal.formatted(.number.grouping(.automatic)))")
+                Text("widget.steps.goalOf \(entry.snapshot.stepGoal.formatted(.number.grouping(.automatic).locale(locale)))")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -588,7 +589,7 @@ struct StepsRingWidgetView: View {
 
     private var accessoryInlineView: some View {
         Label {
-            Text("\(entry.snapshot.todaySteps.formatted(.number.grouping(.automatic))) · \(entry.snapshot.completionPercent)%")
+            Text("\(entry.snapshot.todaySteps.formatted(.number.grouping(.automatic).locale(locale))) · \(entry.snapshot.completionPercent)%")
                 .monospacedDigit()
         } icon: {
             Image(systemName: "figure.walk")

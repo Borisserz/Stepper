@@ -15,10 +15,75 @@ enum AppFlowState: Equatable {
     case main
 }
 
+#if DEBUG
+enum DebugLaunchRoute: String, CaseIterable, Identifiable {
+    case auth
+    case guestSheet = "guest-sheet"
+    case metrics1 = "metrics-1"
+    case metrics2 = "metrics-2"
+    case today
+    case walk
+    case record
+    case progress
+    case profile
+    case history
+    case personalHub = "personal-hub"
+    case coach
+    case calendar
+    case dayDetail = "day-detail"
+    case expeditions
+    case widgets
+    case bodyMetrics = "body-metrics"
+    case legalPrivacy = "legal-privacy"
+    case recovery
+
+    var id: String { rawValue }
+
+    var initialFlowState: AppFlowState {
+        switch self {
+        case .auth, .guestSheet:
+            return .auth
+        case .metrics1, .metrics2:
+            return .metrics
+        default:
+            return .main
+        }
+    }
+
+    var initialTab: Int {
+        switch self {
+        case .walk, .record, .personalHub:
+            return 1
+        case .progress:
+            return 2
+        case .profile, .history, .widgets, .bodyMetrics, .legalPrivacy:
+            return 3
+        default:
+            return 0
+        }
+    }
+}
+#endif
+
 @MainActor
 @Observable
 final class AppRouter {
     private static let onboardingCompletedKey = "stepper.hasCompletedOnboarding"
+
+    #if DEBUG
+    static let debugLaunchRoute: DebugLaunchRoute? = {
+        let args = ProcessInfo.processInfo.arguments
+        guard let idx = args.firstIndex(of: "-stepperDebugRoute"),
+              args.indices.contains(idx + 1) else {
+            return nil
+        }
+        return DebugLaunchRoute(rawValue: args[idx + 1])
+    }()
+
+    static let debugSeedDataEnabled: Bool = {
+        ProcessInfo.processInfo.arguments.contains("-stepperDebugSeedData")
+    }()
+    #endif
 
     var flowState: AppFlowState
     var selectedTab: Int = 0
@@ -44,6 +109,13 @@ final class AppRouter {
         } else {
             self.flowState = .auth
         }
+
+        #if DEBUG
+        if let route = Self.debugLaunchRoute {
+            self.flowState = route.initialFlowState
+            self.selectedTab = route.initialTab
+        }
+        #endif
     }
 
     func completeAuth() {

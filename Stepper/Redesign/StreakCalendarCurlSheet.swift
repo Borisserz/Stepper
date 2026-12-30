@@ -468,7 +468,8 @@ struct DayHourlyBreakdownSheet: View {
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)
                             .background(
-                                (met ? StepperPalette.emerald : StepperPalette.coral).opacity(0.14),
+                                (met ? StepperPalette.emerald : StepperPalette.coral)
+                                    .opacity(colorScheme == .dark ? 0.16 : 0.08),
                                 in: Capsule()
                             )
                         }

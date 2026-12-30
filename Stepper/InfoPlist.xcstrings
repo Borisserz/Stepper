@@ -7,13 +7,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Stepper reads your steps, distance, active energy, body weight, workouts, and heart rate from Apple Health to track your daily progress and calculate accurate workout calories."
+            "value": "Stepper reads your steps, distance, active energy, exercise time, step length, walking asymmetry, body weight, workouts, and heart rate from Apple Health to track your daily progress and calculate accurate workout calories."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Stepper считывает ваши шаги, дистанцию, активную энергию, вес, тренировки и пульс из Apple Health, чтобы отслеживать ежедневный прогресс и точно рассчитывать расход калорий."
+            "value": "Stepper считывает ваши шаги, дистанцию, активную энергию, время активности, длину шага, асимметрию ходьбы, вес, тренировки и пульс из Apple Health, чтобы отслеживать ежедневный прогресс и точно рассчитывать расход калорий."
           }
         }
       }
@@ -31,23 +31,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Stepper сохраняет завершённые GPS-тренировки, активную энергию, дистанцию и маршруты в Apple Health для синхронизации с другими вашими фитнес-приложениями."
-          }
-        }
-      }
-    },
-    "NSLocationAlwaysAndWhenInUseUsageDescription": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stepper uses your location during runs and walks to draw your route on the map and calculate accurate distance, even when the app is in the background."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stepper использует вашу геолокацию во время прогулок и пробежек, чтобы строить маршрут на карте и точно измерять дистанцию, даже когда приложение работает в фоне."
           }
         }
       }

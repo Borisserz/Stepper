@@ -426,6 +426,18 @@ nonisolated final class LiveHealthStoreProvider: HealthStoreProviding, @unchecke
                 sortDescriptors: []
             )
             if let workout = try? await descriptor.result(for: store).first {
+                if store.authorizationStatus(for: HKSeriesType.workoutRoute()) == .sharingAuthorized {
+                    let routePredicate = HKQuery.predicateForObjects(from: workout)
+                    let routeDescriptor = HKSampleQueryDescriptor<HKWorkoutRoute>(
+                        predicates: [.workoutRoute(routePredicate)],
+                        sortDescriptors: []
+                    )
+                    if let routes = try? await routeDescriptor.result(for: store) {
+                        for route in routes {
+                            try? await store.delete(route)
+                        }
+                    }
+                }
                 try? await store.delete(workout)
             }
         }

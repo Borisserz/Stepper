@@ -108,7 +108,8 @@ struct ExpeditionsIslandsSheet: View {
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 18) {
                         // Hero 4:3 Illustrated 2.5D Expedition Card
-                        ZStack(alignment: .topLeading) {
+                        let progressPercent = Int((progress * 100).rounded())
+                        ZStack(alignment: .top) {
                             Image(island.imageName)
                                 .resizable()
                                 .scaledToFill()
@@ -125,43 +126,59 @@ struct ExpeditionsIslandsSheet: View {
                                     radius: colorScheme == .dark ? 0 : 18,
                                     y: colorScheme == .dark ? 0 : (floatPhase && !reduceMotion ? 14 : 10)
                                 )
+                                .offset(y: (!reduceMotion && floatPhase) ? -4 : 3)
+                                .rotation3DEffect(
+                                    .degrees(reduceMotion ? 0 : tiltPulse),
+                                    axis: (x: 0.25, y: 1, z: 0),
+                                    perspective: 0.65
+                                )
+                                .onTapGesture {
+                                    guard !reduceMotion else { return }
+                                    StepperHaptics.impact(.light)
+                                    withAnimation(.spring(response: 0.28, dampingFraction: 0.65)) {
+                                        tiltPulse = tiltPulse >= 0 ? -5 : 5
+                                    }
+                                    Task { @MainActor in
+                                        try? await Task.sleep(for: .milliseconds(260))
+                                        withAnimation(.spring(response: 0.45, dampingFraction: 0.78)) {
+                                            tiltPulse = 0
+                                        }
+                                    }
+                                }
 
-                            HStack {
+                            HStack(spacing: 8) {
                                 Label(island.badgeKey, systemImage: "map.fill")
                                     .font(.caption.weight(.bold))
                                     .fontDesign(.rounded)
                                     .foregroundStyle(.white)
+                                    .lineLimit(1)
+                                    .fixedSize()
                                     .padding(.horizontal, 12)
                                     .padding(.vertical, 6)
-                                    .background(Color.black.opacity(0.55), in: Capsule())
+                                    .background {
+                                        Capsule().fill(Color.black.opacity(0.55))
+                                    }
+                                    .compositingGroup()
 
-                                Spacer()
+                                Spacer(minLength: 8)
 
-                                Text("\(Int((progress * 100).rounded()))%")
+                                Text(verbatim: "\(progressPercent)%")
                                     .font(.caption.weight(.heavy))
                                     .fontDesign(.rounded)
                                     .monospacedDigit()
                                     .foregroundStyle(.white)
-                                    .padding(.horizontal, 10)
+                                    .lineLimit(1)
+                                    .fixedSize()
+                                    .padding(.horizontal, 12)
                                     .padding(.vertical, 6)
-                                    .background(island.fillColor, in: Capsule())
+                                    .background {
+                                        Capsule().fill(island.fillColor)
+                                    }
+                                    .compositingGroup()
                             }
                             .padding(14)
-                        }
-                        .offset(y: (!reduceMotion && floatPhase) ? -4 : 3)
-                        .rotation3DEffect(.degrees(reduceMotion ? 0 : tiltPulse), axis: (x: 0.25, y: 1, z: 0), perspective: 0.65)
-                        .onTapGesture {
-                            guard !reduceMotion else { return }
-                            StepperHaptics.impact(.light)
-                            withAnimation(.spring(response: 0.28, dampingFraction: 0.65)) {
-                                tiltPulse = tiltPulse >= 0 ? -5 : 5
-                            }
-                            Task { @MainActor in
-                                try? await Task.sleep(for: .milliseconds(260))
-                                withAnimation(.spring(response: 0.45, dampingFraction: 0.78)) {
-                                    tiltPulse = 0
-                                }
-                            }
+                            .allowsHitTesting(false)
+                            .transaction { $0.animation = nil }
                         }
 
                         // Expedition details + real Apple Health distance progress

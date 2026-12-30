@@ -197,13 +197,13 @@ struct WidgetsSetupGuideSheet: View {
             .frame(width: 84, height: 84)
 
             VStack(alignment: .leading, spacing: 4) {
-                Text(snapshot.todaySteps.formatted(.number.grouping(.automatic)))
+                Text(snapshot.todaySteps.formatted(.number.grouping(.automatic).locale(locale)))
                     .font(.title2.weight(.heavy))
                     .fontDesign(.rounded)
                     .monospacedDigit()
                     .foregroundStyle(p.primaryText)
 
-                Text("widgets.preview.goalPct \(snapshot.completionPercent) \(snapshot.stepGoal.formatted(.number.grouping(.automatic)))")
+                Text("widgets.preview.goalPct \(snapshot.completionPercent) \(snapshot.stepGoal.formatted(.number.grouping(.automatic).locale(locale)))")
                     .font(.footnote)
                     .foregroundStyle(p.secondaryText)
 
@@ -264,7 +264,7 @@ struct WidgetsSetupGuideSheet: View {
                     .font(.caption.weight(.bold))
                     .fontDesign(.rounded)
                     .foregroundStyle(Color.white.opacity(0.70))
-                Text("\(snapshot.todaySteps.formatted(.number.grouping(.automatic))) / \(snapshot.stepGoal.formatted(.number.grouping(.automatic)))")
+                Text("\(snapshot.todaySteps.formatted(.number.grouping(.automatic).locale(locale))) / \(snapshot.stepGoal.formatted(.number.grouping(.automatic).locale(locale)))")
                     .font(.headline.weight(.heavy))
                     .fontDesign(.rounded)
                     .monospacedDigit()

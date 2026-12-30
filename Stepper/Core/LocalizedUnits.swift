@@ -46,6 +46,27 @@ nonisolated enum LocalizedUnits: Sendable {
         return resolved
     }
 
+    /// Resolves and formats a String Catalog key (including plural `.stringsdict`
+    /// variations/substitutions) using the matching `.lproj` bundle for `locale`.
+    static func localizedFormat(
+        _ key: String,
+        locale: Locale,
+        arguments: [any CVarArg]
+    ) -> String {
+        let targetBundle = localizedBundle(for: locale)
+        let format = targetBundle.localizedString(forKey: key, value: key, table: nil)
+        return String(format: format, locale: locale, arguments: arguments)
+    }
+
+    /// Convenience overload matching `localizedString(key:locale:)` naming.
+    static func localizedString(
+        key: String,
+        locale: Locale,
+        defaultValue: String? = nil
+    ) -> String {
+        localized(key, locale: locale, defaultValue: defaultValue)
+    }
+
     private static func localizedBundle(for locale: Locale) -> Bundle {
         let langCode = locale.language.languageCode?.identifier.lowercased()
         let candidates = [
@@ -141,7 +162,12 @@ nonisolated enum LocalizedUnits: Sendable {
     }
 
     static func water(liters: Double, locale: Locale) -> String {
-        String(format: "%.1f %@", liters, waterSymbol(locale: locale))
+        let formatted = liters.formatted(
+            .number
+                .precision(.fractionLength(1))
+                .locale(locale)
+        )
+        return "\(formatted) \(waterSymbol(locale: locale))"
     }
 
     static func lengthSymbol(locale: Locale) -> String {

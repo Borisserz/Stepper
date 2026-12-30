@@ -402,7 +402,6 @@ struct TodayDashboardView: View {
         let dailyGoal = userProfile.dailyStepGoal
         let streak = health.currentStreakDays(goal: dailyGoal)
         let last7: [Date] = (0..<7).compactMap { cal.date(byAdding: .day, value: $0 - 6, to: todayStart) }
-        let weekdayStyle = Date.FormatStyle(date: .omitted, time: .omitted, locale: locale).weekday(.abbreviated)
 
         return VStack(spacing: 12) {
             HStack {
@@ -460,73 +459,93 @@ struct TodayDashboardView: View {
                         .padding(.horizontal, 12)
                         .frame(minHeight: 44)
                         .background(
-                            StepperPalette.coral.opacity(colorScheme == .dark ? 0.18 : 0.11),
+                            StepperPalette.coral.opacity(StepperPalette.pillTintOpacity(for: colorScheme)),
                             in: Capsule()
                         )
                 }
                 .buttonStyle(.plain)
             }
 
-            HStack(spacing: 6) {
-                ForEach(last7, id: \.self) { day in
-                    let isToday = (day == todayStart)
-                    let s = isToday ? Double(stepsToday) : (health.recentDailySteps[day] ?? 0)
-                    let met = s >= dailyGoal
-                    let prog = min(1.0, s / max(1, dailyGoal))
-                    let wd = day.formatted(weekdayStyle).uppercased(with: locale)
-                    let num = cal.component(.day, from: day)
-
-                    Button {
-                        StepperHaptics.impact(.light)
-                        selectedDayDetail = IdentifiableDate(date: day)
-                    } label: {
-                        VStack(spacing: 5) {
-                            Text(wd)
-                                .font(.caption2.weight(.bold))
-                                .fontDesign(.rounded)
-                                .foregroundStyle(isToday ? .white.opacity(0.9) : p.secondaryText)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.7)
-
-                            ZStack {
-                                Circle()
-                                    .stroke(isToday ? Color.white.opacity(0.35) : p.secondaryText.opacity(0.20), lineWidth: 2.2)
-                                    .frame(width: 30, height: 30)
-                                if prog > 0.02 {
-                                    Circle()
-                                        .trim(from: 0, to: prog)
-                                        .stroke(
-                                            isToday ? .white : (met ? StepperPalette.emerald : StepperPalette.coral),
-                                            style: StrokeStyle(lineWidth: 2.4, lineCap: .round)
-                                        )
-                                        .rotationEffect(.degrees(-90))
-                                        .frame(width: 30, height: 30)
-                                }
-                                Text("\(num)")
-                                    .font(.caption.weight(.bold))
-                                    .fontDesign(.rounded)
-                                    .monospacedDigit()
-                                    .foregroundStyle(isToday ? .white : p.primaryText)
-                            }
-
-                            Circle()
-                                .fill(isToday ? .white : (met ? StepperPalette.emerald : StepperPalette.coral.opacity(prog > 0 ? 0.85 : 0.2)))
-                                .frame(width: 5, height: 5)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .frame(minHeight: 68)
-                        .padding(.vertical, 6)
-                        .background(
-                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .fill(isToday ? StepperPalette.coralFill : p.subtleSurface)
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(Text("calendar.day.accessibility \(num) \(Int(s.rounded()))"))
+            if dynamicTypeSize.isAccessibilitySize {
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: 68), spacing: 8)],
+                    spacing: 8
+                ) {
+                    streakDayButtons(days: last7, todayStart: todayStart, dailyGoal: dailyGoal, palette: p)
+                }
+            } else {
+                HStack(spacing: 6) {
+                    streakDayButtons(days: last7, todayStart: todayStart, dailyGoal: dailyGoal, palette: p)
                 }
             }
         }
         .stepperCard(cornerRadius: 24, padding: 14)
+    }
+
+    private func streakDayButtons(
+        days: [Date],
+        todayStart: Date,
+        dailyGoal: Double,
+        palette p: StepperPalette
+    ) -> some View {
+        let cal = Calendar.current
+        let weekdayStyle = Date.FormatStyle(date: .omitted, time: .omitted, locale: locale).weekday(.abbreviated)
+        return ForEach(days, id: \.self) { day in
+            let isToday = (day == todayStart)
+            let s = isToday ? Double(stepsToday) : (health.recentDailySteps[day] ?? 0)
+            let met = s >= dailyGoal
+            let prog = min(1.0, s / max(1, dailyGoal))
+            let wd = day.formatted(weekdayStyle).uppercased(with: locale)
+            let num = cal.component(.day, from: day)
+
+            Button {
+                StepperHaptics.impact(.light)
+                selectedDayDetail = IdentifiableDate(date: day)
+            } label: {
+                VStack(spacing: 5) {
+                    Text(wd)
+                        .font(.caption.weight(.bold))
+                        .fontDesign(.rounded)
+                        .foregroundStyle(isToday ? .white.opacity(0.9) : p.secondaryText)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+
+                    ZStack {
+                        Circle()
+                            .stroke(isToday ? Color.white.opacity(0.35) : p.secondaryText.opacity(0.20), lineWidth: 2.2)
+                            .frame(width: 30, height: 30)
+                        if prog > 0.02 {
+                            Circle()
+                                .trim(from: 0, to: prog)
+                                .stroke(
+                                    isToday ? .white : (met ? StepperPalette.emerald : StepperPalette.coral),
+                                    style: StrokeStyle(lineWidth: 2.4, lineCap: .round)
+                                )
+                                .rotationEffect(.degrees(-90))
+                                .frame(width: 30, height: 30)
+                        }
+                        Text("\(num)")
+                            .font(.caption.weight(.bold))
+                            .fontDesign(.rounded)
+                            .monospacedDigit()
+                            .foregroundStyle(isToday ? .white : p.primaryText)
+                    }
+
+                    Circle()
+                        .fill(isToday ? .white : (met ? StepperPalette.emerald : StepperPalette.coral.opacity(prog > 0 ? 0.85 : 0.2)))
+                        .frame(width: 5, height: 5)
+                }
+                .frame(maxWidth: .infinity)
+                .frame(minHeight: 68)
+                .padding(.vertical, 6)
+                .background(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(isToday ? StepperPalette.coralFill : p.subtleSurface)
+                )
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("calendar.day.accessibility \(num) \(Int(s.rounded()))"))
+        }
     }
 
     private var formattedDistance: String {
