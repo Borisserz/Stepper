@@ -1,15 +1,29 @@
 # Stepper — Исполнительное резюме аудита и готовности к релизу
 
-> **Последнее обновление:** 29 декабря 2026 (после Waves 0 + A + B + C + D — **Production-Ready v1.0**)  
-> **Активная ветка:** `feature/ecosystem-sync-and-docs` (поверх `develop` @ `193e83d`)  
-> **Репозиторий:** `/Users/borisserzhanovich/projects/Stepper`  
-> **Утверждённая конфигурация релиза (`v1.0`):** `100% Free` (без StoreKit/подписок), Universal iPhone + iPad (`TARGETED_DEVICE_FAMILY = "1,2"`), бренд `Stepper`, вход `Sign in with Apple + Guest`, OpenRouter SSE AI Coach (`stepperAiProxy`, `20` сообщ./день UTC), Swift 6 Strict Concurrency (`complete`), `StepperTests` (`24/24` Swift Testing), патчи экосистемы `FoodTracker` и `WorkoutTracker` (`5A`), готовый companion-кит `StepperWatch`.
+> **Последнее обновление:** 30 декабря 2026 (после Waves 0 → H + Wave I backend/ecosystem hardening)  
+> **Базовая ветка:** `develop` @ `ef0865b` + Wave I patches  
+> **Репозитории:** `Stepper` (`/Volumes/Samsung970/old_projects/Stepper`), `FoodTracker` (`2e1d9de` + Wave I), `WorkoutTracker-repo` (`fdb9bf9` on `develop` + Wave I), master rules `Yoga1/firebase/firestore.rules`  
+> **Утверждённая конфигурация релиза (`v1.0`):** `100% Free` (без StoreKit/подписок), Universal iPhone + iPad (`TARGETED_DEVICE_FAMILY = "1,2"`), бренд `Stepper`, Team ID `LSCCP92LMG`, Widgets (`com.borisdev.Stepper.Widgets`), вход `Sign in with Apple + Guest`, OpenRouter SSE AI Coach (`stepperAiProxy`, `20` сообщ./день UTC, `data_collection: "deny"` always), Swift 6 Strict Concurrency (`complete`), `StepperTests`, 5A-интеграция с `FoodTracker` и `WorkoutTracker`, готовый source-кит `StepperWatch` (ещё не подключён в `project.pbxproj`).
 
 ---
 
-## Current Status Snapshot — **~98% Production-Ready v1.0 (после Waves 0 + A + B + C + D)**
+## Current Status Snapshot — **Post-Wave H + Wave I Hardening**
 
-Проект прошёл путь от **~48% Alpha / Pre-Beta** (не компилировался в `develop` @ `193e83d`, гарантированный отказ App Review) до **~98% Production-Ready v1.0**, полностью прошедшего технические гейты качества (**Swift 6 Strict Concurrency** с `0` warnings/errors, **24/24** Swift Testing unit tests в `StepperTests`, **9/9** Cloud Functions tests, **0/0** `swiftlint --strict`, **0** `de-slop` hits, **watchOS 26.2 SDK** `swiftc -typecheck` PASS). Оставшиеся ~2% — внешние релизные операции за пределами кода (захват живых `6.9"` / `13"` скриншотов в симуляторе/устройстве, полевой GPS-тест в TestFlight и контролируемое окно деплоя Cloud Functions / master `firestore.rules`).
+Ниже зафиксировано актуальное состояние экосистемы, Cloud Functions, Firestore Rules и Remote Config после аудитов #8/#12 и правок Wave I (до контролируемого деплоя Firebase и merge/push):
+
+| Волна | Статус | Ключевые изменения |
+|---|---|---|
+| **Waves 0 → H** | ✅ В `develop`/`main` (`ef0865b`) | Swift 6 (`complete`), DI, `StepperSchemaV1→V2`, `StepperWidgetsExtension` (`com.borisdev.Stepper.Widgets`), `StepperTests`, `DEVELOPMENT_TEAM = LSCCP92LMG`, 3D Max fix, L10n EN/RU, live GitHub Pages legal docs, Firebase SPM `12.12.1`, `AppIcon` Light/Dark/Tinted без alpha, `FoodTracker` 5A (`2e1d9de`), `WorkoutTracker` 5A (`fdb9bf9` на `develop`). |
+| **Wave I — Backend & Ecosystem Fixes** | ✅ Локально (до деплоя/push) | `functions/index.js`: удалён мёртвый `meta-llama/llama-3.3-70b-instruct:free`, `provider: { data_collection: "deny" }` теперь принудителен **всегда** (никогда не снимается на retry), добавлены raw body cap `<= 32 KB`, отклонение неизвестных top-level ключей (HTTP 400) и `ALLOWED_APP_CHECK_APP_IDS` parity на `stepperDeleteUserData`; `functions/test_proxy.js` → **14/14 PASS** (`npm ci && node --test test_proxy.js`). `FoodTracker`: исправлен stale HK cache bug и overwrite скаляра `stepperCalories` в `WorkoutSyncManager.swift`, добавлены `stepperSessionIDs` / `stepperHealthKitWorkoutUUIDs` (с защитой от двойного счёта legacy ID), `stepperFallbackSteps` / `effectiveStepsCount`, обновлён `syncStatusMessage` при одновременных WT + Stepper (`ReusableComponents.swift`). `WorkoutTracker-repo`: явный `formatter.timeZone = .current` в `WorkoutStore.sharedCalorieDateKey`. `Yoga1/firebase/firestore.rules`: подтверждены чистые LF-переводы строк и исключения `stepper_workouts` / `stepper_ai_usage`. Документация `ECOSYSTEM_SYNC_SPEC.md` и `AUDIT_SUMMARY.md` синхронизирована с фактом. |
+
+### Открытые релизные гейты (Release Ops — требуют отдельных окон / Wave 1 merges)
+
+- **Cloud Functions (`stepper` codebase only):** `firebase deploy --project serzhanovich-ecosystem-ce700 --only functions:stepper` (только после merge Wave I; `firebase.json` не содержит `"firestore"`).
+- **Master Firestore Rules (`Yoga1/firebase`):** проверить live ruleset, закоммитить и задеплоить `stepper_workouts` / `stepper_ai_usage` wildcard exclusions и валидаторы строго из `Yoga1/firebase` (не из `Stepper` и не из устаревшего `FoodTracker/firestore.rules`).
+- **Remote Config (`serzhanovich-ecosystem-ce700`):** добавить аддитивные `stepper_ai_coach_enabled`, `stepper_ai_daily_limit`, `stepper_ai_proxy_url` (не трогать существующий `ai_proxy_url` — он принадлежит `WorkoutTracker`) и перевести `StepperRemoteConfig.swift` на `stepper_*`.
+- **WorkoutTracker branch drift:** слить `develop` (`fdb9bf9` + Wave I `timeZone = .current`) в `main` перед релизом WT.
+- **FoodTracker `HomeDashboardView` wiring (optional 1-line follow-up):** передать `stepperFallbackSteps`, `healthKitStepperWorkoutIDs` и `isHealthKitEnabled` в существующие вызовы `recordReconciledStepperActivity` / `computeDailyBurn`.
+- **App Store / Binary:** проверить `ENABLE_USER_SCRIPT_SANDBOXING` для Crashlytics dSYM, добавить `13"` iPad скриншоты и убрать alpha из `6.9"` PNG; `StepperWatch/` пока остаётся unwired companion kit (не заявлять в v1.0 ASC).
 
 ### Прогресс по волнам (Wave 0 → Wave D)
 

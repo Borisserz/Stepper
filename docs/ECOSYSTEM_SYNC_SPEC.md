@@ -1,99 +1,49 @@
 # Stepper — Спецификация синхронизации `Stepper ↔ FoodTracker ↔ WorkoutTracker`
 
-> Спроектирована по результатам реверс-инжиниринга живых репозиториев `FoodTracker`, `WorkoutTracker-repo` и `Stepper` (`develop` @ `193e83d`).  
-> **Инвариант безопасности:** `FoodTracker` и `WorkoutTracker` работают с `0` изменений — все записи `Stepper` строго аддитивны и изолированы префиксом `stepper_*`.
+> Актуализировано по состоянию живых репозиториев `Stepper` (post-Wave H / Wave I), `FoodTracker` (`develop` @ `2e1d9de` + Wave I fixes) и `WorkoutTracker-repo` (`develop` @ `fdb9bf9` + Wave I fixes).  
+> **Инвариант безопасности:** `Stepper` владеет исключительно префиксом `stepper_*` в общем контейнере `group.com.borisdev.WorkoutTracker`, подколлекциями `users/{uid}/stepper_workouts` и `users/{uid}/stepper_ai_usage` в Firestore, codebase `stepper` в Cloud Functions и ключами `stepper_*` в Remote Config.
 
 ---
 
-## 1. Контракт существующей экосистемы (`FoodTracker` и `WorkoutTracker`)
+## 1. Контракт экосистемы (`FoodTracker`, `WorkoutTracker`, `Stepper`)
 
 ### 1.1 Идентичность, App Groups и URL-схемы
 
-| Приложение | Bundle ID | Extensions | Team ID | App Groups | URL Scheme | `LSApplicationQueriesSchemes` | Firebase |
-|---|---|---|---|---|---|---|---|
-| **FoodTracker** | `com.borisdev.FoodTracker2026` | `.FoodTrackerWidgetExtension` | `LSCCP92LMG` | `group.com.borisdev.FoodTracker2026`, `group.com.borisdev.WorkoutTracker` | `foodtracker://` | `workouttracker` | `serzhanovich-ecosystem-ce700` |
-| **WorkoutTracker** | `com.borisdev.WorkoutTracker` | `.statswidget2026`, `.WorkoutTimerWidget`, `.watchapp2026` | `LSCCP92LMG` | `group.com.borisdev.WorkoutTracker` | `workouttracker://` | `foodtracker` | `serzhanovich-ecosystem-ce700` |
-| **Stepper** (`193e83d`) | `com.borisdev.Stepper` | *(нет)* | *(не задан)* | `group.com.borisdev.FootStepper` | *(нет)* | *(нет)* | `serzhanovich-ecosystem-ce700` |
-| **Stepper** (Wave 2) | `com.borisdev.Stepper` | *(нет; v1.1 Widgets)* | `LSCCP92LMG` | `group.com.borisdev.FootStepper`, `group.com.borisdev.WorkoutTracker` | `stepper://` | `foodtracker`, `workouttracker` | `serzhanovich-ecosystem-ce700` |
+| Приложение / Target | Bundle ID | Team ID | App Groups | HealthKit | URL Scheme / `LSApplicationQueriesSchemes` | Firebase |
+|---|---|---|---|---|---|---|
+| **Stepper** | `com.borisdev.Stepper` | `LSCCP92LMG` | `group.com.borisdev.FootStepper`, `group.com.borisdev.WorkoutTracker` | Yes + BG delivery | `stepper://` / `foodtracker`, `workouttracker` | `serzhanovich-ecosystem-ce700` |
+| **StepperWidgetsExtension** | `com.borisdev.Stepper.Widgets` | `LSCCP92LMG` | `group.com.borisdev.FootStepper`, `group.com.borisdev.WorkoutTracker` | No | — | — |
+| **StepperTests** | `com.borisdev.StepperTests` | `LSCCP92LMG` | *(host)* | — | — | — |
+| **StepperWatch** *(source kit, ещё не в `project.pbxproj`)* | *(unwired)* | *(unwired)* | `group.com.borisdev.FootStepper` | Yes (no BG) | — | — |
+| **FoodTracker** | `com.borisdev.FoodTracker2026` | `LSCCP92LMG` | `group.com.borisdev.FoodTracker2026`, `group.com.borisdev.WorkoutTracker` | Yes | `foodtracker://` / `workouttracker`, `stepper` | `serzhanovich-ecosystem-ce700` |
+| **FoodTrackerWidgetExtension** | `com.borisdev.FoodTracker2026.FoodTrackerWidgetExtension` | `LSCCP92LMG` | `group.com.borisdev.FoodTracker2026`, `group.com.borisdev.WorkoutTracker` | No | — | — |
+| **WorkoutTracker** | `com.borisdev.WorkoutTracker` | `LSCCP92LMG` | `group.com.borisdev.WorkoutTracker` | Yes | `workouttracker://` / `foodtracker`, `stepper` | `serzhanovich-ecosystem-ce700` |
+| **StatsWidget** | `com.borisdev.WorkoutTracker.statswidget2026` | `LSCCP92LMG` | `group.com.borisdev.WorkoutTracker` | No | — | — |
+| **WorkoutTimerWidget** | `com.borisdev.WorkoutTracker.WorkoutTimerWidget` | `LSCCP92LMG` | *(inherited)* | No | — | — |
+| **WorkoutTrackerWatch** | `com.borisdev.WorkoutTracker.watchapp2026` | `LSCCP92LMG` | `group.com.borisdev.WorkoutTracker` | Yes + BG delivery | — | — |
+
+Team ID (`LSCCP92LMG`) и App Group identifiers консистентны во всех подключённых таргетах.
 
 ### 1.2 Общая шина `group.com.borisdev.WorkoutTracker`
 
-Darwin-уведомления (`CFNotificationCenter`) не используются ни в `FoodTracker`, ни в `WorkoutTracker`. Синхронизация: **pull-on-foreground + `WidgetCenter.shared.reloadAllTimelines()`**.
+Синхронизация выполняется через **pull-on-foreground + `WidgetCenter.shared.reloadAllTimelines()`** (Darwin-уведомления не используются).
 
-**Формат ключа даты (единый во всех 3 приложениях):** `Calendar(identifier: .gregorian)`, `Locale(identifier: "en_US_POSIX")`, `TimeZone.current`, `"yyyy-MM-dd"`.
+**Единый формат ключа даты во всех 3 приложениях:** `Calendar(identifier: .gregorian)`, `Locale(identifier: "en_US_POSIX")`, `TimeZone.current`, `"yyyy-MM-dd"`.  
+*(Wave I: в `WorkoutTracker-repo/WorkoutTracker/DataLayer/Repositories/WorkoutStore.swift` `sharedCalorieDateKey` теперь явно выставляет `formatter.timeZone = .current`.)*
 
-| Ключ / файл | Тип | Владелец (Writer) | Читатели | Код-ссылки | Правило для `Stepper` |
-|---|---|---|---|---|---|
-| `workout_calories_yyyy-MM-dd` | `Int` (ккал) | **ТОЛЬКО `WorkoutTracker`** (пересчитывает из SwiftData, удаляет при `0`/wipe) | `FoodTracker` | WT `WorkoutStore.swift:140-188, 238, 426`; FT `WorkoutSyncManager.swift:75-77, 107-111`, `HomeDashboardView.swift:561, 627`, `ReusableComponents.swift:346-392` | **READ-ONLY** (никогда не писать — WT перезатрёт и FT удвоит ккал!) |
-| `water_liters_yyyy-MM-dd` | `Double` (л; `nil` = unset, `0.0` = явный сброс) | `WorkoutTracker` ↔ `FoodTracker` (3-way sync) | WT, FT, FTWidget | WT `DashboardViewModel.swift:129-161`, `WorkoutDetailViewModel.swift:632-639`; FT `WorkoutSyncManager.swift:79-81, 145-167, 464-563`, `DataModels.swift:1053` | **READ-ONLY** |
-| `widget_data` | `Data` (JSON `WidgetData`: `streak`, `weeklyTarget`, `weeklyStats:[{label,count}]`, `recoveredMuscles`, `aiTip`, `totalVolumeTons`) | `WorkoutTracker` | WT `StatsWidget` | WT `WidgetDataShared.swift:5-81`, `WidgetSyncService.swift:44-51`, `WorkoutStore.swift:147` | **READ-ONLY** (defensive decode) |
-| `WorkoutDatabase.sqlite` | SwiftData | `WorkoutTracker` | `WorkoutTracker` | WT `WorkoutTrackerApp.swift:384-385` | **НЕ ТРОГАТЬ** |
-| `pendingWidgetAction`, `show_foodtracker_promo_enabled` | `String`, `Bool` | `WorkoutTracker` | `WorkoutTracker` | WT `OpenWorkoutAppIntent.swift:24`, `WorkoutTrackerApp.swift:356`, `RemoteConfigManager.swift:55-57` | **НЕ ТРОГАТЬ** |
+| Ключ / файл | Тип | Владелец (Writer) | Читатели | Правило для `Stepper` |
+|---|---|---|---|---|
+| `workout_calories_yyyy-MM-dd` | `Int` (ккал) | **ТОЛЬКО `WorkoutTracker`** | `FoodTracker`, `Stepper` | **READ-ONLY** (никогда не писать!) |
+| `water_liters_yyyy-MM-dd` | `Double` (л; `nil` = unset, `0.0` = явный сброс) | `WorkoutTracker` ↔ `FoodTracker` | WT, FT, FTWidget, `Stepper` | **READ-ONLY** |
+| `widget_data` | `Data` (JSON `WidgetData`) | `WorkoutTracker` | WT `StatsWidget`, `Stepper` | **READ-ONLY** (defensive decode) |
+| `stepper_activity_yyyy-MM-dd` | `Data` (JSON `StepperDailyActivityPayload`, ротация 35 дней) | **ТОЛЬКО `Stepper`** | `FoodTracker` (5A) | **WRITE (Stepper-only)** |
+| `WorkoutDatabase.sqlite` | SwiftData | `WorkoutTracker` | `WorkoutTracker` | **НЕ ТРОГАТЬ** |
+| `pendingWidgetAction`, `show_foodtracker_promo_enabled` | `String`, `Bool` | `WorkoutTracker` | `WorkoutTracker` | **НЕ ТРОГАТЬ** |
 
-> Контейнер `group.com.borisdev.FoodTracker2026` (`FoodDatabase.sqlite`, `useMetricSystem`, `lastWidgetStoreMutationAt`, `wt_last_synced_water_*`, `pending_hk_water_*`) приватен для `FoodTracker` — `Stepper` его **не** монтирует (принцип минимальных привилегий).
+> Контейнер `group.com.borisdev.FootStepper` (`StepperDatabase.sqlite`, `stepper_widget_snapshot_v1`) приватен для `Stepper` и `StepperWidgetsExtension`.  
+> Контейнер `group.com.borisdev.FoodTracker2026` приватен для `FoodTracker` и `FoodTrackerWidgetExtension`.
 
-### 1.3 HealthKit-контракт `FoodTracker` и `WorkoutTracker`
-
-- **FoodTracker** (`FoodTracker/Services/HealthKitManager.swift`):
-  - **Reads** (`:137-141, 188`): `.bodyMass`, `.stepCount`, `.activeEnergyBurned`, `workoutType()`.
-  - **Writes** (`:142-147, 193`): `.dietaryWater`, `.dietaryEnergyConsumed`, `.activeEnergyBurned`, `.bodyMass`, `workoutType()` (бренд `"FoodTracker"`, `:393`).
-  - **Классификация (`:453-509`):** `fetchExternalWorkoutBreakdown` отделяет `com.borisdev.WorkoutTracker*` / бренд `"AI Workout"` (`workoutTrackerCalories`) от **всех остальных внешних `HKWorkout`** (`otherExternalCalories` — сюда **автоматически попадает `com.borisdev.Stepper`**!).
-  - **Формула (`WorkoutSyncManager.swift:624-643`):**
-    ```swift
-    wtAndSharedWorkouts = max(0, max(workoutTrackerCalories, hkWorkoutTrackerCalories))
-    externalWorkouts    = wtAndSharedWorkouts + max(0, otherExternalWorkoutCalories)
-    totalWorkouts       = max(0, localActivityCalories) + externalWorkouts
-    activeBurn          = isHealthKitEnabled
-        ? max(max(0, hkTotalActiveCalories), totalWorkouts)
-        : totalWorkouts
-    ```
-  - **Guideline 5.1.3(i):** `FoodTracker` исключает HK `activeCaloriesBurned` из AI-промптов (`AICoachViewModel.swift:83, 122`, `NutritionMath.swift:368`).
-- **WorkoutTracker** (`WorkoutTracker/CoreLogic/Managers/HealthKitManager.swift`, `WatchWorkoutManager.swift`):
-  - **Reads** (`:54`): `.bodyMass`, `.heartRate`, `.activeEnergyBurned`, `.stepCount`, `.dietaryWater`, `.heartRateVariabilitySDNN`, `.restingHeartRate`, `.sleepAnalysis`.
-  - **Writes** (`:50-53`): `.bodyMass`, `workoutType()`, `.activeEnergyBurned`, `.dietaryWater`, `.distanceWalkingRunning` (бренд `"AI Workout"`, guard `>= 60s` `:245`). Watch-приложение сохраняет `HKLiveWorkoutBuilder` и подавляет дублирующую запись на iPhone (`:74-96`).
-
----
-
-## 2. Архитектура интеграции `Stepper` (Wave 2)
-
-```mermaid
-flowchart LR
-    subgraph Stepper["Stepper (com.borisdev.Stepper)"]
-        WR["WorkoutRecorder\n(>=60s, <70% overlap,\nper-type auth, 3 UUIDs)"]
-        HKM["HealthKitManager\n(1 HKHealthStore)"]
-        ESM["EcosystemSyncManager"]
-    end
-
-    subgraph Bus["Shared Bus"]
-        HK["Apple HealthKit\n(brand='Stepper', SyncID)"]
-        AG_WT["group.com.borisdev.WorkoutTracker\nstepper_activity_yyyy-MM-dd"]
-        AG_FS["group.com.borisdev.FootStepper\nstepper_widget_snapshot_v1"]
-    end
-
-    subgraph Siblings["Sibling Apps (0 changes)"]
-        FT["FoodTracker\n(otherExternalCalories + max formula)"]
-        WT["WorkoutTracker\n(workout_calories_*, water_liters_*, widget_data)"]
-    end
-
-    WR --> HKM --> HK
-    HKM --> ESM
-    WR --> ESM
-    ESM -->|write ONLY stepper_*| AG_WT
-    ESM -->|write snapshot| AG_FS
-    AG_WT -->|READ-ONLY| ESM
-    HK --> FT
-    HK --> WT
-```
-
-### 2.1 Entitlements и Privacy (`Stepper`)
-
-- **`Stepper/Stepper.entitlements`:** сохраняется `group.com.borisdev.FootStepper` (чтобы существующий `StepperDatabase.sqlite` не потерялся!) **+** добавляется `group.com.borisdev.WorkoutTracker` + `com.apple.developer.healthkit.background-delivery = true`.
-- **`Stepper.xcodeproj/project.pbxproj` + `Stepper/Info.plist`:** `DEVELOPMENT_TEAM = LSCCP92LMG` (обязателен одинаковый Team ID для App Groups); `INFOPLIST_FILE = Stepper/Info.plist` подключает частичный plist (объединяется с `GENERATE_INFOPLIST_FILE = YES`, исключён из Copy Bundle Resources) с URL scheme `stepper://` и `LSApplicationQueriesSchemes = ["foodtracker", "workouttracker"]`.
-- **`Stepper/PrivacyInfo.xcprivacy`:** причина **`1C8F.1`** добавлена в `NSPrivacyAccessedAPICategoryUserDefaults` рядом с `CA92.1`.
-
-### 2.2 JSON-схемы `EcosystemSyncManager`
-
-#### 1) `stepper_activity_yyyy-MM-dd` → `group.com.borisdev.WorkoutTracker` (ротация > 35 дней)
+### 1.3 JSON-схема `stepper_activity_yyyy-MM-dd`
 
 ```swift
 nonisolated struct StepperDailyActivityPayload: Codable, Equatable, Sendable {
@@ -107,81 +57,123 @@ nonisolated struct StepperDailyActivityPayload: Codable, Equatable, Sendable {
     let stepGoal: Int
     let distanceMeters: Double         // HK дистанция ходьбы/бега за день
     let activeCaloriesBurned: Int      // HK активные ккал за день
-    let stepperWorkoutCalories: Int    // ТОЛЬКО GPS-тренировки Stepper за dateKey
+    let stepperWorkoutCalories: Int    // ТОЛЬКО тренировки Stepper за dateKey
     let stepperWorkoutCount: Int
     let stepperWorkoutDistanceMeters: Double
-    let stepperWorkoutIDs: [String]    // UUID HKWorkout для точной дедупликации
+    let stepperWorkoutIDs: [String]    // Legacy HKWorkout UUIDs
+    // Wave I additive reconciliation IDs (decoded with decodeIfPresent in FoodTracker):
+    let stepperSessionIDs: [String]              // Канонические session.id.uuidString
+    let stepperHealthKitWorkoutUUIDs: [String]   // Явные HKWorkout.uuid.uuidString
     let streakDays: Int
     let sourceBundleID: String         // "com.borisdev.Stepper"
 }
 ```
 
-#### 2) `stepper_widget_snapshot_v1` → `group.com.borisdev.FootStepper`
+### 1.4 HealthKit-контракт `Stepper ↔ FoodTracker ↔ WorkoutTracker`
 
-Компактный снимок текущего дня для будущих расширений `WidgetKit` / `ActivityKit` (v1.1), с вызовом `WidgetCenter.shared.reloadAllTimelines()`.
-
-#### 3) Безопасная очистка `clearStepperEcosystemState()`
-
-При выходе или удалении аккаунта удаляются **только** ключи с префиксом `stepper_` (`stepper_activity_*`, `stepper_widget_snapshot_v1`). Ключи `workout_calories_*`, `water_liters_*`, `widget_data` никогда не затрагиваются.
-
-### 2.3 Жизненный цикл тренировки и удаление по 3 UUID
-
-- **`WorkoutRecorder`:**
-  1. Использует общий `HKHealthStore` из `HealthKitManager`.
-  2. Считает MET-калории по `.bodyMass` из HealthKit (fallback `75` кг).
-  3. **Guard `>= 60s`:** короткие тесты `< 60` сек не экспортируются в HealthKit.
-  4. **Overlap-проверка `>= 70%`:** перед записью ищет внешние `HKWorkout`, перекрывающие `>= 70%` интервала `[startedAt, endedAt]`. При совпадении (например, запись шла с Apple Watch или `WorkoutTracker`) запись в HK пропускается, фиксируется `healthKitSyncSkippedReason = "overlapping_external_workout"`.
-  5. **Per-type auth:** добавляет energy/distance samples только при `authorizationStatus(for:) == .sharingAuthorized`.
-  6. **Метаданные:** `HKMetadataKeyWorkoutBrandName: "Stepper"`, `HKMetadataKeySyncIdentifier: "com.borisdev.Stepper.workout.\(session.id.uuidString)"`, `HKMetadataKeySyncVersion: 1`.
-  7. **Ошибки наружу:** пустой `catch {}` заменяется на сохранение и отображение ошибки.
-  8. **Удаление по 3 UUID:** на `WorkoutSession` сохраняются `healthKitWorkoutUUID`, `healthKitEnergySampleUUID`, `healthKitDistanceSampleUUID`. При удалении в `WorkoutHistoryView`/`WorkoutDetailView` удаляются все 3 объекта из HK, пересчитывается `stepper_activity_yyyy-MM-dd` и вызывается `dismiss()`.
+- **FoodTracker (`2e1d9de` + Wave I):**
+  - `HealthKitManager.fetchExternalWorkoutBreakdown(for:)` классифицирует внешние `HKWorkout` в 3 непересекающихся ведра:
+    1. `workoutTrackerCalories` (`com.borisdev.WorkoutTracker*` / бренд `"AI Workout"`)
+    2. `stepperCalories` + `stepperWorkoutIDs` (`com.borisdev.Stepper*` / бренд `"Stepper"`, извлекает suffix из `HKMetadataKeySyncIdentifier` `"com.borisdev.Stepper.workout.<session.id>"` с fallback на `workout.uuid.uuidString`)
+    3. `otherExternalCalories` (Apple Watch и прочие внешние источники)
+  - `WorkoutSyncManager.reconciledStepperCalories`:
+    - при наличии полных канонических `stepperSessionIDs` (count == `stepperWorkoutCount`), непустых `healthKitStepperWorkoutIDs` и строгом отсутствии пересечений с `stepperSessionIDs`, `stepperHealthKitWorkoutUUIDs` и legacy `stepperWorkoutIDs` — суммирует `appGroup + hk` (чтобы смешанные local-only + HK тренировки не терялись);
+    - во всех остальных случаях (пересечение ID или legacy payload без `stepperSessionIDs`) — использует `max(appGroup, hk)` (строго **0** двойного счёта).
+  - **Wave I cache fix (`WorkoutSyncManager.swift`):** в `reconciledStepperCaloriesByDateKey` кешируются **только** положительные HK-калории (`healthKitStepperCalories`); при `isHealthKitEnabled == false` или `healthKitStepperCalories == 0` запись удаляется (удалённые в Stepper тренировки больше не «залипают»); скалярные `stepperCalories` и `todayStepperSteps` обновляются только при совпадении `date` с `referenceDate`.
+  - **Wave I steps fallback:** `computeDailyBurn` принимает опциональный `stepperFallbackSteps: Int? = nil`, а `effectiveStepsCount(...)` возвращает шаги Stepper из App Group при отключённом HealthKit.
+  - **Wave I UI copy (`ReusableComponents.swift`):** при `isHealthKitEnabled == false` и одновременном наличии `workoutTrackerAppGroupCalories > 0 && stepperCalories > 0` `syncStatusMessage` явно упоминает и Workout Tracker, и Stepper.
+- **WorkoutTracker (`fdb9bf9` на `develop`, ожидает merge в `main` + Wave I):**
+  - В `SisterAppsCatalog` добавлен Stepper (`stepper://`), в `WorkoutTracker/Info.plist` добавлена схема `"stepper"` в `LSApplicationQueriesSchemes`.
+  - В `WorkoutStore.swift` `sharedCalorieDateKey` явно задаёт `formatter.timeZone = .current`.
 
 ---
 
-## 3. Доказательство 0 двойного счёта (шаги, калории, тренировки)
+## 2. Архитектура интеграции `Stepper` (Live post-Wave H / Wave I)
 
-| Метрика | Источник истины | Механизм защиты от двойного счёта | Результат |
+```mermaid
+flowchart LR
+    subgraph Stepper["Stepper + StepperWidgetsExtension"]
+        WR["WorkoutRecorder\n(>=60s, >=70% overlap guard,\nper-type auth, 3 UUIDs)"]
+        HKM["HealthKitManager\n(1 HKHealthStore)"]
+        ESM["EcosystemSyncManager"]
+        W["StepperWidgetsExtension\n(Home / Lock / Control / Live Activity)"]
+    end
+
+    subgraph Bus["Shared Bus"]
+        HK["Apple HealthKit\n(brand='Stepper', SyncID)"]
+        AG_WT["group.com.borisdev.WorkoutTracker\nstepper_activity_yyyy-MM-dd"]
+        AG_FS["group.com.borisdev.FootStepper\nstepper_widget_snapshot_v1"]
+    end
+
+    subgraph Siblings["Sibling Apps (5A Integrated)"]
+        FT["FoodTracker (2e1d9de + Wave I)\n(stepperCalories + cache clear +\nID-safe reconcile + steps fallback)"]
+        WT["WorkoutTracker (fdb9bf9 + Wave I)\n(SisterAppsCatalog + stepper:// +\nexplicit timeZone.current)"]
+    end
+
+    WR --> HKM --> HK
+    HKM --> ESM
+    WR --> ESM
+    ESM -->|write ONLY stepper_*| AG_WT
+    ESM -->|write snapshot| AG_FS
+    AG_FS --> W
+    AG_WT -->|READ-ONLY| ESM
+    HK --> FT
+    AG_WT -->|READ-ONLY stepper_*| FT
+    HK --> WT
+```
+
+### 2.1 Жизненный цикл тренировки, overlap-guard и удаление по 3 UUID
+
+- `WorkoutRecorder`:
+  1. Общий `HKHealthStore` из `HealthKitManager`.
+  2. Расчёт MET-калорий по `.bodyMass` из HealthKit (fallback `75` кг).
+  3. **Guard `>= 60s`:** короткие сессии `< 60` сек не экспортируются в HealthKit.
+  4. **Overlap-guard `>= 70%`:** перед экспортом проверяются внешние `HKWorkout`, перекрывающие `>= 70%` интервала `[startedAt, endedAt]`. При совпадении (например, параллельная запись с Apple Watch или `WorkoutTracker`) экспорт в HK пропускается (`healthKitSyncSkippedReason = "overlapping_external_workout"`).
+  5. **Per-type auth & metadata:** `HKMetadataKeyWorkoutBrandName: "Stepper"`, `HKMetadataKeySyncIdentifier: "com.borisdev.Stepper.workout.\(session.id.uuidString)"`, `HKMetadataKeySyncVersion: 1`.
+  6. **Удаление по 3 UUID:** удаляются `healthKitWorkoutUUID`, `healthKitEnergySampleUUID`, `healthKitDistanceSampleUUID` (+ прикреплённый `HKWorkoutRoute`), пересчитывается `stepper_activity_yyyy-MM-dd`, удаляется `users/{uid}/stepper_workouts/{sessionID}` в Firestore.
+- **Очистка при выходе / удалении аккаунта (`clearStepperEcosystemState()`):** удаляет **только** ключи `stepper_*` в обоих App Groups; `workout_calories_*`, `water_liters_*`, `widget_data` никогда не затрагиваются.
+
+---
+
+## 3. Доказательство 0 двойного счёта
+
+| Метрика | Источник истины | Механизм защиты | Результат |
 |---|---|---|---|
-| **Шаги (`.stepCount`)** | Apple HealthKit | `Stepper`, `FoodTracker` и `WorkoutTracker` являются **READ-ONLY** потребителями `.stepCount`. `Stepper` никогда не пишет `.stepCount`. | **0** двойных шагов |
-| **Фоновые калории** | Apple HealthKit | `Stepper` **никогда** не пишет фоновые/шаговые `.activeEnergyBurned`. Запись идёт только внутри явной GPS-сессии (`>= 60s`). | **0** фантомных ккал |
-| **GPS-тренировки → `FoodTracker`** | Apple HealthKit + формула `max(...)` | `Stepper` **не пишет** `workout_calories_*`. Его `HKWorkout` (`com.borisdev.Stepper`) попадает в `otherExternalCalories`. `FoodTracker` считает `externalWorkouts = max(wtAppGroup, hkWT) + otherExternal`, затем `activeBurn = max(hkTotalActiveCals, local + externalWorkouts)`. | **0** двойных ккал |
-| **GPS + Apple Watch / `WorkoutTracker`** | Внешний `HKWorkout` | Overlap-дедупликация `>= 70%` блокирует вторую запись `HKWorkout`; `HKMetadataKeySyncIdentifier` гарантирует идемпотентность повторов. | **0** дубликатов тренировок |
-| **Удаление тренировки** | SwiftData + 3 UUID | Удаление `WorkoutSession` удаляет `HKWorkout`, `energySample`, `distanceSample` и пересчитывает `stepper_activity_yyyy-MM-dd`. | **0** «призрачных» ккал |
+| **Шаги (`.stepCount`)** | Apple HealthKit | Все 3 приложения — READ-ONLY потребители `.stepCount`; App Group fallback активен только когда HealthKit отключён. | **0** двойных шагов |
+| **Фоновые калории** | Apple HealthKit | `Stepper` никогда не пишет фоновые/шаговые `.activeEnergyBurned`. | **0** фантомных ккал |
+| **GPS-тренировки → `FoodTracker`** | HealthKit + App Group | `Stepper` не пишет `workout_calories_*`. В `FoodTracker` работает раздельная классификация `stepperCalories` + `reconciledStepperCalories` (`max(...)` при пересечении/legacy IDs). | **0** двойных ккал |
+| **Одновременная тренировка Watch/WT + Stepper** | Внешний `HKWorkout` | Overlap-guard `>= 70%` блокирует дубликат при записи в HK. *(Важно: учитывать при проверке `hasExternalWorkoutOverlap` prefix `com.borisdev.Stepper.` для будущего `StepperWatch`.)* | **0** дубликатов тренировок |
+| **Удаление тренировки** | SwiftData + 3 UUID + Wave I cache fix | Удаляются 3 HK UUID, пересчитывается `stepper_activity_*`, удаляется Firestore doc, а `FoodTracker` сбрасывает per-day HK-кэш при `0` / HK off. | **0** «призрачных» ккал |
 
 ---
 
-## 4. Изоляция общего Firebase (`serzhanovich-ecosystem-ce700`)
+## 4. Общий Firebase (`serzhanovich-ecosystem-ce700`)
 
-- **Запрещено:** деплоить текущий `docs/firestore.rules` целиком — он содержит `match /{document=**} { allow read, write: if false; }` и отключит `FoodTracker`, `WorkoutTracker`, `FitRPG` и `Yoga1`.
-- **Безопасное вливание:** добавить блок `match /workouts/{sessionId}` внутрь **master-файла** `firestore.rules` общего проекта (не трогая соседние правила) с проверкой схемы, типов и границ:
-  ```javascript
-  match /users/{userId}/workouts/{sessionId} {
-    allow read, delete: if request.auth != null && request.auth.uid == userId;
-    allow create: if request.auth != null
-                  && request.auth.uid == userId
-                  && request.resource.data.keys().hasAll(['id', 'startedAt', 'distanceMeters', 'elapsedSeconds'])
-                  && request.resource.data.distanceMeters is number
-                  && request.resource.data.distanceMeters >= 0
-                  && request.resource.data.elapsedSeconds is number
-                  && request.resource.data.elapsedSeconds >= 0;
-    allow update: if request.auth != null
-                  && request.auth.uid == userId
-                  && request.resource.data.id == resource.data.id
-                  && request.resource.data.startedAt == resource.data.startedAt;
-  }
-  ```
-- **Удаление аккаунта:** `AccountManager` должен явно предупреждать, что Firebase Auth UID общий для экосистемы, либо (для мягкого отключения только `Stepper`) удалять только `users/{uid}/workouts/*` и локальные `stepper_*`-данные, не стирая корневой документ `users/{uid}` с подколлекциями других приложений.
+### 4.1 Firestore Security Rules (master: `Yoga1/firebase/firestore.rules`)
 
----
+- `Stepper/firebase.json` намеренно содержит **только** `"functions"` (`codebase: "stepper"`) и **НЕ содержит `"firestore"`**.
+- Единый источник master-правил — `/Users/borisserzhanovich/projects/Yoga1/firebase/firestore.rules` (исключения `subcollection != 'stepper_workouts' && subcollection != 'stepper_ai_usage'` в wildcard `users/{userId}/{subcollection}/{document=**}` + валидаторы `isValidStepperWorkout`).
+- Коллекции Stepper:
+  - `users/{userId}/stepper_workouts/{sessionId}` — owner-only CRUD, строгий `UUID`, `activityRaw in ["walk", "run", "hike", "ride"]`, `encodedPolyline <= 65536`, неизменяемые `id` и `createdAt`.
+  - `users/{userId}/stepper_ai_usage/{dayKey}` — owner-only read (`^\d{4}-\d{2}-\d{2}$`), `allow write: if false;` (только Admin SDK Cloud Functions).
+- **Удаление данных:** `stepperDeleteUserData` удаляет **только** `users/{uid}/stepper_workouts/*` и `users/{uid}/stepper_ai_usage/*` батчами по `450`, никогда не трогает корневой `users/{uid}` или коллекции соседних приложений.
 
-## 5. Матрица изменений: 0 правок в соседях vs опциональные улучшения
+### 4.2 Cloud Functions (`functions/index.js`, codebase: `stepper`)
 
-| Направление | Работает сразу при `0` правках в `FoodTracker` / `WorkoutTracker`? | Опциональные правки (требуют отдельного аппрува) |
-|---|---|---|
-| GPS-тренировки и активные ккал `Stepper` → расход дня в `FoodTracker` | **Да** (через HK `otherExternalCalories`, `0` двойного счёта) | `FoodTracker` (`HealthKitManager.swift:453-508`, `ReusableComponents.swift:364-376`): подписать источник `"Stepper"` вместо `"Apple Watch Workouts"` |
-| Шаги во всех 3 приложениях | **Да** (общий HK read-only) | — |
-| Вес тела (`bodyMass`) из `FoodTracker`/`WorkoutTracker` → MET в `Stepper` | **Да** (через HK read) | — |
-| Калории зала (`workout_calories_*`), вода (`water_liters_*`), серия (`widget_data`) → read-only в `Stepper` | **Да** (через `group.com.borisdev.WorkoutTracker`) | — |
-| Fallback `Stepper → FoodTracker` без HealthKit | Нет (опционально) | `FoodTracker` (`WorkoutSyncManager.swift`): читать `stepper_activity_*` с дедупликацией по `stepperWorkoutIDs` |
-| Кросс-промо и deep-links `stepper://` | Нет (односторонне из `Stepper`) | Добавить `"stepper"` в `LSApplicationQueriesSchemes` (`FoodTracker/Info.plist:36-39`, `WorkoutTracker/Info.plist:114-117`) и плитку в `SisterAppsCatalog.swift:18-46` после выдачи App Store ID |
-| Облачный бэкап `Stepper` в Firestore | Нет (после SPM + правил) | Влить `match /users/{userId}/workouts/{sessionId}` в master `firestore.rules` проекта `serzhanovich-ecosystem-ce700` |
+- **`stepperAiProxy`** (v2 HTTPS, `us-central1`, `nodejs22`, `256MiB`, `60s`, `maxInstances: 10`, secret `OPENROUTER_API_KEY`):
+  - Проверка `X-Firebase-AppCheck` (`ALLOWED_APP_CHECK_APP_IDS`) и `Authorization: Bearer <ID token>` (`checkRevoked: true`).
+  - **Wave I hardening:** лимит raw request body **`<= 32 KB`** (`MAX_RAW_BODY_BYTES = 32 * 1024`) и отклонение неизвестных top-level ключей с HTTP `400` (`ALLOWED_TOP_LEVEL_KEYS = {messages, contextSummary, locale}`).
+  - **Wave I OpenRouter hardening:** удалена мёртвая модель `meta-llama/llama-3.3-70b-instruct:free`; цепочка: `google/gemma-4-31b-it:free`, `google/gemma-4-26b-a4b-it:free`, затем budget fallback `deepseek/deepseek-chat`, `google/gemini-2.5-flash-lite`.
+  - **Privacy invariant:** `provider: { data_collection: "deny" }` включён **ВСЕГДА** на каждом запросе и никогда не снимается на retry.
+- **`stepperDeleteUserData`** (v2 callable, `us-central1`, `enforceAppCheck: true`):
+  - **Wave I hardening:** добавлена проверка `ALLOWED_APP_CHECK_APP_IDS` (`verifyCallableAppCheckAppId`) с паритетом относительно `stepperAiProxy`.
+- Тесты: `cd functions && npm ci && node --test test_proxy.js` → **14/14 PASS**.
+
+### 4.3 Remote Config (namespaced `stepper_*`)
+
+- **Запрещено** использовать общий ключ `ai_proxy_url` — в проекте `serzhanovich-ecosystem-ce700` он уже занят `WorkoutTracker` (`vertexproxy-...`).
+- Аддитивные ключи для Stepper:
+  - `stepper_ai_coach_enabled` (`true`)
+  - `stepper_ai_daily_limit` (`20`)
+  - `stepper_ai_proxy_url` (`https://us-central1-serzhanovich-ecosystem-ce700.cloudfunctions.net/stepperAiProxy`)
+- Server-side kill-switch и переопределение моделей/лимита дополнительно управляются через Firestore `config/stepper_ai_settings` (кеш `60s`).

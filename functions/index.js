@@ -32,6 +32,8 @@ const DEFAULT_DAILY_LIMIT = 20;
 const MAX_MESSAGES = 12;
 const MAX_MESSAGE_CHARS = 1500;
 const MAX_CONTEXT_SUMMARY_CHARS = 1200;
+const MAX_RAW_BODY_BYTES = 32 * 1024;
+const ALLOWED_TOP_LEVEL_KEYS = new Set(["messages", "contextSummary", "locale"]);
 const ALLOWED_LOCALES = new Set(["en", "ru"]);
 const MAX_OUTPUT_TOKENS = 550;
 const PER_ATTEMPT_TIMEOUT_MS = 22_000;
@@ -43,7 +45,6 @@ const DELETE_BATCH_LIMIT = 450;
 const PRIMARY_FREE_MODELS = Object.freeze([
   "google/gemma-4-31b-it:free",
   "google/gemma-4-26b-a4b-it:free",
-  "meta-llama/llama-3.3-70b-instruct:free",
 ]);
 
 const BUDGET_FALLBACK_MODELS = Object.freeze([
@@ -168,9 +169,53 @@ function computeNextUtcMidnight(now = new Date()) {
   };
 }
 
+function assertRequestBodySize(req, maxBytes = MAX_RAW_BODY_BYTES) {
+  const contentLengthHeader = typeof req?.header === "function" ? req.header("Content-Length") : undefined;
+  if (contentLengthHeader !== undefined && contentLengthHeader !== null && String(contentLengthHeader).trim() !== "") {
+    const declaredLength = Number(contentLengthHeader);
+    if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+      throw new ValidationError(`Request body exceeds max size of ${maxBytes} bytes`);
+    }
+  }
+
+  let byteLength = 0;
+  if (req?.rawBody !== undefined && req?.rawBody !== null) {
+    if (Buffer.isBuffer(req.rawBody)) {
+      byteLength = req.rawBody.length;
+    } else if (req.rawBody instanceof Uint8Array) {
+      byteLength = req.rawBody.byteLength;
+    } else {
+      byteLength = Buffer.byteLength(String(req.rawBody), "utf8");
+    }
+  } else if (req?.body !== undefined && req?.body !== null) {
+    if (Buffer.isBuffer(req.body)) {
+      byteLength = req.body.length;
+    } else if (typeof req.body === "string") {
+      byteLength = Buffer.byteLength(req.body, "utf8");
+    } else {
+      let serialized;
+      try {
+        serialized = JSON.stringify(req.body);
+      } catch {
+        throw new ValidationError("Request body must be valid JSON");
+      }
+      byteLength = Buffer.byteLength(serialized || "", "utf8");
+    }
+  }
+
+  if (byteLength > maxBytes) {
+    throw new ValidationError(`Request body exceeds max size of ${maxBytes} bytes`);
+  }
+}
+
 function validateStepperAiBody(body) {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     throw new ValidationError("Request body must be a JSON object");
+  }
+
+  const unknownKeys = Object.keys(body).filter((key) => !ALLOWED_TOP_LEVEL_KEYS.has(key));
+  if (unknownKeys.length > 0) {
+    throw new ValidationError(`Unexpected request field(s): ${unknownKeys.sort().join(", ")}`);
   }
 
   if (!Array.isArray(body.messages) || body.messages.length === 0) {
@@ -279,17 +324,10 @@ function buildSystemPrompt(locale = "en", contextSummary = null) {
   ].join("\n");
 }
 
-function shouldRetryFreeModelWithoutDataPolicy(
-  status,
-  errText,
-  model,
-  { hasContextSummary = false } = {}
-) {
-  if (hasContextSummary) return false;
-  if (!isFreeModelId(model)) return false;
-  if (status !== 400 && status !== 404) return false;
-  const raw = String(errText || "");
-  return /data[_\s-]?policy|data[_\s-]?collection|no endpoints found/i.test(raw);
+function shouldRetryFreeModelWithoutDataPolicy() {
+  // Never strip `provider.data_collection: "deny"` on any model (free or paid).
+  // Policy-incompatible `:free` models fall through cleanly to the next model in the chain.
+  return false;
 }
 
 function buildOpenRouterPayload({
@@ -297,27 +335,19 @@ function buildOpenRouterPayload({
   contextSummary,
   locale,
   model,
-  allowFreeDataCollectionFallback = false,
 }) {
-  const payload = {
+  return {
     model,
     stream: true,
     max_tokens: MAX_OUTPUT_TOKENS,
     temperature: 0.5,
+    // Always enforce zero data collection across every model and request.
+    provider: { data_collection: "deny" },
     messages: [
       { role: "system", content: buildSystemPrompt(locale, contextSummary) },
       ...messages,
     ],
   };
-  // Always enforce zero data collection on paid models and whenever the user opted in
-  // to share an activity summary (`contextSummary`). On `:free` models without
-  // `contextSummary`, enforce it by default and only omit on an explicit retry if
-  // OpenRouter rejects `:free` due to provider data-policy availability.
-  const canOmitDataPolicy = !contextSummary && isFreeModelId(model) && allowFreeDataCollectionFallback;
-  if (!canOmitDataPolicy) {
-    payload.provider = { data_collection: "deny" };
-  }
-  return payload;
 }
 
 function openRouterHeaders(apiKey) {
@@ -391,6 +421,14 @@ function finishSseResponse(res, { yielded = true, emittedDone = false } = {}) {
     res.write("data: [DONE]\n\n");
   }
   res.end();
+}
+
+function verifyCallableAppCheckAppId(app, allowedAppIds = ALLOWED_APP_CHECK_APP_IDS) {
+  const appId = String(app?.appId || app?.token?.app_id || app?.token?.appId || "").trim();
+  if (!appId || (allowedAppIds.size > 0 && !allowedAppIds.has(appId))) {
+    throw new HttpsError("permission-denied", "Invalid App Check app.");
+  }
+  return true;
 }
 
 async function verifyAppCheck(
@@ -640,7 +678,6 @@ async function streamFromOpenRouter({
       if (remainingMs < 3_000) break;
 
       const attemptTimeout = Math.min(perAttemptTimeoutMs, remainingMs);
-      let allowFreeDataCollectionFallback = false;
 
       for (const apiKey of keys) {
         if (yielded || clientDisconnected) break;
@@ -648,65 +685,47 @@ async function streamFromOpenRouter({
         if (keyRemainingMs < 2_000) break;
 
         let shouldStopKeys = false;
-        for (let policyAttempt = 0; policyAttempt < 2; policyAttempt++) {
-          if (yielded || clientDisconnected) break;
-          const payload = buildOpenRouterPayload({
-            messages,
-            contextSummary,
-            locale,
-            model,
-            allowFreeDataCollectionFallback,
+        const payload = buildOpenRouterPayload({
+          messages,
+          contextSummary,
+          locale,
+          model,
+        });
+        const controller = new AbortController();
+        activeController = controller;
+        const timeoutMs = Math.max(1, Math.min(attemptTimeout, deadlineAt - nowFn()));
+        const timeoutHandle = setTimeout(() => {
+          controller.abort(new Error(`OpenRouter timeout on ${model}`));
+        }, timeoutMs);
+        if (typeof timeoutHandle.unref === "function") {
+          timeoutHandle.unref();
+        }
+
+        try {
+          const resp = await fetchImpl(OPENROUTER_URL, {
+            method: "POST",
+            headers: openRouterHeaders(apiKey),
+            body: JSON.stringify(payload),
+            signal: controller.signal,
           });
-          const controller = new AbortController();
-          activeController = controller;
-          const timeoutMs = Math.max(1, Math.min(attemptTimeout, deadlineAt - nowFn()));
-          const timeoutHandle = setTimeout(() => {
-            controller.abort(new Error(`OpenRouter timeout on ${model}`));
-          }, timeoutMs);
-          if (typeof timeoutHandle.unref === "function") {
-            timeoutHandle.unref();
-          }
 
-          let shouldRetryPolicy = false;
+          if (clientDisconnected) break;
 
-          try {
-            const resp = await fetchImpl(OPENROUTER_URL, {
-              method: "POST",
-              headers: openRouterHeaders(apiKey),
-              body: JSON.stringify(payload),
-              signal: controller.signal,
-            });
-
-            if (clientDisconnected) break;
-
-            if (!resp.ok || !resp.body) {
-              const errText = typeof resp.text === "function" ? await resp.text() : "";
-              lastError = new Error(`OpenRouter ${resp.status} on ${model}`);
-              console.warn(
-                JSON.stringify({
-                  event: "stepper_openrouter_upstream_failure",
-                  model,
-                  status: resp.status,
-                  freeModel: isFreeModelId(model),
-                })
-              );
-              if (
-                !allowFreeDataCollectionFallback &&
-                shouldRetryFreeModelWithoutDataPolicy(resp.status, errText, model, {
-                  hasContextSummary: Boolean(contextSummary),
-                })
-              ) {
-                allowFreeDataCollectionFallback = true;
-                shouldRetryPolicy = true;
-                continue;
-              }
-              if (!shouldTryNextKeyForError(resp.status, errText)) {
-                shouldStopKeys = true;
-                break;
-              }
-              break;
+          if (!resp.ok || !resp.body) {
+            const errText = typeof resp.text === "function" ? await resp.text() : "";
+            lastError = new Error(`OpenRouter ${resp.status} on ${model}`);
+            console.warn(
+              JSON.stringify({
+                event: "stepper_openrouter_upstream_failure",
+                model,
+                status: resp.status,
+                freeModel: isFreeModelId(model),
+              })
+            );
+            if (!shouldTryNextKeyForError(resp.status, errText)) {
+              shouldStopKeys = true;
             }
-
+          } else {
             const reader = resp.body.getReader();
             activeReader = reader;
             const decoder = new TextDecoder();
@@ -729,33 +748,24 @@ async function streamFromOpenRouter({
               }
             }
 
-            if (clientDisconnected) break;
-
-            if (!yielded) {
+            if (!clientDisconnected && !yielded) {
               lastError = new Error(`Empty stream response from ${model}`);
               shouldStopKeys = true;
-              break;
             }
-            break;
-          } catch (err) {
-            if (clientDisconnected) break;
-            lastError = err;
-            if (yielded) {
-              throw err;
-            }
-            shouldStopKeys = true;
-            break;
-          } finally {
-            clearTimeout(timeoutHandle);
-            if (activeController === controller) {
-              activeController = null;
-            }
-            activeReader = null;
           }
-
-          if (!shouldRetryPolicy) {
-            break;
+        } catch (err) {
+          if (clientDisconnected) break;
+          lastError = err;
+          if (yielded) {
+            throw err;
           }
+          shouldStopKeys = true;
+        } finally {
+          clearTimeout(timeoutHandle);
+          if (activeController === controller) {
+            activeController = null;
+          }
+          activeReader = null;
         }
 
         if (shouldStopKeys || clientDisconnected) {
@@ -850,6 +860,7 @@ exports.stepperAiProxy = onRequest(
 
     let validated;
     try {
+      assertRequestBodySize(req);
       validated = validateStepperAiBody(req.body);
     } catch (err) {
       res.status(400).json({ error: "invalid_request", message: err.message });
@@ -940,6 +951,7 @@ exports.stepperDeleteUserData = onCall(
     maxInstances: 10,
   },
   async (request) => {
+    verifyCallableAppCheckAppId(request.app);
     const uid = request.auth?.uid;
     if (!uid) {
       throw new HttpsError("unauthenticated", "Authentication required to delete Stepper data.");
@@ -961,6 +973,9 @@ module.exports._test = {
   MAX_MESSAGES,
   MAX_MESSAGE_CHARS,
   MAX_CONTEXT_SUMMARY_CHARS,
+  MAX_RAW_BODY_BYTES,
+  ALLOWED_TOP_LEVEL_KEYS,
+  ALLOWED_APP_CHECK_APP_IDS,
   MAX_OUTPUT_TOKENS,
   PRIMARY_FREE_MODELS,
   BUDGET_FALLBACK_MODELS,
@@ -974,6 +989,7 @@ module.exports._test = {
   shouldYieldFreeSlotToBudgetFallback,
   formatUtcDayKey,
   computeNextUtcMidnight,
+  assertRequestBodySize,
   validateStepperAiBody,
   buildSystemPrompt,
   buildOpenRouterPayload,
@@ -982,6 +998,7 @@ module.exports._test = {
   formatSseDataFrame,
   beginSseResponse,
   finishSseResponse,
+  verifyCallableAppCheckAppId,
   verifyAppCheck,
   verifyFirebaseUser,
   resolveModelChain,

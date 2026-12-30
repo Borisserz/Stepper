@@ -359,12 +359,18 @@ test("buildSystemPrompt enforces Apple 1.4.1 non-medical guardrails and isolates
   assert.equal(redactedMatches.length, 2, "must redact case/whitespace variants of tag");
 });
 
-test("OpenRouter model chain starts with :free primary and falls back to deepseek/deepseek-chat", async () => {
+test("OpenRouter model chain excludes dead llama-3.3-70b-instruct:free, starts with :free primary, and falls back to budget models", async () => {
   assert.ok(t.PRIMARY_FREE_MODELS.length >= 1);
+  assert.equal(
+    t.DEFAULT_MODEL_CHAIN.includes("meta-llama/llama-3.3-70b-instruct:free"),
+    false,
+    "dead llama-3.3-70b-instruct:free must be removed from default model chain"
+  );
   for (const model of t.PRIMARY_FREE_MODELS) {
     assert.equal(t.isFreeModelId(model), true, `${model} must be a :free model`);
   }
   assert.ok(t.BUDGET_FALLBACK_MODELS.includes("deepseek/deepseek-chat"));
+  assert.ok(t.BUDGET_FALLBACK_MODELS.includes("google/gemini-2.5-flash-lite"));
   assert.deepEqual(t.DEFAULT_MODEL_CHAIN, [
     ...t.PRIMARY_FREE_MODELS,
     ...t.BUDGET_FALLBACK_MODELS,
@@ -592,14 +598,14 @@ test("streamFromOpenRouter aborts upstream fetch and cancels reader on client di
   assert.equal(res.listenerCount("close"), 0, "close listener must be cleaned up");
 });
 
-test("streamFromOpenRouter sends data_collection deny by default and falls back safely on :free data-policy rejection", async () => {
+test("streamFromOpenRouter ALWAYS enforces data_collection deny and never strips it on retry", async () => {
   const attempts = [];
   const res = createMockResponse();
 
   const mockFetch = async (_url, opts) => {
     const body = JSON.parse(opts.body);
     attempts.push({ model: body.model, provider: body.provider });
-    if (body.model.endsWith(":free") && body.provider?.data_collection === "deny") {
+    if (body.model.endsWith(":free")) {
       return {
         ok: false,
         status: 404,
@@ -623,17 +629,34 @@ test("streamFromOpenRouter sends data_collection deny by default and falls back 
     messages: [{ role: "user", content: "Warmup?" }],
     contextSummary: null,
     locale: "en",
-    modelChain: ["google/gemma-4-31b-it:free", "deepseek/deepseek-chat"],
+    modelChain: [
+      "google/gemma-4-31b-it:free",
+      "google/gemma-4-26b-a4b-it:free",
+      "deepseek/deepseek-chat",
+    ],
     res,
     fetchImpl: mockFetch,
   });
 
   assert.equal(result.yielded, true);
-  assert.equal(result.model, "google/gemma-4-31b-it:free");
+  assert.equal(result.model, "deepseek/deepseek-chat");
   assert.deepEqual(attempts, [
     { model: "google/gemma-4-31b-it:free", provider: { data_collection: "deny" } },
-    { model: "google/gemma-4-31b-it:free", provider: undefined },
+    { model: "google/gemma-4-26b-a4b-it:free", provider: { data_collection: "deny" } },
+    { model: "deepseek/deepseek-chat", provider: { data_collection: "deny" } },
   ]);
+
+  assert.deepEqual(
+    t.buildOpenRouterPayload({
+      messages: [{ role: "user", content: "Hi" }],
+      contextSummary: null,
+      locale: "en",
+      model: "google/gemma-4-31b-it:free",
+      allowFreeDataCollectionFallback: true,
+    }).provider,
+    { data_collection: "deny" },
+    "buildOpenRouterPayload must ignore any attempt to disable data_collection deny"
+  );
 
   assert.equal(
     t.shouldRetryFreeModelWithoutDataPolicy(
@@ -649,10 +672,98 @@ test("streamFromOpenRouter sends data_collection deny by default and falls back 
       404,
       "No endpoints found matching your data policy",
       "google/gemma-4-31b-it:free",
+      { hasContextSummary: false }
+    ),
+    false,
+    "free models must never drop data_collection deny even without contextSummary"
+  );
+  assert.equal(
+    t.shouldRetryFreeModelWithoutDataPolicy(
+      404,
+      "No endpoints found matching your data policy",
+      "google/gemma-4-31b-it:free",
       { hasContextSummary: true }
     ),
     false,
     "free models must never drop data_collection deny when activity contextSummary is present"
+  );
+});
+
+test("assertRequestBodySize enforces 32 KB cap and validateStepperAiBody rejects unknown top-level keys", () => {
+  assert.equal(t.MAX_RAW_BODY_BYTES, 32 * 1024);
+
+  const smallReq = {
+    rawBody: Buffer.alloc(1024, 0x61),
+    header: () => "1024",
+  };
+  assert.doesNotThrow(() => t.assertRequestBodySize(smallReq));
+
+  const exactLimitReq = {
+    rawBody: Buffer.alloc(32 * 1024, 0x61),
+    header: () => String(32 * 1024),
+  };
+  assert.doesNotThrow(() => t.assertRequestBodySize(exactLimitReq));
+
+  const oversizedRawReq = {
+    rawBody: Buffer.alloc(32 * 1024 + 1, 0x61),
+    header: () => undefined,
+  };
+  assert.throws(() => t.assertRequestBodySize(oversizedRawReq), /exceeds max size of 32768 bytes/);
+
+  const oversizedHeaderReq = {
+    rawBody: Buffer.alloc(16, 0x61),
+    header: (name) => (String(name).toLowerCase() === "content-length" ? String(40_000) : undefined),
+  };
+  assert.throws(() => t.assertRequestBodySize(oversizedHeaderReq), /exceeds max size of 32768 bytes/);
+
+  const oversizedJsonBodyReq = {
+    body: { messages: [{ role: "user", content: "x".repeat(33_000) }] },
+    header: () => undefined,
+  };
+  assert.throws(() => t.assertRequestBodySize(oversizedJsonBodyReq), /exceeds max size of 32768 bytes/);
+
+  assert.throws(
+    () =>
+      t.validateStepperAiBody({
+        messages: [{ role: "user", content: "hello" }],
+        model: "openai/gpt-5",
+      }),
+    /Unexpected request field\(s\): model/
+  );
+  assert.throws(
+    () =>
+      t.validateStepperAiBody({
+        messages: [{ role: "user", content: "hello" }],
+        provider: { data_collection: "allow" },
+        temperature: 2,
+      }),
+    /Unexpected request field\(s\): provider, temperature/
+  );
+});
+
+test("verifyCallableAppCheckAppId enforces ALLOWED_APP_CHECK_APP_IDS parity on stepperDeleteUserData", () => {
+  const allowed = new Set(["1:667537183554:ios:9b4de022c499d2bc786edb"]);
+
+  assert.equal(
+    t.verifyCallableAppCheckAppId({ appId: "1:667537183554:ios:9b4de022c499d2bc786edb" }, allowed),
+    true
+  );
+  assert.equal(
+    t.verifyCallableAppCheckAppId({ token: { app_id: "1:667537183554:ios:9b4de022c499d2bc786edb" } }, allowed),
+    true
+  );
+
+  assert.throws(
+    () => t.verifyCallableAppCheckAppId(undefined, allowed),
+    (err) => err.code === "permission-denied"
+  );
+  assert.throws(
+    () => t.verifyCallableAppCheckAppId({ appId: "1:667537183554:ios:wrong-app-id" }, allowed),
+    (err) => err.code === "permission-denied"
+  );
+  assert.throws(
+    () => t.verifyCallableAppCheckAppId({ appId: "   " }, allowed),
+    (err) => err.code === "permission-denied"
   );
 });
 
