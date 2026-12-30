@@ -155,6 +155,7 @@ nonisolated struct GetTodayStepsIntent: AppIntent {
 
 // MARK: - Live Activity Interactive Pause / Resume Intent
 
+#if !os(watchOS)
 nonisolated struct TogglePauseWorkoutIntent: LiveActivityIntent {
     static var title: LocalizedStringResource {
         LocalizedStringResource("intent.togglePause.title", defaultValue: "Pause or Resume Workout")
@@ -176,6 +177,7 @@ nonisolated struct TogglePauseWorkoutIntent: LiveActivityIntent {
         return .result()
     }
 }
+#endif
 
 // MARK: - Control Center Launch Intent
 

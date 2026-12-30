@@ -7,6 +7,8 @@ included:
   - Stepper
   - StepperShared
   - StepperWidgetsExtension
+  - StepperWatch
+  - StepperWatchWidgetsExtension
   - StepperTests
 
 excluded:
@@ -15,6 +17,11 @@ excluded:
   - Stepper/Localizable.xcstrings
   - StepperWidgetsExtension/PrivacyInfo.xcprivacy
   - StepperWidgetsExtension/Localizable.xcstrings
+  - StepperWatch/Assets.xcassets
+  - StepperWatch/PrivacyInfo.xcprivacy
+  - StepperWatch/Localizable.xcstrings
+  - StepperWatchWidgetsExtension/PrivacyInfo.xcprivacy
+  - StepperWatchWidgetsExtension/Localizable.xcstrings
   - Stepper.xcodeproj
   - scripts
   - docs

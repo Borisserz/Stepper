@@ -1,9 +1,9 @@
 //
 //  StepperWatchComplications.swift
-//  StepperWatch
+//  StepperWatchWidgetsExtension
 //
 //  WidgetKit watch face complications (`.accessoryCircular`, `.accessoryRectangular`,
-//  `.accessoryCorner`, `.accessoryInline`) backed by `StepperWidgetSnapshot`.
+//  `.accessoryCorner`, `.accessoryInline`) + Smart Stack 7-day trend widget.
 //
 
 import SwiftUI
@@ -47,8 +47,6 @@ struct StepperWatchComplicationView: View {
     @Environment(\.locale) private var locale
     let entry: WatchStepsEntry
 
-    private let accent = Color(red: 1.0, green: 0.37, blue: 0.25)
-
     var body: some View {
         switch family {
         case .accessoryCircular:
@@ -61,7 +59,7 @@ struct StepperWatchComplicationView: View {
                     .minimumScaleFactor(0.55)
             }
             .gaugeStyle(.accessoryCircularCapacity)
-            .tint(accent)
+            .tint(WatchPalette.coral)
 
         case .accessoryCorner:
             Text(entry.snapshot.compactStepsLabel(locale: locale))
@@ -71,21 +69,21 @@ struct StepperWatchComplicationView: View {
                     Gauge(value: entry.snapshot.progress) {
                         Text("watch.complication.steps")
                     }
-                    .tint(accent)
+                    .tint(WatchPalette.coral)
                 }
 
         case .accessoryRectangular:
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 4) {
                     Image(systemName: "figure.walk")
-                        .foregroundStyle(accent)
+                        .foregroundStyle(WatchPalette.coral)
                     Text("watch.complication.stepsCount \(entry.snapshot.todaySteps)")
                         .font(.headline.monospacedDigit())
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
                 }
                 ProgressView(value: entry.snapshot.progress)
-                    .tint(accent)
+                    .tint(WatchPalette.coral)
                 if entry.snapshot.streakDays > 0 {
                     Text("watch.complication.progressStreak \(entry.snapshot.completionPercent) \(entry.snapshot.streakDays)")
                         .font(.caption2)
@@ -116,6 +114,54 @@ struct StepperWatchComplicationView: View {
     }
 }
 
+struct StepperWatchSmartStackView: View {
+    let entry: WatchStepsEntry
+
+    private var peakSteps: Int {
+        max(entry.snapshot.stepGoal, entry.snapshot.last7Days.map(\.steps).max() ?? 1)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 5) {
+                Image(systemName: "figure.walk")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(WatchPalette.coral)
+                Text("watch.complication.stepsCount \(entry.snapshot.todaySteps)")
+                    .font(.subheadline.weight(.bold).monospacedDigit())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                Spacer(minLength: 2)
+                Text("\(entry.snapshot.completionPercent)%")
+                    .font(.caption2.weight(.bold).monospacedDigit())
+                    .foregroundStyle(WatchPalette.coral)
+            }
+
+            HStack(alignment: .bottom, spacing: 3) {
+                ForEach(Array(entry.snapshot.last7Days.enumerated()), id: \.offset) { index, point in
+                    let height = max(4, 20 * min(1.0, Double(point.steps) / Double(peakSteps)))
+                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                        .fill(
+                            point.steps >= entry.snapshot.stepGoal
+                                ? WatchPalette.emerald
+                                : (index == entry.snapshot.last7Days.count - 1 ? WatchPalette.coral : WatchPalette.coral.opacity(0.6))
+                        )
+                        .frame(height: height)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .frame(height: 22, alignment: .bottom)
+
+            if entry.snapshot.streakDays > 0 {
+                Text("watch.complication.progressStreak \(entry.snapshot.completionPercent) \(entry.snapshot.streakDays)")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+    }
+}
+
 struct StepperWatchStepsComplication: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(
@@ -133,5 +179,20 @@ struct StepperWatchStepsComplication: Widget {
             .accessoryRectangular,
             .accessoryInline
         ])
+    }
+}
+
+struct StepperWatchSmartStackWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(
+            kind: "StepperWatchSmartStack",
+            provider: WatchStepsTimelineProvider()
+        ) { entry in
+            StepperWatchSmartStackView(entry: entry)
+                .containerBackground(.fill.tertiary, for: .widget)
+        }
+        .configurationDisplayName(Text("watch.smartStack.displayName"))
+        .description(Text("watch.smartStack.description"))
+        .supportedFamilies([.accessoryRectangular])
     }
 }

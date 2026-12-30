@@ -36,6 +36,7 @@ enum DebugLaunchRoute: String, CaseIterable, Identifiable {
     case bodyMetrics = "body-metrics"
     case legalPrivacy = "legal-privacy"
     case recovery
+    case watchPreview = "watch-preview"
 
     var id: String { rawValue }
 
@@ -82,6 +83,15 @@ final class AppRouter {
 
     static let debugSeedDataEnabled: Bool = {
         ProcessInfo.processInfo.arguments.contains("-stepperDebugSeedData")
+    }()
+
+    static let debugWatchScreen: String = {
+        let args = ProcessInfo.processInfo.arguments
+        guard let idx = args.firstIndex(of: "-stepperWatchScreen"),
+              args.indices.contains(idx + 1) else {
+            return "today"
+        }
+        return args[idx + 1]
     }()
     #endif
 

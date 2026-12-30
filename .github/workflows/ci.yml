@@ -55,18 +55,23 @@ jobs:
             StepperWidgetsExtension/PrivacyInfo.xcprivacy \
             StepperWatch/Info.plist \
             StepperWatch/StepperWatch.entitlements \
-            StepperWatch/PrivacyInfo.xcprivacy
+            StepperWatch/PrivacyInfo.xcprivacy \
+            StepperWatchWidgetsExtension/Info.plist \
+            StepperWatchWidgetsExtension/StepperWatchWidgets.entitlements \
+            StepperWatchWidgetsExtension/PrivacyInfo.xcprivacy \
+            Stepper.xcodeproj/project.pbxproj
 
       - name: Validate String Catalogs and firebase.json (zero firestore key)
         run: |
           jq empty Stepper/Localizable.xcstrings
           jq empty StepperWidgetsExtension/Localizable.xcstrings
           jq empty StepperWatch/Localizable.xcstrings
+          jq empty StepperWatchWidgetsExtension/Localizable.xcstrings
           jq empty Stepper/InfoPlist.xcstrings
           jq empty Stepper/AppShortcuts.xcstrings
           jq empty firebase.json
           jq -e 'has("firestore") | not' firebase.json > /dev/null
-          echo "All 5 String Catalogs and firebase.json validated cleanly."
+          echo "All 6 String Catalogs and firebase.json validated cleanly."
 
       - name: Validate AppIcon assets
         run: |
@@ -131,21 +136,22 @@ jobs:
           echo "destination=$DEST" >> "$GITHUB_OUTPUT"
           echo "Using destination: $DEST"
 
-      - name: Run StepperTests (Swift 6 Strict Concurrency, no signing)
+      - name: Build StepperWatch + Complications (watchOS Swift 6)
         run: |
-          set -o pipefail
-          xcodebuild test \
+          xcodebuild build \
             -project Stepper.xcodeproj \
-            -scheme Stepper \
+            -scheme StepperWatch \
             -configuration Debug \
-            -destination "${{ steps.dest.outputs.destination }}" \
-            -only-testing:StepperTests \
-            -skipPackagePluginValidation \
-            -skipMacroValidation \
+            -destination 'generic/platform=watchOS' \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            DEVELOPMENT_TEAM="" 2>&1 | tee xcodebuild-test.log
+            DEVELOPMENT_TEAM=""
+
+      - name: Run StepperTests (Swift 6 Strict Concurrency, no signing)
+        run: |
+          set -o pipefail
+          ./scripts/test-ios-sim.sh "${{ steps.dest.outputs.destination }}" 2>&1 | tee xcodebuild-test.log
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
             echo "::group::Failure excerpt"

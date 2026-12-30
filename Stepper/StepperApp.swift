@@ -328,7 +328,7 @@ private struct MainTabsView: View {
                 title: "Evening Walk",
                 isInProgress: true
             )
-        case .history, .personalHub, .coach, .calendar, .dayDetail, .expeditions, .widgets, .bodyMetrics, .legalPrivacy:
+        case .history, .personalHub, .coach, .calendar, .dayDetail, .expeditions, .widgets, .bodyMetrics, .legalPrivacy, .watchPreview:
             debugSheet = route
         default:
             break
@@ -369,6 +369,8 @@ private struct MainTabsView: View {
             BodyMetricsEditorSheet()
         case .legalPrivacy:
             LegalSheet(kind: .privacy)
+        case .watchPreview:
+            WatchShowcasePreviewView(initialScreen: AppRouter.debugWatchScreen)
         default:
             EmptyView()
         }

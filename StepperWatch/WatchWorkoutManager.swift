@@ -3,8 +3,9 @@
 //  StepperWatch
 //
 //  Independent watchOS workout engine backed by `HKWorkoutSession` +
-//  `HKLiveWorkoutBuilder`, WatchConnectivity broadcast for Watch-priority dedup,
-//  and live heart rate / distance / active energy telemetry.
+//  `HKLiveWorkoutBuilder`, standalone Watch HealthKit daily step queries,
+//  split/lap tracking, Water Lock, step goal sync, and WatchConnectivity
+//  Watch-priority deduplication.
 //
 
 import Foundation
@@ -30,12 +31,23 @@ final class WatchWorkoutManager: NSObject {
     private(set) var activeWorkoutID: UUID?
     private(set) var startedAt: Date?
     private(set) var heartRateBPM: Double = 0
+    private(set) var averageHeartRateBPM: Double = 0
     private(set) var activeCaloriesKcal: Double = 0
     private(set) var distanceMeters: Double = 0
+    private(set) var workoutSteps: Int = 0
     private(set) var elapsedSeconds: TimeInterval = 0
+    private(set) var splits: [WatchWorkoutSplit] = []
+    private(set) var lastSplitToast: WatchWorkoutSplit?
+    private(set) var lastCompletedSummary: WatchWorkoutSummary?
+    private(set) var isWaterLocked: Bool = false
+
     private(set) var isPhoneReachable: Bool = false
     private(set) var todaySteps: Int = 0
     private(set) var stepGoal: Int = 10_000
+    private(set) var todayDistanceMeters: Double = 0
+    private(set) var todayActiveCalories: Int = 0
+    private(set) var streakDays: Int = 0
+    private(set) var last7Days: [StepperWidgetSnapshot.DailyStepPoint] = []
     private(set) var distanceUnitRaw: String = "kilometres"
     var lastError: String?
 
@@ -43,11 +55,44 @@ final class WatchWorkoutManager: NSObject {
         distanceUnitRaw == "miles"
     }
 
+    var displayState: WatchDisplayState {
+        let mode: WatchDisplayState.Mode = {
+            switch workoutState {
+            case .idle: return .idle
+            case .running: return .running
+            case .paused: return .paused
+            }
+        }()
+        return WatchDisplayState(
+            mode: mode,
+            todaySteps: todaySteps,
+            stepGoal: stepGoal,
+            todayDistanceMeters: todayDistanceMeters,
+            todayActiveCalories: todayActiveCalories,
+            streakDays: streakDays,
+            last7Days: last7Days,
+            isMiles: isMiles,
+            isPhoneReachable: isPhoneReachable,
+            selectedActivity: selectedActivity,
+            elapsedSeconds: elapsedSeconds,
+            distanceMeters: distanceMeters,
+            activeCaloriesKcal: activeCaloriesKcal,
+            heartRateBPM: heartRateBPM,
+            workoutSteps: workoutSteps,
+            splits: splits,
+            lastSplitToast: lastSplitToast,
+            isWaterLocked: isWaterLocked
+        )
+    }
+
     @ObservationIgnored private let healthStore = HKHealthStore()
     @ObservationIgnored private var session: HKWorkoutSession?
     @ObservationIgnored private var builder: HKLiveWorkoutBuilder?
     @ObservationIgnored private var wcSession: WCSession?
     @ObservationIgnored private var elapsedTimer: Timer?
+    @ObservationIgnored private var splitToastTask: Task<Void, Never>?
+    @ObservationIgnored private var hrSampleSum: Double = 0
+    @ObservationIgnored private var hrSampleCount: Int = 0
 
     override init() {
         super.init()
@@ -55,7 +100,7 @@ final class WatchWorkoutManager: NSObject {
         activateConnectivity()
     }
 
-    // MARK: - Authorization
+    // MARK: - Authorization & Standalone Daily Health Refresh
 
     func requestHealthAuthorization() async {
         guard HKHealthStore.isHealthDataAvailable() else {
@@ -88,9 +133,40 @@ final class WatchWorkoutManager: NSObject {
 
         do {
             try await healthStore.requestAuthorization(toShare: shareTypes, read: readTypes)
+            await refreshTodayHealthMetrics()
         } catch {
             lastError = error.localizedDescription
         }
+    }
+
+    func refreshTodayHealthMetrics() async {
+        guard HKHealthStore.isHealthDataAvailable() else { return }
+        let now = Date()
+        let cal = Calendar.current
+        let startOfToday = cal.startOfDay(for: now)
+
+        async let stepsOpt = fetchCumulativeSum(.stepCount, unit: .count(), start: startOfToday, end: now)
+        async let kcalOpt = fetchCumulativeSum(.activeEnergyBurned, unit: .kilocalorie(), start: startOfToday, end: now)
+        async let distOpt = fetchCumulativeSum(.distanceWalkingRunning, unit: .meter(), start: startOfToday, end: now)
+        async let weekPoints = fetchLast7DaysSteps(endingAt: now)
+
+        let (hkSteps, hkKcal, hkDist, hkWeek) = await (stepsOpt, kcalOpt, distOpt, weekPoints)
+
+        if let hkSteps {
+            todaySteps = max(todaySteps, Int(hkSteps.rounded()))
+        }
+        if let hkKcal {
+            todayActiveCalories = max(todayActiveCalories, Int(hkKcal.rounded()))
+        }
+        if let hkDist {
+            todayDistanceMeters = max(todayDistanceMeters, hkDist)
+        }
+        if !hkWeek.isEmpty {
+            last7Days = hkWeek
+            streakDays = computeStreak(from: hkWeek, goal: stepGoal)
+        }
+        persistCurrentSnapshot(updatedAt: now)
+        reloadComplications()
     }
 
     // MARK: - Workout Lifecycle
@@ -128,9 +204,16 @@ final class WatchWorkoutManager: NSObject {
             activeWorkoutID = workoutID
             startedAt = now
             heartRateBPM = 0
+            averageHeartRateBPM = 0
+            hrSampleSum = 0
+            hrSampleCount = 0
             activeCaloriesKcal = 0
             distanceMeters = 0
+            workoutSteps = 0
             elapsedSeconds = 0
+            splits = []
+            lastSplitToast = nil
+            isWaterLocked = false
             lastError = nil
 
             newSession.startActivity(with: now)
@@ -162,34 +245,95 @@ final class WatchWorkoutManager: NSObject {
         }
     }
 
+    func recordSplit() {
+        guard workoutState == .running || workoutState == .paused else { return }
+        let prevElapsed = splits.last?.elapsedSeconds ?? 0
+        let prevDistance = splits.last?.distanceMeters ?? 0
+        let splitDuration = max(0, elapsedSeconds - prevElapsed)
+        let splitDistance = max(0, distanceMeters - prevDistance)
+        let split = WatchWorkoutSplit(
+            index: splits.count + 1,
+            elapsedSeconds: elapsedSeconds,
+            splitDurationSeconds: splitDuration,
+            distanceMeters: distanceMeters,
+            splitDistanceMeters: splitDistance
+        )
+        splits.append(split)
+        lastSplitToast = split
+        WKInterfaceDevice.current().play(.notification)
+
+        splitToastTask?.cancel()
+        splitToastTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(3.5))
+            guard !Task.isCancelled else { return }
+            if self?.lastSplitToast?.index == split.index {
+                self?.lastSplitToast = nil
+            }
+        }
+    }
+
+    func enableWaterLock() {
+        isWaterLocked = true
+        WKInterfaceDevice.current().enableWaterLock()
+    }
+
+    func adjustStepGoal(delta: Int) {
+        let updated = WatchTelemetryMath.adjustedStepGoal(current: stepGoal, delta: delta)
+        guard updated != stepGoal else { return }
+        stepGoal = updated
+        streakDays = computeStreak(from: last7Days, goal: updated)
+        WKInterfaceDevice.current().play(.click)
+        persistCurrentSnapshot(updatedAt: Date())
+        reloadComplications()
+        if let wcSession, wcSession.activationState == .activated {
+            let payload: [String: Any] = [
+                WatchConnectivityKey.messageType: "step_goal_update",
+                WatchConnectivityKey.stepGoal: updated,
+                WatchConnectivityKey.updatedAtEpoch: Date().timeIntervalSince1970
+            ]
+            try? wcSession.updateApplicationContext(payload)
+        }
+    }
+
+    func dismissSummary() {
+        lastCompletedSummary = nil
+    }
+
     func endWorkout() async {
         guard workoutState != .idle, let activeSession = session, let activeBuilder = builder else {
             return
         }
 
         let endDate = Date()
-        let finishedWorkoutID = activeWorkoutID
+        let finishedWorkoutID = activeWorkoutID ?? UUID()
         let finishedActivity = selectedActivity
-        let finishedStartedAt = startedAt
+        let finishedStartedAt = startedAt ?? endDate
+        let finishedDistance = distanceMeters
+        let finishedCalories = activeCaloriesKcal
+        let finishedAvgHR = averageHeartRateBPM
+        let finishedSteps = workoutSteps
+        let finishedSplitsCount = splits.count
+        let finishedIsMiles = isMiles
+
         stopElapsedTimer()
         activeSession.end()
 
         var finishedDuration: TimeInterval = elapsedSeconds
+        var savedToHK = false
         do {
             try await activeBuilder.endCollection(at: endDate)
             finishedDuration = activeBuilder.elapsedTime
             elapsedSeconds = finishedDuration
             if finishedDuration >= 60 {
-                var metadata: [String: Any] = [
+                let metadata: [String: Any] = [
                     HKMetadataKeyWorkoutBrandName: StepperSharedConstants.healthKitBrandName,
-                    HKMetadataKeyIndoorWorkout: false
+                    HKMetadataKeyIndoorWorkout: false,
+                    HKMetadataKeySyncIdentifier: "com.borisdev.Stepper.watch.\(finishedWorkoutID.uuidString)",
+                    HKMetadataKeySyncVersion: 1
                 ]
-                if let workoutID = finishedWorkoutID {
-                    metadata[HKMetadataKeySyncIdentifier] = "com.borisdev.Stepper.watch.\(workoutID.uuidString)"
-                    metadata[HKMetadataKeySyncVersion] = 1
-                }
                 try await activeBuilder.addMetadata(metadata)
                 _ = try await activeBuilder.finishWorkout()
+                savedToHK = true
             } else {
                 activeBuilder.discardWorkout()
             }
@@ -199,6 +343,22 @@ final class WatchWorkoutManager: NSObject {
             WKInterfaceDevice.current().play(.failure)
         }
 
+        lastCompletedSummary = WatchWorkoutSummary(
+            id: finishedWorkoutID,
+            activity: finishedActivity,
+            startedAt: finishedStartedAt,
+            endedAt: endDate,
+            elapsedSeconds: finishedDuration,
+            distanceMeters: finishedDistance,
+            activeCaloriesKcal: finishedCalories,
+            averageHeartRateBPM: finishedAvgHR,
+            steps: finishedSteps,
+            splitsCount: finishedSplitsCount,
+            savedToHealthKit: savedToHK,
+            discardedTooShort: finishedDuration < 60,
+            isMiles: finishedIsMiles
+        )
+
         resetSessionState()
         broadcastWorkoutState(
             isActive: false,
@@ -206,16 +366,23 @@ final class WatchWorkoutManager: NSObject {
             activity: finishedActivity,
             startedAt: finishedStartedAt
         )
-        reloadComplications()
+        await refreshTodayHealthMetrics()
     }
 
     // MARK: - Internals
 
     private func loadCachedSnapshot() {
-        if let snapshot = StepperWidgetSnapshot.load() {
+        let now = Date()
+        if let snapshot = StepperWidgetSnapshot.load(for: now) {
             todaySteps = snapshot.todaySteps
             stepGoal = snapshot.stepGoal
+            todayDistanceMeters = snapshot.todayDistanceMeters
+            todayActiveCalories = snapshot.todayActiveCalories
+            streakDays = snapshot.streakDays
+            last7Days = snapshot.last7Days
             distanceUnitRaw = snapshot.distanceUnitRaw
+        } else {
+            last7Days = StepperWidgetSnapshot.empty(for: now, stepGoal: stepGoal, distanceUnitRaw: distanceUnitRaw).last7Days
         }
     }
 
@@ -263,10 +430,14 @@ final class WatchWorkoutManager: NSObject {
 
     private func resetSessionState() {
         stopElapsedTimer()
+        splitToastTask?.cancel()
+        splitToastTask = nil
         session = nil
         builder = nil
         activeWorkoutID = nil
         startedAt = nil
+        lastSplitToast = nil
+        isWaterLocked = false
         workoutState = .idle
     }
 
@@ -274,6 +445,87 @@ final class WatchWorkoutManager: NSObject {
         #if canImport(WidgetKit)
         WidgetCenter.shared.reloadAllTimelines()
         #endif
+    }
+
+    private func persistCurrentSnapshot(updatedAt: Date) {
+        let todayKey = EcosystemReadHelper.dateKey(for: updatedAt)
+        var points = last7Days.isEmpty
+            ? StepperWidgetSnapshot.empty(for: updatedAt, stepGoal: stepGoal, distanceUnitRaw: distanceUnitRaw).last7Days
+            : last7Days
+        if let idx = points.firstIndex(where: { $0.dateKey == todayKey }) {
+            points[idx] = StepperWidgetSnapshot.DailyStepPoint(dateKey: todayKey, steps: todaySteps)
+        }
+        let existing = StepperWidgetSnapshot.load(for: updatedAt)
+        let snapshot = StepperWidgetSnapshot(
+            dateKey: todayKey,
+            updatedAt: updatedAt,
+            todaySteps: todaySteps,
+            stepGoal: stepGoal,
+            todayDistanceMeters: todayDistanceMeters,
+            todayActiveCalories: todayActiveCalories,
+            streakDays: streakDays,
+            last7Days: points,
+            activeIslandID: existing?.activeIslandID ?? "kyoto",
+            distanceUnitRaw: distanceUnitRaw
+        )
+        if let defaults = UserDefaults(suiteName: StepperSharedConstants.stepperSuiteName),
+           let encoded = try? JSONEncoder().encode(snapshot) {
+            defaults.set(encoded, forKey: StepperSharedConstants.widgetSnapshotKey)
+        }
+    }
+
+    private func computeStreak(from points: [StepperWidgetSnapshot.DailyStepPoint], goal: Int) -> Int {
+        guard goal > 0, !points.isEmpty else { return 0 }
+        var count = 0
+        for point in points.reversed() {
+            if point.steps >= goal {
+                count += 1
+            } else if count == 0 {
+                // Allow today to still be in progress while counting yesterday's active streak.
+                continue
+            } else {
+                break
+            }
+        }
+        return count
+    }
+
+    private func fetchCumulativeSum(
+        _ identifier: HKQuantityTypeIdentifier,
+        unit: HKUnit,
+        start: Date,
+        end: Date
+    ) async -> Double? {
+        guard let quantityType = HKQuantityType.quantityType(forIdentifier: identifier) else { return nil }
+        let predicate = HKQuery.predicateForSamples(withStart: start, end: end, options: .strictStartDate)
+        let descriptor = HKStatisticsQueryDescriptor(
+            predicate: .quantitySample(type: quantityType, predicate: predicate),
+            options: .cumulativeSum
+        )
+        return try? await descriptor.result(for: healthStore)?.sumQuantity()?.doubleValue(for: unit)
+    }
+
+    private func fetchLast7DaysSteps(endingAt now: Date) async -> [StepperWidgetSnapshot.DailyStepPoint] {
+        guard let stepType = HKQuantityType.quantityType(forIdentifier: .stepCount) else { return [] }
+        let cal = Calendar.current
+        let todayStart = cal.startOfDay(for: now)
+        guard let startDay = cal.date(byAdding: .day, value: -6, to: todayStart) else { return [] }
+        let predicate = HKQuery.predicateForSamples(withStart: startDay, end: now, options: .strictStartDate)
+        let descriptor = HKStatisticsCollectionQueryDescriptor(
+            predicate: .quantitySample(type: stepType, predicate: predicate),
+            options: .cumulativeSum,
+            anchorDate: startDay,
+            intervalComponents: DateComponents(day: 1)
+        )
+        guard let collection = try? await descriptor.result(for: healthStore) else { return [] }
+
+        var result: [StepperWidgetSnapshot.DailyStepPoint] = []
+        for offset in 0..<7 {
+            guard let day = cal.date(byAdding: .day, value: offset, to: startDay) else { continue }
+            let count = Int((collection.statistics(for: day)?.sumQuantity()?.doubleValue(for: .count()) ?? 0).rounded())
+            result.append(StepperWidgetSnapshot.DailyStepPoint(dateKey: EcosystemReadHelper.dateKey(for: day), steps: max(0, count)))
+        }
+        return result
     }
 
     private nonisolated struct DailySnapshotPayload: Sendable {
@@ -286,44 +538,22 @@ final class WatchWorkoutManager: NSObject {
         let updatedAt: Date
     }
 
-    private func persistSnapshot(_ payload: DailySnapshotPayload) {
-        let existing = StepperWidgetSnapshot.load(for: payload.updatedAt)
-        let todayKey = EcosystemReadHelper.dateKey(for: payload.updatedAt)
-        var points = existing?.last7Days ?? StepperWidgetSnapshot.empty(
-            for: payload.updatedAt,
-            stepGoal: stepGoal,
-            distanceUnitRaw: distanceUnitRaw
-        ).last7Days
-        if let idx = points.firstIndex(where: { $0.dateKey == todayKey }) {
-            points[idx] = StepperWidgetSnapshot.DailyStepPoint(dateKey: todayKey, steps: todaySteps)
-        }
-        let snapshot = StepperWidgetSnapshot(
-            dateKey: todayKey,
-            updatedAt: payload.updatedAt,
-            todaySteps: todaySteps,
-            stepGoal: stepGoal,
-            todayDistanceMeters: payload.distanceMeters ?? existing?.todayDistanceMeters ?? 0,
-            todayActiveCalories: payload.activeCalories ?? existing?.todayActiveCalories ?? 0,
-            streakDays: payload.streakDays ?? existing?.streakDays ?? 0,
-            last7Days: points,
-            activeIslandID: existing?.activeIslandID ?? "kyoto",
-            distanceUnitRaw: distanceUnitRaw
-        )
-        if let defaults = UserDefaults(suiteName: StepperSharedConstants.stepperSuiteName),
-           let encoded = try? JSONEncoder().encode(snapshot) {
-            defaults.set(encoded, forKey: StepperSharedConstants.widgetSnapshotKey)
-        }
-    }
-
     private func applyMetricSample(identifier: String, value: Double) {
         switch identifier {
         case HKQuantityTypeIdentifier.heartRate.rawValue:
             heartRateBPM = value
+            if value > 30 {
+                hrSampleSum += value
+                hrSampleCount += 1
+                averageHeartRateBPM = hrSampleSum / Double(hrSampleCount)
+            }
         case HKQuantityTypeIdentifier.activeEnergyBurned.rawValue:
             activeCaloriesKcal = value
         case HKQuantityTypeIdentifier.distanceWalkingRunning.rawValue,
              HKQuantityTypeIdentifier.distanceCycling.rawValue:
             distanceMeters = value
+        case HKQuantityTypeIdentifier.stepCount.rawValue:
+            workoutSteps = max(workoutSteps, Int(value.rounded()))
         default:
             break
         }
@@ -406,6 +636,10 @@ extension WatchWorkoutManager: HKLiveWorkoutBuilderDelegate {
                 if let value = statistics.sumQuantity()?.doubleValue(for: .meter()) {
                     samples.append((quantityType.identifier, value))
                 }
+            case HKQuantityTypeIdentifier.stepCount.rawValue:
+                if let value = statistics.sumQuantity()?.doubleValue(for: .count()) {
+                    samples.append((quantityType.identifier, value))
+                }
             default:
                 break
             }
@@ -458,17 +692,24 @@ extension WatchWorkoutManager: WCSessionDelegate {
         Task { @MainActor [weak self] in
             guard let self else { return }
             if let steps = payload.todaySteps {
-                self.todaySteps = max(0, steps)
+                self.todaySteps = max(self.todaySteps, max(0, steps))
             }
             if let goal = payload.stepGoal {
                 self.stepGoal = max(1_000, goal)
             }
+            if let distance = payload.distanceMeters {
+                self.todayDistanceMeters = max(self.todayDistanceMeters, max(0, distance))
+            }
+            if let kcal = payload.activeCalories {
+                self.todayActiveCalories = max(self.todayActiveCalories, max(0, kcal))
+            }
+            if let streak = payload.streakDays {
+                self.streakDays = max(self.streakDays, max(0, streak))
+            }
             if let unitRaw = payload.distanceUnitRaw {
                 self.distanceUnitRaw = unitRaw
-            } else if let snapshot = StepperWidgetSnapshot.load() {
-                self.distanceUnitRaw = snapshot.distanceUnitRaw
             }
-            self.persistSnapshot(payload)
+            self.persistCurrentSnapshot(updatedAt: payload.updatedAt)
             self.reloadComplications()
         }
     }

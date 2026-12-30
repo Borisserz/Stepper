@@ -34,6 +34,7 @@ struct ComplianceAndLocalizationTests {
             "Stepper/Localizable.xcstrings",
             "StepperWidgetsExtension/Localizable.xcstrings",
             "StepperWatch/Localizable.xcstrings",
+            "StepperWatchWidgetsExtension/Localizable.xcstrings",
             "Stepper/InfoPlist.xcstrings",
             "Stepper/AppShortcuts.xcstrings"
         ]
@@ -163,5 +164,19 @@ struct ComplianceAndLocalizationTests {
         )
         let watchReasons = Set(watchDefaultsEntry["NSPrivacyAccessedAPITypeReasons"] as? [String] ?? [])
         #expect(watchReasons.contains("1C8F.1"))
+
+        let watchWidgetsPrivacyURL = Self.repositoryRoot.appendingPathComponent("StepperWatchWidgetsExtension/PrivacyInfo.xcprivacy")
+        let watchWidgetsData = try Data(contentsOf: watchWidgetsPrivacyURL)
+        let watchWidgetsPlist = try #require(
+            try PropertyListSerialization.propertyList(from: watchWidgetsData, format: nil) as? [String: Any]
+        )
+
+        #expect((watchWidgetsPlist["NSPrivacyTracking"] as? Bool) == false)
+        let watchWidgetsAPIs = try #require(watchWidgetsPlist["NSPrivacyAccessedAPITypes"] as? [[String: Any]])
+        let watchWidgetsDefaultsEntry = try #require(
+            watchWidgetsAPIs.first { ($0["NSPrivacyAccessedAPIType"] as? String) == "NSPrivacyAccessedAPICategoryUserDefaults" }
+        )
+        let watchWidgetsReasons = Set(watchWidgetsDefaultsEntry["NSPrivacyAccessedAPITypeReasons"] as? [String] ?? [])
+        #expect(watchWidgetsReasons.contains("1C8F.1"))
     }
 }

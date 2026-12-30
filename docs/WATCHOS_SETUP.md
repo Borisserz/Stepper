@@ -1,38 +1,36 @@
-# StepperWatch — 1-Minute Xcode Setup Guide
+# StepperWatch — Apple Watch App & Complications
 
-`StepperWatch/` contains the complete, Swift 6–verified watchOS companion source kit (`HKWorkoutSession` + `HKLiveWorkoutBuilder`, `WCSession` Watch-priority deduplication, and WidgetKit watch-face complications).
+`StepperWatch` (standalone `HKWorkoutSession` + `HKLiveWorkoutBuilder` companion) and `StepperWatchWidgetsExtension` (watch-face complications + Smart Stack 7-day trend widget) are wired directly into `Stepper.xcodeproj` and embedded in `Stepper.app` for App Store / TestFlight / device builds.
 
-It is intentionally kept detached from the main `Stepper` iOS scheme so CI and iOS-only Macs without a watchOS Simulator runtime can build and run `StepperTests` without errors.
+## Targets
 
-## Prerequisites
+| Target | Bundle ID | Product | Minimum OS |
+|---|---|---|---|
+| `StepperWatch` | `com.borisdev.Stepper.watchkitapp` | Watch App | watchOS 11.0 |
+| `StepperWatchWidgetsExtension` | `com.borisdev.Stepper.watchkitapp.Widgets` | WidgetKit Extension | watchOS 11.0 |
 
-1. Download the **watchOS Simulator** runtime in Xcode:
-   `Xcode → Settings → Components → Platform Support → watchOS`
-2. Ensure Apple Developer Team `LSCCP92LMG` is selected for automatic signing.
+## Screens & Flows
 
-## Attach `StepperWatch` in Xcode (~1 minute)
+1. **Idle (vertical paging):**
+   - **Today Ring** — OLED Titanium step ring, streak pill, distance/kcal, 1-tap Walk start.
+   - **Workout Launcher** — Walk, Run, Hike, Ride quick-start cards with iPhone/Watch sync status.
+   - **7 Days & Goal** — Weekly capsule trend chart, average steps, and +/- 500 step-goal adjuster synced back to iPhone.
+2. **Active Workout (horizontal paging, center page default):**
+   - **Controls** — 2×2 grid: Pause/Resume, End & Save, Split/Lap counter, Water Lock.
+   - **Live Metrics (AOD-aware)** — Hero elapsed clock, BPM + Heart Rate Zone badge (`Z1`–`Z5`), Distance + live pace, kcal + live steps.
+   - **Zones & Splits** — 5-segment Heart Rate Zone bar + recent split laps.
+3. **Post-Workout Summary:** Celebration card with duration, distance, avg pace, kcal, avg HR, and Apple Health save status (`>= 60s`).
+4. **Complications & Smart Stack:** `.accessoryCircular`, `.accessoryCorner`, `.accessoryRectangular`, `.accessoryInline`, plus 7-day Smart Stack widget.
 
-1. Open `Stepper.xcodeproj` → **File → New → Target… → watchOS → App**.
-   - **Product Name:** `StepperWatch`
-   - **Bundle Identifier:** `com.borisdev.Stepper.watchkitapp`
-   - **Watch App for Existing iOS App:** select `Stepper`
-   - **Deployment Target:** `watchOS 11.0`
-   - **Swift Language Version:** `Swift 6` (`SWIFT_STRICT_CONCURRENCY = complete`, `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`)
-2. Replace the generated template files with the ready-to-wire `StepperWatch/` sources:
-   - `StepperWatch/StepperWatchApp.swift`
-   - `StepperWatch/WatchWorkoutManager.swift`
-   - `StepperWatch/WatchSessionPolicy.swift`
-   - `StepperWatch/Info.plist`
-   - `StepperWatch/StepperWatch.entitlements`
-   - `StepperWatch/PrivacyInfo.xcprivacy`
-3. Add `StepperShared/StepperWidgetSnapshot.swift` to the `StepperWatch` target membership (for shared `StepperSharedConstants` & `StepperWidgetSnapshot`).
-4. *(Optional Complications Extension)* Add a **Widget Extension** target (`com.borisdev.Stepper.watchkitapp.Widgets`) for watchOS and include `StepperWatch/StepperWatchComplications.swift` + `StepperShared/StepperWidgetSnapshot.swift` + `group.com.borisdev.FootStepper`.
-5. In **Signing & Capabilities** for `StepperWatch`:
-   - Enable **HealthKit**
-   - Enable **App Groups** → `group.com.borisdev.FootStepper`
-   - Enable **Background Modes** → `Workout processing`
+## Building & Testing
+
+- **Full watchOS build (device & simulator SDKs):**
+  `xcodebuild build -scheme StepperWatch -destination 'generic/platform=watchOS' CODE_SIGNING_ALLOWED=NO`
+- **iOS unit tests (works with or without watchOS Simulator runtime installed):**
+  `./scripts/test-ios-sim.sh`
+  When watchOS Simulator runtime is absent, the script temporarily bypasses `Embed Watch Content` in a trap-protected copy and restores `project.pbxproj` cleanly on exit.
 
 ## Watch-Priority Deduplication Contract
 
-- On iOS, `Stepper/Services/PhoneWatchBridge.swift` activates `WCSession` and tracks whether an Apple Watch `HKWorkoutSession` is active or recently overlapped.
-- When Watch records an outdoor workout, **Apple Watch owns HealthKit `HKWorkout` export** and iPhone defers writing a duplicate `HKWorkout` (backed by both real-time `WCSession` state and the `>= 70%` HealthKit external overlap guard in `LiveHealthStoreProvider`).
+- `Stepper/Services/PhoneWatchBridge.swift` activates `WCSession` on iOS and tracks Watch workout state (with an 8-hour stale safety timeout).
+- When Apple Watch records an outdoor workout, **Watch owns HealthKit `HKWorkout` export** and iPhone defers writing a duplicate `HKWorkout` (backed by both real-time `WCSession` state and the `>= 70%` HealthKit overlap guard in `LiveHealthStoreProvider`).
