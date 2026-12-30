@@ -126,10 +126,10 @@ final class AccountManager {
         switch result {
         case .success(let authorization):
             guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential else {
-                lastError = NSLocalizedString(
+                lastError = LocalizedUnits.localized(
                     "auth.error.unknownCredential",
-                    value: "Unknown credential type",
-                    comment: ""
+                    locale: LocalizedUnits.resolvedAppLocale(defaults: defaults),
+                    defaultValue: "Unknown credential type"
                 )
                 return
             }
@@ -297,10 +297,10 @@ final class AccountManager {
             } catch {
                 if FirebaseAuthBridge.isRequiresRecentLoginError(error) {
                     needsReauthForDeletion = true
-                    lastError = NSLocalizedString(
+                    lastError = LocalizedUnits.localized(
                         "auth.delete.requiresRecentLogin",
-                        value: "Please sign in with Apple once more to confirm permanent account deletion.",
-                        comment: ""
+                        locale: LocalizedUnits.resolvedAppLocale(defaults: defaults),
+                        defaultValue: "Please sign in with Apple once more to confirm permanent account deletion."
                     )
                 } else {
                     lastError = error.localizedDescription

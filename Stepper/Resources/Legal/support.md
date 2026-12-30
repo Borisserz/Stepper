@@ -59,5 +59,5 @@ Open Stepper and go to **Profile / Settings → Account → Delete Account**. Th
 Email **barys.serzhanovich@gmail.com** with:
 
 - Your iPhone or iPad model and iOS/iPadOS version.
-- Stepper version (found in **Profile / Settings → About**).
+- Stepper version (found in **Profile → Account & Legal → App Version**).
 - Short steps to reproduce the issue (and a screenshot if helpful).

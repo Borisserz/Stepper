@@ -230,15 +230,6 @@ final class WorkoutLiveActivityController {
     }
 
     private static func localizedActivityTitle(for activity: ActivityType) -> String {
-        switch activity {
-        case .walk:
-            return NSLocalizedString("activity.walk", value: "Walk", comment: "")
-        case .run:
-            return NSLocalizedString("activity.run", value: "Run", comment: "")
-        case .hike:
-            return NSLocalizedString("activity.hike", value: "Hike", comment: "")
-        case .ride:
-            return NSLocalizedString("activity.ride", value: "Ride", comment: "")
-        }
+        LocalizedUnits.activityTitle(activity, locale: LocalizedUnits.resolvedAppLocale())
     }
 }

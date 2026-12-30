@@ -32,21 +32,56 @@ nonisolated enum StepperAIProxyError: Error, LocalizedError, Equatable, Sendable
     case emptyResponse
 
     var errorDescription: String? {
+        localizedDescription(locale: LocalizedUnits.resolvedAppLocale())
+    }
+
+    func localizedDescription(locale: Locale) -> String {
         switch self {
         case .authenticationRequired:
-            return "Sign in with Apple to chat with AI Coach."
+            return LocalizedUnits.localized(
+                "ai.coach.error.authRequired",
+                locale: locale,
+                defaultValue: "Sign in with Apple to chat with AI Coach."
+            )
         case .appCheckUnavailable:
-            return "Device verification is temporarily unavailable. Please try again."
+            return LocalizedUnits.localized(
+                "ai.coach.error.appCheckUnavailable",
+                locale: locale,
+                defaultValue: "Device verification is temporarily unavailable. Please try again."
+            )
         case .dailyQuotaReached(let limit, _):
-            return "Daily free AI Coach limit (\(limit) messages) reached. Resets at UTC midnight."
+            return String(
+                localized: "ai.coach.error.dailyQuotaReached \(limit)",
+                bundle: .main,
+                locale: locale
+            )
         case .serviceUnavailable:
-            return "AI Coach is temporarily unavailable. Please try again later."
+            return LocalizedUnits.localized(
+                "ai.coach.error.serviceUnavailable",
+                locale: locale,
+                defaultValue: "AI Coach is temporarily unavailable. Please try again later."
+            )
         case .streamInterrupted:
-            return "The response stream was interrupted. Tap Retry to try again."
+            return LocalizedUnits.localized(
+                "ai.coach.error.streamInterrupted",
+                locale: locale,
+                defaultValue: "The response stream was interrupted. Tap Retry to try again."
+            )
         case .httpStatus(_, let message):
-            return message ?? "AI Coach could not complete your request."
+            if let message, !message.isEmpty {
+                return message
+            }
+            return LocalizedUnits.localized(
+                "ai.coach.error.httpStatus",
+                locale: locale,
+                defaultValue: "AI Coach could not complete your request."
+            )
         case .emptyResponse:
-            return "AI Coach returned an empty response. Please try again."
+            return LocalizedUnits.localized(
+                "ai.coach.error.emptyResponse",
+                locale: locale,
+                defaultValue: "AI Coach returned an empty response. Please try again."
+            )
         }
     }
 }

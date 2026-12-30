@@ -78,15 +78,30 @@ struct OnboardingAuthView: View {
                     .stepperCard(cornerRadius: 24, padding: 18)
 
                     if let error = account.lastError, !error.isEmpty {
-                        HStack(alignment: .top, spacing: 10) {
+                        HStack(alignment: .center, spacing: 10) {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .foregroundStyle(.red)
+                                .accessibilityHidden(true)
                             Text(error)
                                 .font(.footnote)
                                 .foregroundStyle(p.primaryText)
                                 .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 4)
+                            Button {
+                                account.lastError = nil
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(p.secondaryText)
+                                    .frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(Text("common.close"))
                         }
-                        .padding(14)
+                        .padding(.leading, 14)
+                        .padding(.trailing, 4)
+                        .padding(.vertical, 6)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Color.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
@@ -165,6 +180,11 @@ struct OnboardingAuthView: View {
                 .padding(.bottom, 32)
             }
         }
+        .onChange(of: account.lastError) { _, newError in
+            if let message = newError, !message.isEmpty {
+                AccessibilityNotification.Announcement(message).post()
+            }
+        }
         .sheet(isPresented: $showGuestSheet) {
             GuestModeSheet(
                 onStayGuest: {
@@ -176,7 +196,7 @@ struct OnboardingAuthView: View {
                     showGuestSheet = false
                 }
             )
-            .presentationDetents([.medium])
+            .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
         .sheet(item: $legalSheet) { kind in
@@ -217,58 +237,79 @@ private struct GuestModeSheet: View {
         ZStack {
             p.canvas.ignoresSafeArea()
 
-            VStack(alignment: .leading, spacing: 16) {
-                Text("onboarding.guest.title")
-                    .font(.title2.weight(.heavy))
-                    .fontDesign(.rounded)
-                    .foregroundStyle(p.primaryText)
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("onboarding.guest.title")
+                        .font(.title2.weight(.heavy))
+                        .fontDesign(.rounded)
+                        .foregroundStyle(p.primaryText)
 
-                Text("onboarding.guest.message")
-                    .font(.subheadline)
-                    .foregroundStyle(p.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
+                    Text("onboarding.guest.message")
+                        .font(.subheadline)
+                        .foregroundStyle(p.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
 
-                VStack(alignment: .leading, spacing: 10) {
-                    bulletRow("onboarding.guest.bullet.local", symbol: "iphone", palette: p)
-                    bulletRow("onboarding.guest.bullet.noCloud", symbol: "icloud.slash", palette: p)
-                    bulletRow("onboarding.guest.bullet.upgradeLater", symbol: "person.badge.plus", palette: p)
-                }
-                .stepperCard(cornerRadius: 18, padding: 14)
-
-                Spacer(minLength: 8)
-
-                HStack(spacing: 12) {
-                    Button {
-                        StepperHaptics.impact(.light)
-                        onStayGuest()
-                    } label: {
-                        Text("onboarding.guest.continueOffline")
-                            .font(.subheadline.weight(.bold))
-                            .fontDesign(.rounded)
-                            .foregroundStyle(p.primaryText)
-                            .frame(maxWidth: .infinity)
-                            .frame(minHeight: 48)
-                            .background(p.subtleSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    VStack(alignment: .leading, spacing: 10) {
+                        bulletRow("onboarding.guest.bullet.local", symbol: "iphone", palette: p)
+                        bulletRow("onboarding.guest.bullet.noCloud", symbol: "icloud.slash", palette: p)
+                        bulletRow("onboarding.guest.bullet.upgradeLater", symbol: "person.badge.plus", palette: p)
                     }
-                    .buttonStyle(.plain)
+                    .stepperCard(cornerRadius: 18, padding: 14)
 
-                    Button {
-                        StepperHaptics.impact(.medium)
-                        onBackToSignIn()
-                    } label: {
-                        Text("onboarding.guest.useApple")
-                            .font(.subheadline.weight(.bold))
-                            .fontDesign(.rounded)
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity)
-                            .frame(minHeight: 48)
-                            .background(StepperPalette.coral, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) {
+                            guestOfflineButton(palette: p)
+                            guestSignInButton
+                        }
+
+                        VStack(spacing: 10) {
+                            guestSignInButton
+                            guestOfflineButton(palette: p)
+                        }
                     }
-                    .buttonStyle(.plain)
+                    .padding(.top, 4)
                 }
+                .padding(24)
             }
-            .padding(24)
         }
+    }
+
+    private func guestOfflineButton(palette p: StepperPalette) -> some View {
+        Button {
+            StepperHaptics.impact(.light)
+            onStayGuest()
+        } label: {
+            Text("onboarding.guest.continueOffline")
+                .font(.subheadline.weight(.bold))
+                .fontDesign(.rounded)
+                .foregroundStyle(p.primaryText)
+                .fixedSize(horizontal: false, vertical: true)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity)
+                .frame(minHeight: 48)
+                .background(p.subtleSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var guestSignInButton: some View {
+        Button {
+            StepperHaptics.impact(.medium)
+            onBackToSignIn()
+        } label: {
+            Text("onboarding.guest.useApple")
+                .font(.subheadline.weight(.bold))
+                .fontDesign(.rounded)
+                .foregroundStyle(.white)
+                .fixedSize(horizontal: false, vertical: true)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity)
+                .frame(minHeight: 48)
+                .background(StepperPalette.coralFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
     }
 
     private func bulletRow(_ key: LocalizedStringKey, symbol: String, palette p: StepperPalette) -> some View {

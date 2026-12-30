@@ -72,6 +72,7 @@ struct WorkoutHistoryView: View {
 
 struct WorkoutRow: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.locale) private var locale
     @Environment(SettingsStore.self) private var settings
     let session: WorkoutSession
 
@@ -108,10 +109,14 @@ struct WorkoutRow: View {
 
                 HStack(spacing: 12) {
                     Label(
-                        "\(settings.distanceUnit.format(meters: session.distanceMeters)) \(settings.distanceUnit.symbol)",
+                        LocalizedUnits.distance(
+                            meters: session.distanceMeters,
+                            unit: settings.distanceUnit,
+                            locale: locale
+                        ),
                         systemImage: "ruler"
                     )
-                    Label(formatDuration(session.elapsedSeconds), systemImage: "clock")
+                    Label(LocalizedUnits.duration(seconds: session.elapsedSeconds, locale: locale), systemImage: "clock")
                 }
                 .font(.footnote)
                 .monospacedDigit()
@@ -130,16 +135,6 @@ struct WorkoutRow: View {
         }
         .stepperCard(cornerRadius: 20, padding: 12)
     }
-
-    private func formatDuration(_ seconds: Double) -> String {
-        let total = Int(max(0, seconds))
-        let hours = total / 3600
-        let mins = (total % 3600) / 60
-        if hours > 0 {
-            return String(format: "%d:%02d", hours, mins)
-        }
-        return String(format: "%d min", max(1, mins))
-    }
 }
 
 struct WorkoutDetailView: View {
@@ -147,6 +142,7 @@ struct WorkoutDetailView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.locale) private var locale
     @Environment(\.modelContext) private var modelContext
     @Environment(SettingsStore.self) private var settings
     @Environment(HealthKitManager.self) private var health
@@ -245,7 +241,11 @@ struct WorkoutDetailView: View {
         HStack(spacing: 12) {
             stat(
                 title: "workout.record.distance",
-                value: "\(settings.distanceUnit.format(meters: session.distanceMeters)) \(settings.distanceUnit.symbol)",
+                value: LocalizedUnits.distance(
+                    meters: session.distanceMeters,
+                    unit: settings.distanceUnit,
+                    locale: locale
+                ),
                 palette: p
             )
             stat(
@@ -255,7 +255,10 @@ struct WorkoutDetailView: View {
             )
             stat(
                 title: "workout.record.calories",
-                value: "\(Int(session.caloriesKcal.rounded()))",
+                value: LocalizedUnits.energy(
+                    kcal: Int(session.caloriesKcal.rounded()),
+                    locale: locale
+                ),
                 palette: p
             )
         }

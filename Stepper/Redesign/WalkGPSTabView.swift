@@ -14,6 +14,7 @@ import SwiftUI
 
 struct WalkGPSTabView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.locale) private var locale
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppRouter.self) private var router
@@ -280,13 +281,17 @@ struct WalkGPSTabView: View {
                 HStack(spacing: 10) {
                     telemetryTile(
                         labelKey: "metric.distance",
-                        value: "\(settings.distanceUnit.format(meters: health.todayDistanceMeters ?? 0)) \(settings.distanceUnit.symbol)",
+                        value: LocalizedUnits.distance(
+                            meters: health.todayDistanceMeters ?? 0,
+                            unit: settings.distanceUnit,
+                            locale: locale
+                        ),
                         accent: StepperPalette.wayfinderBlue,
                         palette: p
                     )
                     telemetryTile(
                         labelKey: "metric.heartRate",
-                        value: health.latestHeartRate.map { "\(Int($0.rounded())) BPM" } ?? "—",
+                        value: health.latestHeartRate.map { LocalizedUnits.heartRate($0, locale: locale) } ?? "—",
                         accent: StepperPalette.coral,
                         palette: p
                     )
@@ -319,11 +324,7 @@ struct WalkGPSTabView: View {
                     .frame(maxWidth: .infinity)
                     .frame(minHeight: 54)
                     .background(
-                        LinearGradient(
-                            colors: [StepperPalette.coral, StepperPalette.coralGlow],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        ),
+                        StepperPalette.coralFill,
                         in: RoundedRectangle(cornerRadius: 18, style: .continuous)
                     )
                 }
@@ -370,8 +371,7 @@ struct WalkGPSTabView: View {
 
     private var formattedExerciseMinutes: String {
         let mins = Int((health.todayExerciseMinutes ?? 0).rounded())
-        let unit = NSLocalizedString("unit.min", value: "min", comment: "")
-        return "\(mins) \(unit)"
+        return LocalizedUnits.minutes(mins, locale: locale)
     }
 
     private func telemetryTile(

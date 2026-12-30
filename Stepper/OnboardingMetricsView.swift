@@ -98,7 +98,8 @@ struct OnboardingMetricsView: View {
                 }
                 .padding(.horizontal, 24)
                 .padding(.top, 16)
-                .accessibilityHidden(true)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text("onboarding.step.accessibility \(step == .metrics ? 1 : 2) \(2)"))
 
                 Group {
                     switch step {
@@ -156,62 +157,65 @@ struct OnboardingMetricsView: View {
 
 private struct MetricsInputStepView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.locale) private var locale
     @Binding var metrics: UserMetrics
     let onNext: () -> Void
 
     var body: some View {
         let p = StepperPalette(isDark: colorScheme == .dark)
 
-        VStack(alignment: .leading, spacing: 20) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("onboarding.metrics.title")
-                    .font(.largeTitle.weight(.heavy))
-                    .fontDesign(.rounded)
-                    .foregroundStyle(p.primaryText)
+        VStack(spacing: 0) {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 20) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("onboarding.metrics.title")
+                            .font(.largeTitle.weight(.heavy))
+                            .fontDesign(.rounded)
+                            .foregroundStyle(p.primaryText)
 
-                Text("onboarding.metrics.subtitle")
-                    .font(.subheadline)
-                    .foregroundStyle(p.secondaryText)
+                        Text("onboarding.metrics.subtitle")
+                            .font(.subheadline)
+                            .foregroundStyle(p.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.top, 20)
+
+                    HStack(spacing: 4) {
+                        MetricWheelColumn(
+                            headerText: "\(LocalizedUnits.localized("onboarding.metrics.age", locale: locale, defaultValue: "Age")), \(LocalizedUnits.yearsSymbol(locale: locale))",
+                            range: 14...100,
+                            selection: $metrics.age
+                        )
+                        MetricWheelColumn(
+                            headerText: "\(LocalizedUnits.localized("onboarding.metrics.height", locale: locale, defaultValue: "Height")), \(LocalizedUnits.lengthSymbol(locale: locale))",
+                            range: 120...230,
+                            selection: $metrics.height
+                        )
+                        MetricWheelColumn(
+                            headerText: "\(LocalizedUnits.localized("onboarding.metrics.weight", locale: locale, defaultValue: "Weight")), \(LocalizedUnits.weightSymbol(locale: locale))",
+                            range: 35...220,
+                            selection: $metrics.weight
+                        )
+                    }
+                    .frame(height: 224)
+                    .stepperCard(cornerRadius: 24, padding: 10)
+
+                    HStack(alignment: .top, spacing: 12) {
+                        Image(systemName: "figure.walk.circle.fill")
+                            .font(.title3)
+                            .foregroundStyle(StepperPalette.coral)
+                            .accessibilityHidden(true)
+
+                        Text("onboarding.metrics.note")
+                            .font(.footnote)
+                            .foregroundStyle(p.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .stepperCard(cornerRadius: 18, padding: 14)
+                }
+                .padding(.horizontal, 24)
+                .padding(.bottom, 16)
             }
-            .padding(.top, 20)
-
-            HStack(spacing: 4) {
-                MetricWheelColumn(
-                    titleKey: "onboarding.metrics.age",
-                    range: 14...100,
-                    unitKey: "unit.years",
-                    selection: $metrics.age
-                )
-                MetricWheelColumn(
-                    titleKey: "onboarding.metrics.height",
-                    range: 120...230,
-                    unitKey: "unit.cm",
-                    selection: $metrics.height
-                )
-                MetricWheelColumn(
-                    titleKey: "onboarding.metrics.weight",
-                    range: 35...220,
-                    unitKey: "unit.kg",
-                    selection: $metrics.weight
-                )
-            }
-            .frame(height: 220)
-            .stepperCard(cornerRadius: 24, padding: 10)
-
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "figure.walk.circle.fill")
-                    .font(.title3)
-                    .foregroundStyle(StepperPalette.coral)
-                    .accessibilityHidden(true)
-
-                Text("onboarding.metrics.note")
-                    .font(.footnote)
-                    .foregroundStyle(p.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .stepperCard(cornerRadius: 18, padding: 14)
-
-            Spacer(minLength: 12)
 
             Button {
                 onNext()
@@ -222,46 +226,46 @@ private struct MetricsInputStepView: View {
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
                     .frame(minHeight: 52)
-                    .background(StepperPalette.coral, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .background(StepperPalette.coralFill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
             .buttonStyle(.plain)
+            .padding(.horizontal, 24)
+            .padding(.top, 8)
             .padding(.bottom, 24)
         }
-        .padding(.horizontal, 24)
     }
 }
 
 private struct MetricWheelColumn: View {
     @Environment(\.colorScheme) private var colorScheme
-    let titleKey: LocalizedStringKey
+    let headerText: String
     let range: ClosedRange<Int>
-    let unitKey: LocalizedStringKey
     @Binding var selection: Int
 
     var body: some View {
         let p = StepperPalette(isDark: colorScheme == .dark)
 
         VStack(spacing: 2) {
-            Text(titleKey)
+            Text(headerText)
                 .font(.caption.weight(.bold))
                 .fontDesign(.rounded)
                 .foregroundStyle(p.secondaryText)
+                .lineLimit(2)
+                .multilineTextAlignment(.center)
+                .minimumScaleFactor(0.8)
 
-            Picker(titleKey, selection: $selection) {
+            Picker(headerText, selection: $selection) {
                 ForEach(range, id: \.self) { value in
-                    HStack(spacing: 2) {
-                        Text("\(value)")
-                            .monospacedDigit()
-                        Text(unitKey)
-                            .foregroundStyle(p.secondaryText)
-                    }
-                    .font(.body.weight(.semibold))
-                    .fontDesign(.rounded)
-                    .tag(value)
+                    Text("\(value)")
+                        .monospacedDigit()
+                        .font(.body.weight(.semibold))
+                        .fontDesign(.rounded)
+                        .tag(value)
                 }
             }
             .pickerStyle(.wheel)
             .labelsHidden()
+            .accessibilityLabel(Text(headerText))
         }
         .frame(maxWidth: .infinity)
     }
@@ -315,7 +319,7 @@ private struct ActivityLevelStepView: View {
                                     .frame(width: 46, height: 46)
                                     .background(
                                         isSelected
-                                            ? StepperPalette.coral
+                                            ? StepperPalette.coralFill
                                             : StepperPalette.coral.opacity(colorScheme == .dark ? 0.16 : 0.10),
                                         in: RoundedRectangle(cornerRadius: 14, style: .continuous)
                                     )
@@ -350,6 +354,7 @@ private struct ActivityLevelStepView: View {
                             )
                         }
                         .buttonStyle(.plain)
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
                     }
                 }
                 .padding(.vertical, 4)
@@ -376,16 +381,17 @@ private struct ActivityLevelStepView: View {
                 Button {
                     onFinish()
                 } label: {
+                    let isDisabled = metrics.activityLevel == .none
                     Text("onboarding.activity.start")
                         .font(.headline.weight(.bold))
                         .fontDesign(.rounded)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(isDisabled ? p.secondaryText : .white)
                         .frame(maxWidth: .infinity)
                         .frame(minHeight: 52)
                         .background(
-                            metrics.activityLevel == .none
-                                ? StepperPalette.coral.opacity(0.4)
-                                : StepperPalette.coral,
+                            isDisabled
+                                ? p.subtleSurface
+                                : StepperPalette.coralFill,
                             in: RoundedRectangle(cornerRadius: 16, style: .continuous)
                         )
                 }

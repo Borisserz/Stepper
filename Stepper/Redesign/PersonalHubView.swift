@@ -13,6 +13,7 @@ import SwiftUI
 struct PersonalHubView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.locale) private var locale
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(HealthKitManager.self) private var health
     @Environment(SettingsStore.self) private var settings
@@ -111,7 +112,7 @@ struct PersonalHubView: View {
                                     accent: StepperPalette.wayfinderBlue,
                                     titleKey: "hub.records.longestRoute",
                                     value: longestWorkoutMeters > 0
-                                        ? "\(settings.distanceUnit.format(meters: longestWorkoutMeters)) \(settings.distanceUnit.symbol)"
+                                        ? LocalizedUnits.distance(meters: longestWorkoutMeters, unit: settings.distanceUnit, locale: locale)
                                         : "—",
                                     palette: p
                                 )
@@ -119,14 +120,14 @@ struct PersonalHubView: View {
                                     symbol: "flame.fill",
                                     accent: StepperPalette.amber,
                                     titleKey: "hub.records.bestStreak",
-                                    value: "\(bestStreakDays)",
+                                    value: LocalizedUnits.shortDays(bestStreakDays, locale: locale),
                                     palette: p
                                 )
                                 recordCard(
                                     symbol: "globe.europe.africa.fill",
                                     accent: StepperPalette.emerald,
                                     titleKey: "hub.records.totalDistance",
-                                    value: "\(settings.distanceUnit.format(meters: totalDistanceMeters)) \(settings.distanceUnit.symbol)",
+                                    value: LocalizedUnits.distance(meters: totalDistanceMeters, unit: settings.distanceUnit, locale: locale),
                                     palette: p
                                 )
                             }

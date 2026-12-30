@@ -311,16 +311,16 @@ struct TodayDashboardView: View {
                             .foregroundStyle(.white)
                             .lineLimit(1)
                         if remain > 0 {
-                            Text("today.action.remaining \(remain.formatted())")
+                            Text("today.action.remaining \(remain)")
                                 .font(.caption.weight(.medium))
                                 .fontDesign(.rounded)
-                                .foregroundStyle(Color.white.opacity(0.88))
+                                .foregroundStyle(Color.white.opacity(0.92))
                                 .lineLimit(1)
                         } else {
                             Text("today.action.goalComplete")
                                 .font(.caption.weight(.medium))
                                 .fontDesign(.rounded)
-                                .foregroundStyle(Color.white.opacity(0.88))
+                                .foregroundStyle(Color.white.opacity(0.92))
                                 .lineLimit(1)
                         }
                     }
@@ -328,14 +328,7 @@ struct TodayDashboardView: View {
                 }
                 .padding(.horizontal, 14)
                 .frame(minHeight: 58)
-                .background(
-                    LinearGradient(
-                        colors: [StepperPalette.coral, StepperPalette.coralGlow],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    ),
-                    in: Capsule()
-                )
+                .background(StepperPalette.coralFill, in: Capsule())
             }
             .buttonStyle(.plain)
 
@@ -348,14 +341,7 @@ struct TodayDashboardView: View {
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(.white)
                         .frame(width: 32, height: 32)
-                        .background(
-                            LinearGradient(
-                                colors: [StepperPalette.wayfinderBlue, StepperPalette.lavender],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            in: Circle()
-                        )
+                        .background(StepperPalette.wayfinderBlueFill, in: Circle())
                         .accessibilityHidden(true)
 
                     Text("today.action.aiCoach")
@@ -409,10 +395,17 @@ struct TodayDashboardView: View {
                 .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("today.streak.days \(streak)")
-                        .font(.headline.weight(.heavy))
-                        .fontDesign(.rounded)
-                        .foregroundStyle(p.primaryText)
+                    if streak > 0 {
+                        Text("today.streak.days \(streak)")
+                            .font(.headline.weight(.heavy))
+                            .fontDesign(.rounded)
+                            .foregroundStyle(p.primaryText)
+                    } else {
+                        Text("today.streak.zero")
+                            .font(.headline.weight(.heavy))
+                            .fontDesign(.rounded)
+                            .foregroundStyle(p.primaryText)
+                    }
                     Text("today.streak.hint")
                         .font(.caption)
                         .foregroundStyle(p.secondaryText)
@@ -489,7 +482,7 @@ struct TodayDashboardView: View {
                         .padding(.vertical, 6)
                         .background(
                             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .fill(isToday ? StepperPalette.coral : p.subtleSurface)
+                                .fill(isToday ? StepperPalette.coralFill : p.subtleSurface)
                         )
                     }
                     .buttonStyle(.plain)
@@ -502,19 +495,17 @@ struct TodayDashboardView: View {
 
     private var formattedDistance: String {
         let meters = health.todayDistanceMeters ?? 0
-        return "\(settings.distanceUnit.format(meters: meters)) \(settings.distanceUnit.symbol)"
+        return LocalizedUnits.distance(meters: meters, unit: settings.distanceUnit, locale: locale)
     }
 
     private var formattedCalories: String {
         let kcal = Int((health.todayActiveKilocalories ?? 0).rounded())
-        let unit = NSLocalizedString("unit.kcal", value: "kcal", comment: "")
-        return "\(kcal) \(unit)"
+        return LocalizedUnits.energy(kcal: kcal, locale: locale)
     }
 
     private var formattedMinutes: String {
         let mins = Int((health.todayExerciseMinutes ?? 0).rounded())
-        let unit = NSLocalizedString("unit.min", value: "min", comment: "")
-        return "\(mins) \(unit)"
+        return LocalizedUnits.minutes(mins, locale: locale)
     }
 
     private func metricPill(

@@ -1,0 +1,125 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "NSHealthShareUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stepper reads your steps, distance, active energy, body weight, workouts, and heart rate from Apple Health to track your daily progress and calculate accurate workout calories."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stepper считывает ваши шаги, дистанцию, активную энергию, вес, тренировки и пульс из Apple Health, чтобы отслеживать ежедневный прогресс и точно рассчитывать расход калорий."
+          }
+        }
+      }
+    },
+    "NSHealthUpdateUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stepper writes completed GPS workouts, active energy, distance, and routes to Apple Health so they sync cleanly across your fitness apps."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stepper сохраняет завершённые GPS-тренировки, активную энергию, дистанцию и маршруты в Apple Health для синхронизации с другими вашими фитнес-приложениями."
+          }
+        }
+      }
+    },
+    "NSLocationAlwaysAndWhenInUseUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stepper uses your location during runs and walks to draw your route on the map and calculate accurate distance, even when the app is in the background."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stepper использует вашу геолокацию во время прогулок и пробежек, чтобы строить маршрут на карте и точно измерять дистанцию, даже когда приложение работает в фоне."
+          }
+        }
+      }
+    },
+    "NSLocationWhenInUseUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stepper uses your location to track your route on the map and calculate distance and pace during workouts."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stepper использует вашу геолокацию для записи маршрута на карте и расчёта дистанции и темпа во время тренировок."
+          }
+        }
+      }
+    },
+    "NSMicrophoneUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stepper uses the microphone so you can talk to the AI Coach by voice."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stepper использует микрофон, чтобы вы могли общаться с ИИ-тренером голосом."
+          }
+        }
+      }
+    },
+    "NSMotionUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stepper uses motion data to count your daily steps and detect activity type when Apple Health is unavailable."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stepper использует данные о движении, чтобы подсчитывать ваши шаги за день и определять тип активности, когда Apple Health недоступен."
+          }
+        }
+      }
+    },
+    "NSSpeechRecognitionUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stepper transcribes what you say to the AI Coach so it can answer your training questions."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stepper распознаёт вашу речь для ИИ-тренера, чтобы он мог отвечать на вопросы о тренировках."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

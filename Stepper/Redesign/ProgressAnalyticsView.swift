@@ -221,7 +221,11 @@ struct ProgressAnalyticsView: View {
                 )
                 summaryTile(
                     titleKey: "metric.distance",
-                    value: "\(settings.distanceUnit.format(meters: estimatedMeters)) \(settings.distanceUnit.symbol)",
+                    value: LocalizedUnits.distance(
+                        meters: estimatedMeters,
+                        unit: settings.distanceUnit,
+                        locale: locale
+                    ),
                     subtitleKey: "progress.summary.appleHealth",
                     accent: StepperPalette.wayfinderBlue,
                     palette: p
@@ -243,7 +247,7 @@ struct ProgressAnalyticsView: View {
                     .foregroundStyle(p.secondaryText.opacity(0.45))
                     .lineStyle(StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
                     .annotation(position: .top, alignment: .trailing) {
-                        Text("\(Int(dailyGoal / 1000))k")
+                        Text(LocalizedUnits.compactStepGoal(dailyGoal, locale: locale))
                             .font(.caption2.weight(.bold))
                             .fontDesign(.rounded)
                             .monospacedDigit()
@@ -373,7 +377,7 @@ struct ProgressAnalyticsView: View {
                         }
 
                         if let len = stepLenCm {
-                            let cmUnit = NSLocalizedString("unit.cm", value: "cm", comment: "")
+                            let cmUnit = LocalizedUnits.lengthSymbol(locale: locale)
                             Text("progress.gait.stepLength \(Int(len.rounded())) \(cmUnit)")
                                 .font(.footnote.weight(.semibold))
                                 .monospacedDigit()
@@ -500,7 +504,7 @@ struct ProgressAnalyticsView: View {
                                     .lineLimit(1)
 
                                 HStack(spacing: 4) {
-                                    Text("\(settings.distanceUnit.format(meters: island.totalKm * 1000)) \(settings.distanceUnit.symbol)")
+                                    Text(LocalizedUnits.distance(meters: island.totalKm * 1000, unit: settings.distanceUnit, locale: locale))
                                     Text("·")
                                     Text(island.badgeKey)
                                 }

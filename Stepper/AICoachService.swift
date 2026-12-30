@@ -183,13 +183,14 @@ final class AICoachService: AICoachServing {
         quotaLimitReached = nil
         retryablePrompt = nil
 
+        let resolvedLocale = resolveLocaleCode(explicit: localeCode)
+        let activeLocale = Locale(identifier: resolvedLocale)
+
         guard remoteConfig.aiCoachEnabled else {
-            lastError = StepperAIProxyError.serviceUnavailable.localizedDescription
+            lastError = StepperAIProxyError.serviceUnavailable.localizedDescription(locale: activeLocale)
             retryablePrompt = promptForRetry
             return ""
         }
-
-        let resolvedLocale = resolveLocaleCode(explicit: localeCode)
         let contextSummary: String? = hasConsentedToActivityContext
             ? context?.formattedSummary(localeCode: resolvedLocale)
             : nil
@@ -252,15 +253,15 @@ final class AICoachService: AICoachServing {
             return accumulated
         } catch let proxyError as StepperAIProxyError {
             cleanupIncompleteAssistantTurn(at: assistantTurnIndex, accumulated: accumulated)
-            handleProxyError(proxyError, prompt: promptForRetry)
+            handleProxyError(proxyError, prompt: promptForRetry, locale: activeLocale)
             return accumulated
         } catch let bridgeError as FirebaseBridgeError {
             cleanupIncompleteAssistantTurn(at: assistantTurnIndex, accumulated: accumulated)
             switch bridgeError {
             case .notAuthenticated:
-                lastError = StepperAIProxyError.authenticationRequired.localizedDescription
+                lastError = StepperAIProxyError.authenticationRequired.localizedDescription(locale: activeLocale)
             case .missingAppCheckToken:
-                lastError = StepperAIProxyError.appCheckUnavailable.localizedDescription
+                lastError = StepperAIProxyError.appCheckUnavailable.localizedDescription(locale: activeLocale)
             case .notConfigured, .invalidIdentityToken:
                 lastError = bridgeError.localizedDescription
             }
@@ -283,14 +284,14 @@ final class AICoachService: AICoachServing {
         }
     }
 
-    private func handleProxyError(_ error: StepperAIProxyError, prompt: String) {
+    private func handleProxyError(_ error: StepperAIProxyError, prompt: String, locale: Locale) {
         switch error {
         case .dailyQuotaReached(let limit, let resetAt):
             quotaLimitReached = QuotaLimitInfo(dailyLimit: limit, resetAt: resetAt)
             lastError = nil
             retryablePrompt = nil
         default:
-            lastError = error.localizedDescription
+            lastError = error.localizedDescription(locale: locale)
             retryablePrompt = prompt
         }
     }

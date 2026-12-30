@@ -18,6 +18,7 @@ import SwiftUI
 
 struct ProfileHubView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.locale) private var locale
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.modelContext) private var modelContext
@@ -34,17 +35,13 @@ struct ProfileHubView: View {
     @State private var showWidgetsSheet: Bool = false
     @State private var showHistory: Bool = false
     @State private var showPersonalHub: Bool = false
+    @State private var showSignOutConfirm: Bool = false
     @State private var showDeleteConfirm: Bool = false
     @State private var isDeleting: Bool = false
     @State private var isRefreshingHealth: Bool = false
     @State private var legalSheet: LegalSheetKind?
 
-    private let goalPresets: [(Int, String)] = [
-        (6000, "6k"),
-        (8000, "8k"),
-        (10000, "10k"),
-        (12000, "12k")
-    ]
+    private let goalPresets: [Int] = [6000, 8000, 10000, 12000]
 
     private var isTabVisible: Bool {
         router.selectedTab == 3 && !showWidgetsSheet && !showHistory && !showPersonalHub && legalSheet == nil
@@ -57,7 +54,7 @@ struct ProfileHubView: View {
     private var displayName: String {
         if let name = account.account?.displayName, !name.isEmpty { return name }
         if let email = account.account?.email, !email.isEmpty { return email }
-        return NSLocalizedString("profile.defaultName", value: "Walker", comment: "")
+        return LocalizedUnits.localized("profile.defaultName", locale: locale, defaultValue: "Athlete")
     }
 
     private var initials: String {
@@ -142,6 +139,31 @@ struct ProfileHubView: View {
         .sheet(item: $legalSheet) { kind in
             LegalSheet(kind: kind)
         }
+        .confirmationDialog(
+            Text("profile.signOut.confirm.title"),
+            isPresented: $showSignOutConfirm,
+            titleVisibility: .visible
+        ) {
+            Button(
+                account.isGuest ? "profile.signOut.guest.confirm" : "profile.account.signOut",
+                role: .destructive
+            ) {
+                account.signOut()
+            }
+            Button("common.cancel", role: .cancel) { }
+        } message: {
+            Text(account.isGuest ? "profile.signOut.guest.message" : "profile.signOut.message")
+        }
+        .sheet(
+            isPresented: Binding(
+                get: { account.needsReauthForDeletion },
+                set: { if !$0 { account.needsReauthForDeletion = false } }
+            )
+        ) {
+            AccountReauthDeleteSheet(isDeleting: $isDeleting)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
         .alert(Text("profile.delete.confirm.title"), isPresented: $showDeleteConfirm) {
             Button("profile.delete.confirm.action", role: .destructive) {
                 Task {
@@ -157,7 +179,7 @@ struct ProfileHubView: View {
         .alert(
             Text("profile.account.errorTitle"),
             isPresented: Binding(
-                get: { account.lastError != nil },
+                get: { account.lastError != nil && !account.needsReauthForDeletion },
                 set: { if !$0 { account.lastError = nil } }
             )
         ) {
@@ -175,13 +197,7 @@ struct ProfileHubView: View {
         HStack(spacing: 14) {
             ZStack {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [StepperPalette.coral, StepperPalette.coralGlow],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
+                    .fill(StepperPalette.coralFill)
                     .frame(width: 52, height: 52)
                 Text(initials)
                     .font(.headline.weight(.heavy))
@@ -195,9 +211,16 @@ struct ProfileHubView: View {
                     .font(.headline.weight(.heavy))
                     .fontDesign(.rounded)
                     .foregroundStyle(p.primaryText)
-                Text("profile.identity.streak \(health.currentStreakDays(goal: dailyGoal))")
-                    .font(.footnote)
-                    .foregroundStyle(p.secondaryText)
+                let streak = health.currentStreakDays(goal: dailyGoal)
+                if streak > 0 {
+                    Text("profile.identity.streak \(streak)")
+                        .font(.footnote)
+                        .foregroundStyle(p.secondaryText)
+                } else {
+                    Text("profile.identity.streakZero")
+                        .font(.footnote)
+                        .foregroundStyle(p.secondaryText)
+                }
             }
 
             Spacer(minLength: 4)
@@ -239,7 +262,7 @@ struct ProfileHubView: View {
                         .font(.subheadline.weight(.heavy))
                         .fontDesign(.rounded)
                         .foregroundStyle(p.primaryText)
-                    Text("profile.goal.estimate \(settings.distanceUnit.format(meters: estMeters)) \(settings.distanceUnit.symbol) \(estMin)")
+                    Text("profile.goal.estimate \(settings.distanceUnit.format(meters: estMeters)) \(settings.distanceUnit.symbol(locale: locale)) \(estMin)")
                         .font(.footnote)
                         .foregroundStyle(p.secondaryText)
                 }
@@ -252,7 +275,7 @@ struct ProfileHubView: View {
             }
 
             HStack(spacing: 8) {
-                ForEach(goalPresets, id: \.0) { target, title in
+                ForEach(goalPresets, id: \.self) { target in
                     let selected = Int(dailyGoal.rounded()) == target
                     Button {
                         StepperHaptics.selection()
@@ -264,18 +287,21 @@ struct ProfileHubView: View {
                             }
                         }
                     } label: {
-                        Text(title)
+                        Text(LocalizedUnits.compactStepGoal(Double(target), locale: locale))
                             .font(.subheadline.weight(.heavy))
                             .fontDesign(.rounded)
                             .foregroundStyle(selected ? .white : p.primaryText)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                             .frame(maxWidth: .infinity)
                             .frame(minHeight: 44)
                             .background(
                                 RoundedRectangle(cornerRadius: 13, style: .continuous)
-                                    .fill(selected ? StepperPalette.coral : p.subtleSurface)
+                                    .fill(selected ? StepperPalette.coralFill : p.subtleSurface)
                             )
                     }
                     .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
         }
@@ -288,7 +314,7 @@ struct ProfileHubView: View {
                 icon: {
                     ZStack {
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(StepperPalette.coral)
+                            .fill(StepperPalette.coralFill)
                             .frame(width: 40, height: 40)
                         Image(systemName: "trophy.fill")
                             .font(.body.weight(.bold))
@@ -327,7 +353,7 @@ struct ProfileHubView: View {
                 icon: {
                     ZStack {
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(StepperPalette.wayfinderBlue)
+                            .fill(StepperPalette.wayfinderBlueFill)
                             .frame(width: 40, height: 40)
                         Image(systemName: "list.bullet.clipboard.fill")
                             .font(.body.weight(.bold))
@@ -402,13 +428,14 @@ struct ProfileHubView: View {
                             .fontDesign(.rounded)
                             .foregroundStyle(active ? .white : p.primaryText)
                             .frame(maxWidth: .infinity)
-                            .frame(minHeight: 40)
+                            .frame(minHeight: 44)
                             .background(
                                 RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                    .fill(active ? StepperPalette.coral : p.subtleSurface)
+                                    .fill(active ? StepperPalette.coralFill : p.subtleSurface)
                             )
                     }
                     .buttonStyle(.plain)
+                    .accessibilityAddTraits(active ? .isSelected : [])
                 }
             }
 
@@ -420,7 +447,7 @@ struct ProfileHubView: View {
                 Spacer()
                 Picker("settings.language.title", selection: $settings.language) {
                     ForEach(AppLanguage.allCases) { lang in
-                        Text(lang.displayName).tag(lang)
+                        Text(lang.displayName(locale: locale)).tag(lang)
                     }
                 }
                 .pickerStyle(.menu)
@@ -580,11 +607,36 @@ struct ProfileHubView: View {
                 .disabled(account.isAuthorizing)
             }
 
+            if account.needsReauthForDeletion {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("profile.delete.reauth.banner")
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(p.primaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    SignInWithAppleButton(.continue) { request in
+                        account.configureAppleRequest(request)
+                    } onCompletion: { result in
+                        Task {
+                            isDeleting = true
+                            defer { isDeleting = false }
+                            _ = await account.handleAppleReauthAndDelete(result, modelContext: modelContext)
+                        }
+                    }
+                    .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
+                    .frame(height: 48)
+                    .clipShape(.rect(cornerRadius: 14))
+                    .disabled(account.isAuthorizing || isDeleting)
+                }
+                .padding(12)
+                .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+
             if account.account != nil {
                 HStack(spacing: 10) {
                     Button {
                         StepperHaptics.impact(.light)
-                        account.signOut()
+                        showSignOutConfirm = true
                     } label: {
                         Text("profile.account.signOut")
                             .font(.subheadline.weight(.bold))
@@ -643,5 +695,98 @@ struct ProfileHubView: View {
             }
         }
         .stepperCard(cornerRadius: 24, padding: 16)
+    }
+}
+
+private struct AccountReauthDeleteSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.modelContext) private var modelContext
+    @Environment(AccountManager.self) private var account
+
+    @Binding var isDeleting: Bool
+
+    var body: some View {
+        let p = StepperPalette(isDark: colorScheme == .dark)
+
+        NavigationStack {
+            ZStack {
+                p.canvas.ignoresSafeArea()
+
+                ScrollView(showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 18) {
+                        ZStack {
+                            Circle()
+                                .fill(StepperPalette.coral.opacity(0.15))
+                                .frame(width: 60, height: 60)
+                            Image(systemName: "person.badge.shield.checkmark.fill")
+                                .font(.title2.weight(.bold))
+                                .foregroundStyle(StepperPalette.coral)
+                        }
+                        .accessibilityHidden(true)
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("profile.delete.reauth.title")
+                                .font(.title2.weight(.heavy))
+                                .fontDesign(.rounded)
+                                .foregroundStyle(p.primaryText)
+                            Text("profile.delete.reauth.message")
+                                .font(.subheadline)
+                                .foregroundStyle(p.secondaryText)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+
+                        if let err = account.lastError, !err.isEmpty {
+                            Text(err)
+                                .font(.footnote)
+                                .foregroundStyle(p.primaryText)
+                                .padding(12)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(Color.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        }
+
+                        if isDeleting || account.isDeletingAccount {
+                            ProgressView()
+                                .frame(maxWidth: .infinity)
+                                .frame(minHeight: 52)
+                        } else {
+                            SignInWithAppleButton(.continue) { request in
+                                account.configureAppleRequest(request)
+                            } onCompletion: { result in
+                                Task {
+                                    isDeleting = true
+                                    defer { isDeleting = false }
+                                    let deleted = await account.handleAppleReauthAndDelete(
+                                        result,
+                                        modelContext: modelContext
+                                    )
+                                    if deleted {
+                                        dismiss()
+                                    }
+                                }
+                            }
+                            .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
+                            .frame(height: 52)
+                            .clipShape(.rect(cornerRadius: 16))
+                            .disabled(account.isAuthorizing)
+                        }
+                    }
+                    .frame(maxWidth: 480, alignment: .leading)
+                    .frame(maxWidth: .infinity)
+                    .padding(24)
+                }
+            }
+            .navigationTitle(Text("profile.account.delete"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("common.cancel") {
+                        account.needsReauthForDeletion = false
+                        dismiss()
+                    }
+                    .foregroundStyle(StepperPalette.coral)
+                }
+            }
+        }
     }
 }

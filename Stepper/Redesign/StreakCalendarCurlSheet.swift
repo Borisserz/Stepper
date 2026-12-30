@@ -29,33 +29,40 @@ struct StreakCalendarCurlSheet: View {
         userProfile.dailyStepGoal
     }
 
-    private var weekdaySymbols: [String] {
-        var cal = Calendar.current
+    private var localizedCalendar: Calendar {
+        var cal = Calendar(identifier: .gregorian)
         cal.locale = locale
+        if LocalizedUnits.isRussian(locale) {
+            cal.firstWeekday = 2 // Monday
+        }
+        return cal
+    }
+
+    private var weekdaySymbols: [String] {
+        let cal = localizedCalendar
         let symbols = cal.veryShortStandaloneWeekdaySymbols
-        guard symbols.count == 7 else { return ["M", "T", "W", "T", "F", "S", "S"] }
-        // Reorder Sunday-first [0..6] -> Monday-first [1..6, 0]
-        return Array(symbols[1...6]) + [symbols[0]]
+        guard symbols.count == 7 else { return ["S", "M", "T", "W", "T", "F", "S"] }
+        let startIndex = max(0, min(6, cal.firstWeekday - 1))
+        return Array(symbols[startIndex...]) + Array(symbols[..<startIndex])
     }
 
     private var displayedMonth: Date {
-        let cal = Calendar.current
+        let cal = localizedCalendar
         let base = cal.date(from: cal.dateComponents([.year, .month], from: Date())) ?? Date()
         return cal.date(byAdding: .month, value: monthOffset, to: base) ?? base
     }
 
     private var monthTitle: String {
-        let df = DateFormatter()
-        df.locale = locale
-        df.dateFormat = "LLLL yyyy"
-        return df.string(from: displayedMonth).capitalized(with: locale)
+        displayedMonth
+            .formatted(Date.FormatStyle(date: .omitted, time: .omitted, locale: locale).month(.wide).year())
+            .capitalized(with: locale)
     }
 
     private var calendarCells: [Date?] {
-        let cal = Calendar.current
+        let cal = localizedCalendar
         guard let range = cal.range(of: .day, in: .month, for: displayedMonth) else { return [] }
-        let firstWeekday = cal.component(.weekday, from: displayedMonth)
-        let leadingBlanks = (firstWeekday + 5) % 7
+        let firstWeekdayOfMonth = cal.component(.weekday, from: displayedMonth)
+        let leadingBlanks = (firstWeekdayOfMonth - cal.firstWeekday + 7) % 7
         var items: [Date?] = Array(repeating: nil, count: leadingBlanks)
         for day in range {
             if let d = cal.date(byAdding: .day, value: day - 1, to: displayedMonth) {
@@ -78,13 +85,7 @@ struct StreakCalendarCurlSheet: View {
                         HStack(spacing: 14) {
                             ZStack {
                                 Circle()
-                                    .fill(
-                                        LinearGradient(
-                                            colors: [StepperPalette.amber, StepperPalette.coral],
-                                            startPoint: .top,
-                                            endPoint: .bottom
-                                        )
-                                    )
+                                    .fill(StepperPalette.coralFill)
                                     .frame(width: 44, height: 44)
                                 Image(systemName: "flame.fill")
                                     .font(.title3.weight(.bold))
@@ -93,10 +94,18 @@ struct StreakCalendarCurlSheet: View {
                             .accessibilityHidden(true)
 
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("today.streak.days \(health.currentStreakDays(goal: dailyGoal))")
-                                    .font(.title3.weight(.heavy))
-                                    .fontDesign(.rounded)
-                                    .foregroundStyle(p.primaryText)
+                                let streak = health.currentStreakDays(goal: dailyGoal)
+                                if streak > 0 {
+                                    Text("today.streak.days \(streak)")
+                                        .font(.title3.weight(.heavy))
+                                        .fontDesign(.rounded)
+                                        .foregroundStyle(p.primaryText)
+                                } else {
+                                    Text("today.streak.zero")
+                                        .font(.title3.weight(.heavy))
+                                        .fontDesign(.rounded)
+                                        .foregroundStyle(p.primaryText)
+                                }
                                 Text("calendar.swipeHint")
                                     .font(.footnote)
                                     .foregroundStyle(p.secondaryText)
@@ -142,17 +151,23 @@ struct StreakCalendarCurlSheet: View {
                                     DragGesture(minimumDistance: 14)
                                         .onChanged { val in
                                             guard !isTurningPage, !reduceMotion else { return }
-                                            dragCurlProgress = max(-1.0, min(1.0, val.translation.width / 220.0))
+                                            if monthOffset >= 0 && val.translation.width < 0 {
+                                                dragCurlProgress = max(-0.25, val.translation.width / 480.0)
+                                            } else {
+                                                dragCurlProgress = max(-1.0, min(1.0, val.translation.width / 220.0))
+                                            }
                                         }
                                         .onEnded { val in
                                             if val.translation.width < -55 {
-                                                turnMonth(by: 1)
+                                                if monthOffset >= 0 {
+                                                    resetDragCurl()
+                                                } else {
+                                                    turnMonth(by: 1)
+                                                }
                                             } else if val.translation.width > 55 {
                                                 turnMonth(by: -1)
-                                            } else if !reduceMotion {
-                                                withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) {
-                                                    dragCurlProgress = 0
-                                                }
+                                            } else {
+                                                resetDragCurl()
                                             }
                                         }
                                 )
@@ -257,7 +272,7 @@ struct StreakCalendarCurlSheet: View {
             }
 
             // Weekday header
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 7), spacing: 8) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 4) {
                 ForEach(Array(weekdaySymbols.enumerated()), id: \.offset) { _, wd in
                     Text(wd.uppercased(with: locale))
                         .font(.caption.weight(.bold))
@@ -267,7 +282,7 @@ struct StreakCalendarCurlSheet: View {
             }
 
             // Calendar days grid
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 7), spacing: 8) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 6) {
                 ForEach(Array(calendarCells.enumerated()), id: \.offset) { _, dateOpt in
                     if let day = dateOpt {
                         let isToday = (day == todayStart)
@@ -285,7 +300,7 @@ struct StreakCalendarCurlSheet: View {
                             ZStack {
                                 if isToday {
                                     Circle()
-                                        .fill(StepperPalette.coral)
+                                        .fill(StepperPalette.coralFill)
                                         .frame(width: 36, height: 36)
                                 } else {
                                     Circle()
@@ -308,7 +323,7 @@ struct StreakCalendarCurlSheet: View {
                                     .monospacedDigit()
                                     .foregroundStyle(isToday ? .white : p.primaryText)
                             }
-                            .frame(minWidth: 44, minHeight: 44)
+                            .frame(maxWidth: .infinity, minHeight: 44)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -319,7 +334,8 @@ struct StreakCalendarCurlSheet: View {
                 }
             }
         }
-        .padding(18)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 18)
         .background(
             RoundedRectangle(cornerRadius: 26, style: .continuous)
                 .fill(p.cardSurface)
@@ -335,8 +351,21 @@ struct StreakCalendarCurlSheet: View {
         )
     }
 
+    private func resetDragCurl() {
+        if reduceMotion {
+            dragCurlProgress = 0
+        } else {
+            withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) {
+                dragCurlProgress = 0
+            }
+        }
+    }
+
     private func turnMonth(by delta: Int) {
-        if delta > 0 && monthOffset >= 0 { return }
+        if delta > 0 && monthOffset >= 0 {
+            resetDragCurl()
+            return
+        }
         StepperHaptics.impact(.light)
 
         if reduceMotion {
@@ -386,10 +415,7 @@ struct DayHourlyBreakdownSheet: View {
     }
 
     private var dateTitle: String {
-        let df = DateFormatter()
-        df.locale = locale
-        df.dateStyle = .long
-        return df.string(from: date)
+        date.formatted(Date.FormatStyle(date: .long, time: .omitted, locale: locale))
     }
 
     private var totalSteps: Int {
@@ -414,103 +440,104 @@ struct DayHourlyBreakdownSheet: View {
             ZStack {
                 p.canvas.ignoresSafeArea()
 
-                VStack(spacing: 18) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(dateTitle)
-                                .font(.subheadline.weight(.semibold))
-                                .fontDesign(.rounded)
-                                .foregroundStyle(p.secondaryText)
-                            Text("dayBreakdown.stepsTotal \(totalSteps.formatted())")
-                                .font(.title.weight(.heavy))
-                                .fontDesign(.rounded)
-                                .monospacedDigit()
-                                .foregroundStyle(p.primaryText)
-                        }
-                        Spacer()
-                        let met = Double(totalSteps) >= dailyGoal
-                        let pct = Int(min(100, (Double(totalSteps) / max(1, dailyGoal)) * 100))
-                        Group {
-                            if met {
-                                Text("dayBreakdown.goalMet")
-                            } else {
-                                Text("\(pct)%")
-                            }
-                        }
-                        .font(.footnote.weight(.bold))
-                        .fontDesign(.rounded)
-                        .monospacedDigit()
-                        .foregroundStyle(met ? StepperPalette.emerald : StepperPalette.coral)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(
-                            (met ? StepperPalette.emerald : StepperPalette.coral).opacity(0.14),
-                            in: Capsule()
-                        )
-                    }
-                    .stepperCard(cornerRadius: 22, padding: 16)
-
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("dayBreakdown.hourlyTitle")
-                            .font(.subheadline.weight(.bold))
-                            .fontDesign(.rounded)
-                            .foregroundStyle(p.primaryText)
-
-                        if isLoading {
-                            ProgressView()
-                                .frame(maxWidth: .infinity, minHeight: 180)
-                        } else if !hasHourlyData {
-                            VStack(spacing: 8) {
-                                Image(systemName: "chart.bar.xaxis")
-                                    .font(.title)
-                                    .foregroundStyle(p.secondaryText)
-                                Text("dayBreakdown.empty.title")
-                                    .font(.subheadline.weight(.bold))
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 18) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(dateTitle)
+                                    .font(.subheadline.weight(.semibold))
                                     .fontDesign(.rounded)
-                                    .foregroundStyle(p.primaryText)
-                                Text("dayBreakdown.empty.subtitle")
-                                    .font(.footnote)
                                     .foregroundStyle(p.secondaryText)
-                                    .multilineTextAlignment(.center)
+                                Text("dayBreakdown.stepsTotal \(totalSteps)")
+                                    .font(.title.weight(.heavy))
+                                    .fontDesign(.rounded)
+                                    .monospacedDigit()
+                                    .foregroundStyle(p.primaryText)
                             }
-                            .frame(maxWidth: .infinity, minHeight: 180)
-                            .padding(.horizontal, 12)
-                        } else {
-                            Chart {
-                                ForEach(0..<24, id: \.self) { hour in
-                                    BarMark(
-                                        x: .value("Hour", hour),
-                                        y: .value("Steps", hourlySteps[hour])
-                                    )
-                                    .foregroundStyle(
-                                        LinearGradient(
-                                            colors: [StepperPalette.coral, StepperPalette.amber],
-                                            startPoint: .bottom,
-                                            endPoint: .top
-                                        )
-                                    )
-                                    .clipShape(.rect(cornerRadius: 4))
-                                    .accessibilityLabel(Text("\(hour):00"))
-                                    .accessibilityValue(Text("progress.chart.stepsValue \(Int(hourlySteps[hour].rounded()))"))
+                            Spacer()
+                            let met = Double(totalSteps) >= dailyGoal
+                            let pct = Int(min(100, (Double(totalSteps) / max(1, dailyGoal)) * 100))
+                            Group {
+                                if met {
+                                    Text("dayBreakdown.goalMet")
+                                } else {
+                                    Text("\(pct)%")
                                 }
                             }
-                            .chartXScale(domain: 0...23)
-                            .chartXAxis {
-                                AxisMarks(values: [0, 6, 12, 18, 23]) { val in
-                                    if let hr = val.as(Int.self) {
-                                        AxisValueLabel("\(hr):00")
+                            .font(.footnote.weight(.bold))
+                            .fontDesign(.rounded)
+                            .monospacedDigit()
+                            .foregroundStyle(met ? StepperPalette.emerald : StepperPalette.coral)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(
+                                (met ? StepperPalette.emerald : StepperPalette.coral).opacity(0.14),
+                                in: Capsule()
+                            )
+                        }
+                        .stepperCard(cornerRadius: 22, padding: 16)
+
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("dayBreakdown.hourlyTitle")
+                                .font(.subheadline.weight(.bold))
+                                .fontDesign(.rounded)
+                                .foregroundStyle(p.primaryText)
+
+                            if isLoading {
+                                ProgressView()
+                                    .frame(maxWidth: .infinity, minHeight: 180)
+                            } else if !hasHourlyData {
+                                VStack(spacing: 8) {
+                                    Image(systemName: "chart.bar.xaxis")
+                                        .font(.title)
+                                        .foregroundStyle(p.secondaryText)
+                                    Text("dayBreakdown.empty.title")
+                                        .font(.subheadline.weight(.bold))
+                                        .fontDesign(.rounded)
+                                        .foregroundStyle(p.primaryText)
+                                    Text("dayBreakdown.empty.subtitle")
+                                        .font(.footnote)
+                                        .foregroundStyle(p.secondaryText)
+                                        .multilineTextAlignment(.center)
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 180)
+                                .padding(.horizontal, 12)
+                            } else {
+                                Chart {
+                                    ForEach(0..<24, id: \.self) { hour in
+                                        BarMark(
+                                            x: .value("Hour", hour),
+                                            y: .value("Steps", hourlySteps[hour])
+                                        )
+                                        .foregroundStyle(
+                                            LinearGradient(
+                                                colors: [StepperPalette.coral, StepperPalette.amber],
+                                                startPoint: .bottom,
+                                                endPoint: .top
+                                            )
+                                        )
+                                        .clipShape(.rect(cornerRadius: 4))
+                                        .accessibilityLabel(Text(LocalizedUnits.hourAxisLabel(hour: hour, locale: locale)))
+                                        .accessibilityValue(Text("progress.chart.stepsValue \(Int(hourlySteps[hour].rounded()))"))
                                     }
                                 }
+                                .chartXScale(domain: 0...23)
+                                .chartXAxis {
+                                    AxisMarks(values: [0, 6, 12, 18, 23]) { val in
+                                        if let hr = val.as(Int.self) {
+                                            AxisValueLabel(LocalizedUnits.hourAxisLabel(hour: hr, locale: locale))
+                                        }
+                                    }
+                                }
+                                .frame(minHeight: 180, maxHeight: 220)
                             }
-                            .frame(minHeight: 180, maxHeight: 220)
                         }
+                        .stepperCard(cornerRadius: 22, padding: 16)
                     }
-                    .stepperCard(cornerRadius: 22, padding: 16)
-
-                    Spacer()
+                    .frame(maxWidth: 620)
+                    .frame(maxWidth: .infinity)
+                    .padding(16)
                 }
-                .frame(maxWidth: 620)
-                .padding(16)
             }
             .navigationTitle(Text("dayBreakdown.navTitle"))
             .navigationBarTitleDisplayMode(.inline)

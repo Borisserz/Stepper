@@ -160,6 +160,8 @@ private struct MainTabsView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.requestReview) private var requestReview
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(AppDependencies.self) private var dependencies
     @Environment(AppRouter.self) private var router
     @Environment(SettingsStore.self) private var settings
     @Environment(UserProfileStore.self) private var userProfile
@@ -196,6 +198,11 @@ private struct MainTabsView: View {
                 .tag(3)
         }
         .stepperSidebarAdaptableTabStyle()
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if case .inMemoryFallback(let reason) = dependencies.storageStatus {
+                StorageFallbackBanner(reason: reason)
+            }
+        }
         .task {
             checkForInterruptedWorkout()
             consumeRouterWorkoutActions()
@@ -295,6 +302,49 @@ private struct MainTabsView: View {
         if let found = try? modelContext.fetch(descriptor).first {
             interruptedSession = found
         }
+    }
+}
+
+private struct StorageFallbackBanner: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let reason: String
+
+    var body: some View {
+        let p = StepperPalette(isDark: colorScheme == .dark)
+
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "externaldrive.badge.exclamationmark")
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(.white)
+                .frame(width: 28, height: 28)
+                .background(StepperPalette.coralFill, in: Circle())
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("storage.fallback.title")
+                    .font(.footnote.weight(.bold))
+                    .fontDesign(.rounded)
+                    .foregroundStyle(p.primaryText)
+                Text("storage.fallback.message")
+                    .font(.caption)
+                    .foregroundStyle(p.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(p.cardSurface)
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(StepperPalette.coralFill.opacity(0.45))
+                .frame(height: 1)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text("storage.fallback.title"))
+        .accessibilityValue(Text("storage.fallback.message"))
+        .accessibilityHint(Text(reason))
     }
 }
 

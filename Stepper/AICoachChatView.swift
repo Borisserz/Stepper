@@ -60,7 +60,7 @@ struct AICoachChatView: View {
             }
         }
         .alert(
-            NSLocalizedString("ai.coach.mic.denied.title", value: "Microphone Access Needed", comment: ""),
+            Text("ai.coach.mic.denied.title"),
             isPresented: $speech.permissionDenied
         ) {
             Button(isRussian ? "Открыть настройки" : "Open Settings") {
@@ -70,11 +70,7 @@ struct AICoachChatView: View {
             }
             Button(isRussian ? "Отмена" : "Cancel", role: .cancel) {}
         } message: {
-            Text(NSLocalizedString(
-                "ai.coach.mic.denied.message",
-                value: "Enable Microphone and Speech Recognition in Settings to dictate to AI Coach.",
-                comment: ""
-            ))
+            Text("ai.coach.mic.denied.message")
         }
     }
 
@@ -211,7 +207,7 @@ struct AICoachChatView: View {
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 12)
                                 .frame(minHeight: 36)
-                                .background(Color("StepperCoral"), in: Capsule())
+                                .background(StepperPalette.coralFill, in: Capsule())
                         }
                         .buttonStyle(.plain)
                         .disabled(coach.isThinking)
@@ -293,20 +289,16 @@ struct AICoachChatView: View {
             }
             .accessibilityHidden(true)
 
-            Text(NSLocalizedString("ai.coach.empty.title", value: "AI Running & Walking Coach", comment: ""))
+            Text("ai.coach.empty.title")
                 .font(.title3.weight(.bold))
                 .foregroundStyle(Color("StepperTextPrimary"))
                 .multilineTextAlignment(.center)
 
-            Text(NSLocalizedString(
-                "ai.coach.empty.subtitle",
-                value: "Ask about pacing, step goals, warm-ups, or post-walk recovery. Not medical advice.",
-                comment: ""
-            ))
-            .font(.subheadline)
-            .foregroundStyle(Color("StepperTextSecondary"))
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, 16)
+            Text("ai.coach.empty.subtitle")
+                .font(.subheadline)
+                .foregroundStyle(Color("StepperTextSecondary"))
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 16)
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
@@ -369,7 +361,7 @@ struct AICoachChatView: View {
                         .foregroundStyle(speech.isRecording ? .white : Color("StepperTextPrimary"))
                         .frame(width: 44, height: 44)
                         .background(
-                            speech.isRecording ? Color("StepperCoral") : Color("StepperSurface"),
+                            speech.isRecording ? StepperPalette.coralFill : Color("StepperSurface"),
                             in: Circle()
                         )
                         .overlay(
@@ -389,7 +381,7 @@ struct AICoachChatView: View {
                 )
 
                 TextField(
-                    NSLocalizedString("ai.coach.placeholder", value: "Ask your coach…", comment: ""),
+                    "ai.coach.placeholder",
                     text: $draft,
                     axis: .vertical
                 )
@@ -416,7 +408,7 @@ struct AICoachChatView: View {
                         .foregroundStyle(canSend ? .white : Color("StepperTextSecondary"))
                         .frame(width: 44, height: 44)
                         .background(
-                            canSend ? Color("StepperCoral") : Color("StepperSurface"),
+                            canSend ? StepperPalette.coralFill : Color("StepperSurface"),
                             in: Circle()
                         )
                         .overlay(
@@ -434,7 +426,7 @@ struct AICoachChatView: View {
                     Text(
                         isRussian
                             ? "Советы носят информационный характер и не заменяют врача."
-                            : "Fitness guidance only — not medical advice."
+                            : "Fitness guidance only. Not medical advice."
                     )
                     .font(.caption2)
                     .foregroundStyle(Color("StepperTextSecondary"))
@@ -605,7 +597,7 @@ private struct CoachTurnBubble: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
             .background(
-                turn.role == .user ? Color("StepperCoral") : Color("StepperSurface"),
+                turn.role == .user ? StepperPalette.coralFill : Color("StepperSurface"),
                 in: .rect(cornerRadius: 18, style: .continuous)
             )
             .overlay(

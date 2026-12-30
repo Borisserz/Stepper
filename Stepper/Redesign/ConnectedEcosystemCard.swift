@@ -11,6 +11,7 @@ import SwiftUI
 
 struct ConnectedEcosystemCard: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.locale) private var locale
     @Environment(EcosystemSyncManager.self) private var ecosystemSync
 
     private var gymCalories: Int {
@@ -66,7 +67,7 @@ struct ConnectedEcosystemCard: View {
                             icon: "dumbbell.fill",
                             accent: StepperPalette.wayfinderBlue,
                             labelKey: "ecosystem.metric.gymKcal",
-                            value: "\(gymCalories) \(NSLocalizedString("unit.kcal", value: "kcal", comment: ""))",
+                            value: LocalizedUnits.energy(kcal: gymCalories, locale: locale),
                             palette: p
                         )
                     }
@@ -76,7 +77,7 @@ struct ConnectedEcosystemCard: View {
                             icon: "drop.fill",
                             accent: StepperPalette.emerald,
                             labelKey: "ecosystem.metric.water",
-                            value: String(format: "%.1f %@", waterLiters, NSLocalizedString("unit.liters", value: "L", comment: "")),
+                            value: LocalizedUnits.water(liters: waterLiters, locale: locale),
                             palette: p
                         )
                     }
@@ -86,10 +87,7 @@ struct ConnectedEcosystemCard: View {
                             icon: "flame.fill",
                             accent: StepperPalette.coral,
                             labelKey: "ecosystem.metric.gymStreak",
-                            value: String(
-                                format: NSLocalizedString("ecosystem.metric.streakValue", value: "%dd", comment: ""),
-                                gymStreak
-                            ),
+                            value: LocalizedUnits.shortDays(gymStreak, locale: locale),
                             palette: p
                         )
                     }

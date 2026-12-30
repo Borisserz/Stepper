@@ -15,6 +15,7 @@ import WidgetKit
 struct WidgetsSetupGuideSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.locale) private var locale
     @Environment(HealthKitManager.self) private var health
     @Environment(UserProfileStore.self) private var userProfile
     @Environment(PedometerService.self) private var pedometer
@@ -204,7 +205,7 @@ struct WidgetsSetupGuideSheet: View {
                     .font(.footnote)
                     .foregroundStyle(p.secondaryText)
 
-                Text("\(snapshot.formattedDistanceValue) \(snapshot.distanceUnitSymbol) · \(snapshot.todayActiveCalories) \(NSLocalizedString("unit.kcal", value: "kcal", comment: ""))")
+                Text("\(LocalizedUnits.distance(meters: snapshot.todayDistanceMeters, unit: settings.distanceUnit, locale: locale)) · \(LocalizedUnits.energy(kcal: snapshot.todayActiveCalories, locale: locale))")
                     .font(.caption.weight(.semibold))
                     .monospacedDigit()
                     .foregroundStyle(p.secondaryText)
@@ -212,14 +213,20 @@ struct WidgetsSetupGuideSheet: View {
                 if ecosystemSync.workoutTrackerCaloriesToday > 0 || (ecosystemSync.sharedWaterLitersToday ?? 0) > 0 {
                     HStack(spacing: 8) {
                         if ecosystemSync.workoutTrackerCaloriesToday > 0 {
-                            Label("\(ecosystemSync.workoutTrackerCaloriesToday)", systemImage: "dumbbell.fill")
-                                .font(.caption2.weight(.bold))
-                                .foregroundStyle(StepperPalette.wayfinderBlue)
+                            Label(
+                                LocalizedUnits.energy(kcal: ecosystemSync.workoutTrackerCaloriesToday, locale: locale),
+                                systemImage: "dumbbell.fill"
+                            )
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(StepperPalette.wayfinderBlue)
                         }
                         if let liters = ecosystemSync.sharedWaterLitersToday, liters > 0 {
-                            Label(String(format: "%.1fL", liters), systemImage: "drop.fill")
-                                .font(.caption2.weight(.bold))
-                                .foregroundStyle(StepperPalette.emerald)
+                            Label(
+                                LocalizedUnits.water(liters: liters, locale: locale),
+                                systemImage: "drop.fill"
+                            )
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(StepperPalette.emerald)
                         }
                     }
                     .padding(.top, 2)

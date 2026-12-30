@@ -44,12 +44,15 @@ struct StepperPalette {
 
     // 4-Appearance Asset Catalog Brand & Semantic Tokens
     static let coral = Color("StepperCoral")
-    static let coralGlow = Color(red: 1.00, green: 0.455, blue: 0.255)
+    static let coralFill = Color("StepperCoralFill")
+    static let coralGlow = Color("StepperCoralGlow")
     static let emerald = Color("StepperEmerald")
+    static let emeraldFill = Color("StepperEmeraldFill")
     static let wayfinderBlue = Color("StepperWayfinderBlue")
+    static let wayfinderBlueFill = Color("StepperWayfinderBlueFill")
     static let amber = Color("StepperAmber")
     static let lavender = Color("StepperLavender")
-    static let pastelOat = Color(red: 0.937, green: 0.890, blue: 0.827)
+    static let pastelOat = Color("StepperPastelOat")
 
     static let canvasColor = Color("StepperCanvas")
     static let surfaceColor = Color("StepperSurface")

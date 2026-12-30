@@ -16,6 +16,7 @@ struct ExpeditionIsland: Identifiable, Equatable {
     let imageName: String
     let totalKm: Double
     let accentColor: Color
+    let fillColor: Color
     let badgeKey: LocalizedStringKey
 
     static func == (lhs: ExpeditionIsland, rhs: ExpeditionIsland) -> Bool {
@@ -30,6 +31,7 @@ struct ExpeditionIsland: Identifiable, Equatable {
             imageName: "IslandKyoto",
             totalKm: 492,
             accentColor: StepperPalette.coral,
+            fillColor: StepperPalette.coralFill,
             badgeKey: "expedition.kyoto.badge"
         ),
         ExpeditionIsland(
@@ -39,6 +41,7 @@ struct ExpeditionIsland: Identifiable, Equatable {
             imageName: "IslandCamino",
             totalKm: 780,
             accentColor: StepperPalette.amber,
+            fillColor: StepperPalette.coralFill,
             badgeKey: "expedition.camino.badge"
         ),
         ExpeditionIsland(
@@ -48,6 +51,7 @@ struct ExpeditionIsland: Identifiable, Equatable {
             imageName: "IslandIceland",
             totalKm: 320,
             accentColor: StepperPalette.emerald,
+            fillColor: StepperPalette.emeraldFill,
             badgeKey: "expedition.iceland.badge"
         ),
         ExpeditionIsland(
@@ -57,6 +61,7 @@ struct ExpeditionIsland: Identifiable, Equatable {
             imageName: "IslandAlps",
             totalKm: 170,
             accentColor: StepperPalette.wayfinderBlue,
+            fillColor: StepperPalette.wayfinderBlueFill,
             badgeKey: "expedition.alps.badge"
         )
     ]
@@ -65,6 +70,7 @@ struct ExpeditionIsland: Identifiable, Equatable {
 struct ExpeditionsIslandsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.locale) private var locale
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(HealthKitManager.self) private var health
@@ -136,7 +142,7 @@ struct ExpeditionsIslandsSheet: View {
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 6)
-                                    .background(island.accentColor, in: Capsule())
+                                    .background(island.fillColor, in: Capsule())
                             }
                             .padding(14)
                         }
@@ -173,13 +179,13 @@ struct ExpeditionsIslandsSheet: View {
 
                             VStack(spacing: 8) {
                                 HStack {
-                                    Text("expedition.walked \(settings.distanceUnit.format(meters: walkedMeters)) \(settings.distanceUnit.symbol)")
+                                    Text("expedition.walked \(settings.distanceUnit.format(meters: walkedMeters)) \(settings.distanceUnit.symbol(locale: locale))")
                                         .font(.footnote.weight(.bold))
                                         .fontDesign(.rounded)
                                         .monospacedDigit()
                                         .foregroundStyle(island.accentColor)
                                     Spacer()
-                                    Text("expedition.goal \(settings.distanceUnit.format(meters: totalMeters)) \(settings.distanceUnit.symbol)")
+                                    Text("expedition.goal \(settings.distanceUnit.format(meters: totalMeters)) \(settings.distanceUnit.symbol(locale: locale))")
                                         .font(.footnote.weight(.semibold))
                                         .fontDesign(.rounded)
                                         .monospacedDigit()
@@ -239,7 +245,7 @@ struct ExpeditionsIslandsSheet: View {
                                                 .foregroundStyle(p.primaryText)
                                                 .lineLimit(1)
 
-                                            Text("\(settings.distanceUnit.format(meters: item.totalKm * 1000)) \(settings.distanceUnit.symbol)")
+                                            Text(LocalizedUnits.distance(meters: item.totalKm * 1000, unit: settings.distanceUnit, locale: locale))
                                                 .font(.caption.weight(.semibold))
                                                 .monospacedDigit()
                                                 .foregroundStyle(selected ? item.accentColor : p.secondaryText)

@@ -519,7 +519,7 @@ final class WorkoutRecorder {
                 caloriesKcal: caloriesKcal,
                 elevationGainMeters: elevationGainMeters,
                 avgPaceSecPerKm: paceSecPerKm,
-                title: Self.defaultTitle(for: activity, at: started),
+                title: defaultTitle(for: activity, at: started),
                 encodedPolyline: PolylineCodec.encode(locations.map(\.coordinate)),
                 segmentBreaksJSON: WorkoutSession.encodeSegmentBreaks(segmentBreaks),
                 isInProgress: true
@@ -617,7 +617,7 @@ final class WorkoutRecorder {
                 caloriesKcal: caloriesKcal,
                 elevationGainMeters: elevationGainMeters,
                 avgPaceSecPerKm: paceSecPerKm,
-                title: Self.defaultTitle(for: activity, at: startedAt),
+                title: defaultTitle(for: activity, at: startedAt),
                 encodedPolyline: polyline,
                 segmentBreaksJSON: breaksJSON,
                 isInProgress: false
@@ -652,10 +652,8 @@ final class WorkoutRecorder {
         return session
     }
 
-    private static func defaultTitle(for activity: ActivityType, at start: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .short
-        return "\(activity.rawValue) · \(formatter.string(from: start))"
+    private func defaultTitle(for activity: ActivityType, at start: Date) -> String {
+        let locale = settings?.resolvedLocale ?? LocalizedUnits.resolvedAppLocale()
+        return LocalizedUnits.workoutDefaultTitle(for: activity, at: start, locale: locale)
     }
 }

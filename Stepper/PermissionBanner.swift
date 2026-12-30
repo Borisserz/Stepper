@@ -55,6 +55,13 @@ struct PermissionBanner: View {
             case .locationDenied, .locationNotAsked: return StepperPalette.wayfinderBlue
             }
         }
+
+        var fillAccent: Color {
+            switch self {
+            case .healthDenied, .healthNotAsked: return StepperPalette.coralFill
+            case .locationDenied, .locationNotAsked: return StepperPalette.wayfinderBlueFill
+            }
+        }
     }
 
     @Environment(\.colorScheme) private var colorScheme
@@ -65,6 +72,22 @@ struct PermissionBanner: View {
     var body: some View {
         let p = StepperPalette(isDark: colorScheme == .dark)
 
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                bannerHeader(palette: p)
+                Spacer(minLength: 8)
+                actionButton(fullWidth: false)
+            }
+
+            VStack(alignment: .leading, spacing: 12) {
+                bannerHeader(palette: p)
+                actionButton(fullWidth: true)
+            }
+        }
+        .stepperCard(cornerRadius: 20, padding: 14)
+    }
+
+    private func bannerHeader(palette p: StepperPalette) -> some View {
         HStack(spacing: 12) {
             ZStack {
                 Circle()
@@ -81,29 +104,30 @@ struct PermissionBanner: View {
                     .font(.subheadline.weight(.bold))
                     .fontDesign(.rounded)
                     .foregroundStyle(p.primaryText)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(kind.subtitleKey)
                     .font(.footnote)
                     .foregroundStyle(p.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
-
-            Spacer(minLength: 8)
-
-            Button {
-                StepperHaptics.impact(.light)
-                onAction()
-            } label: {
-                Text(kind.ctaKey)
-                    .font(.footnote.weight(.bold))
-                    .fontDesign(.rounded)
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 44)
-                    .background(kind.accent, in: Capsule())
-            }
-            .buttonStyle(.plain)
         }
-        .stepperCard(cornerRadius: 20, padding: 14)
+    }
+
+    private func actionButton(fullWidth: Bool) -> some View {
+        Button {
+            StepperHaptics.impact(.light)
+            onAction()
+        } label: {
+            Text(kind.ctaKey)
+                .font(.footnote.weight(.bold))
+                .fontDesign(.rounded)
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14)
+                .frame(maxWidth: fullWidth ? .infinity : nil)
+                .frame(minHeight: 44)
+                .background(kind.fillAccent, in: Capsule())
+        }
+        .buttonStyle(.plain)
     }
 }
 

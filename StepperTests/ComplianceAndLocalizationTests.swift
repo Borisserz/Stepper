@@ -57,9 +57,7 @@ struct ComplianceAndLocalizationTests {
 
                 for lang in ["en", "ru"] {
                     let langDict = localizations?[lang] as? [String: Any]
-                    let unit = langDict?["stringUnit"] as? [String: Any]
-                    let text = unit?["value"] as? String
-                    if text == nil || text?.isEmpty == true {
+                    if !Self.hasValidLocalization(langDict, language: lang) {
                         missingTranslations.append("\(key)[\(lang)]")
                     }
                 }
@@ -68,6 +66,40 @@ struct ComplianceAndLocalizationTests {
             #expect(missingTranslations.isEmpty, "\(relativePath) missing EN/RU translations: \(missingTranslations.prefix(10))")
             #expect(forbiddenKeys.isEmpty, "\(relativePath) contains forbidden paywall/subscription keys: \(forbiddenKeys)")
         }
+    }
+
+    private static func hasValidLocalization(_ langDict: [String: Any]?, language: String) -> Bool {
+        guard let langDict else { return false }
+
+        if let unit = langDict["stringUnit"] as? [String: Any],
+           let text = unit["value"] as? String,
+           !text.isEmpty {
+            if let substitutions = langDict["substitutions"] as? [String: Any] {
+                for (_, subValue) in substitutions {
+                    guard let subDict = subValue as? [String: Any],
+                          Self.hasValidPluralVariations(subDict["variations"] as? [String: Any], language: language) else {
+                        return false
+                    }
+                }
+            }
+            return true
+        }
+
+        return Self.hasValidPluralVariations(langDict["variations"] as? [String: Any], language: language)
+    }
+
+    private static func hasValidPluralVariations(_ variations: [String: Any]?, language: String) -> Bool {
+        guard let plural = variations?["plural"] as? [String: Any] else { return false }
+        let requiredForms = language == "ru" ? ["one", "few", "many", "other"] : ["one", "other"]
+        for form in requiredForms {
+            guard let formDict = plural[form] as? [String: Any],
+                  let unit = formDict["stringUnit"] as? [String: Any],
+                  let text = unit["value"] as? String,
+                  !text.isEmpty else {
+                return false
+            }
+        }
+        return true
     }
 
     @Test("Privacy manifests declare NSPrivacyTracking == false and required UserDefaults reasons (CA92.1 + 1C8F.1)")

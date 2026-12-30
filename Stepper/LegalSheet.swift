@@ -49,6 +49,7 @@ struct LegalSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.locale) private var locale
 
     var body: some View {
         let p = StepperPalette(isDark: colorScheme == .dark)
@@ -137,10 +138,10 @@ struct LegalSheet: View {
         }
 
         let fallback = String(
-            format: NSLocalizedString(
+            format: LocalizedUnits.localized(
                 "legal.fallback",
-                value: "Read the latest version at %@.",
-                comment: ""
+                locale: locale,
+                defaultValue: "Read the latest version at %@."
             ),
             kind.hostedURL?.absoluteString ?? "https://borisserzhanovich.github.io/Stepper/"
         )

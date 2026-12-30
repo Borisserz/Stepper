@@ -117,20 +117,21 @@ final class StepperNotificationManager {
         let cal = Calendar.current
         let todayStart = cal.startOfDay(for: now)
 
+        let locale = LocalizedUnits.resolvedAppLocale()
+
         if remaining > 0 {
             if let eveningFire = dateAt(hour: 19, minute: 30, on: todayStart, calendar: cal),
                eveningFire > now {
-                let title = NSLocalizedString(
+                let title = LocalizedUnits.localized(
                     "notification.eveningGoal.title",
-                    value: "Almost at your step goal",
-                    comment: ""
+                    locale: locale,
+                    defaultValue: "Almost at your step goal"
                 )
-                let bodyFormat = NSLocalizedString(
-                    "notification.eveningGoal.body",
-                    value: "%@ steps left to close your ring today.",
-                    comment: ""
+                let body = String(
+                    localized: "notification.eveningGoal.body \(remaining)",
+                    bundle: .main,
+                    locale: locale
                 )
-                let body = String(format: bodyFormat, remaining.formatted(.number.grouping(.automatic)))
                 await scheduleOneShot(
                     id: Self.eveningGoalIdentifier,
                     title: title,
@@ -143,20 +144,15 @@ final class StepperNotificationManager {
             if streakDays >= 2,
                let streakFire = dateAt(hour: 21, minute: 0, on: todayStart, calendar: cal),
                streakFire > now {
-                let title = NSLocalizedString(
+                let title = LocalizedUnits.localized(
                     "notification.streakRisk.title",
-                    value: "Keep your streak alive",
-                    comment: ""
-                )
-                let bodyFormat = NSLocalizedString(
-                    "notification.streakRisk.body",
-                    value: "You're on a %d-day streak — %@ steps left before midnight.",
-                    comment: ""
+                    locale: locale,
+                    defaultValue: "Keep your streak alive"
                 )
                 let body = String(
-                    format: bodyFormat,
-                    streakDays,
-                    remaining.formatted(.number.grouping(.automatic))
+                    localized: "notification.streakRisk.body \(streakDays) \(remaining)",
+                    bundle: .main,
+                    locale: locale
                 )
                 await scheduleOneShot(
                     id: Self.streakRiskIdentifier,
@@ -168,15 +164,15 @@ final class StepperNotificationManager {
             }
         } else if let tomorrow = cal.date(byAdding: .day, value: 1, to: todayStart),
                   let tomorrowEvening = dateAt(hour: 19, minute: 30, on: tomorrow, calendar: cal) {
-            let title = NSLocalizedString(
+            let title = LocalizedUnits.localized(
                 "notification.tomorrowCheckIn.title",
-                value: "Evening step check-in",
-                comment: ""
+                locale: locale,
+                defaultValue: "Evening step check-in"
             )
-            let body = NSLocalizedString(
+            let body = LocalizedUnits.localized(
                 "notification.tomorrowCheckIn.body",
-                value: "See how close you are to today's step goal in Stepper.",
-                comment: ""
+                locale: locale,
+                defaultValue: "See how close you are to today's step goal in Stepper."
             )
             await scheduleOneShot(
                 id: Self.eveningGoalIdentifier,

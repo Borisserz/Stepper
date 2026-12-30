@@ -10,17 +10,18 @@
 import Foundation
 import SwiftUI
 
-enum DistanceUnit: String, Codable, CaseIterable, Identifiable {
+nonisolated enum DistanceUnit: String, Codable, CaseIterable, Identifiable, Sendable {
     case kilometres
     case miles
 
     var id: String { rawValue }
 
     var symbol: String {
-        switch self {
-        case .kilometres: return "km"
-        case .miles: return "mi"
-        }
+        symbol(locale: LocalizedUnits.resolvedAppLocale())
+    }
+
+    func symbol(locale: Locale) -> String {
+        LocalizedUnits.distanceSymbol(for: self, locale: locale)
     }
 
     /// Convert metres → user's preferred unit.
@@ -50,10 +51,22 @@ enum AppLanguage: String, Codable, CaseIterable, Identifiable {
     }
 
     var displayName: String {
+        displayName(locale: LocalizedUnits.resolvedAppLocale())
+    }
+
+    func displayName(locale: Locale) -> String {
         switch self {
-        case .system: return NSLocalizedString("settings.language.system", value: "System", comment: "")
+        case .system: return LocalizedUnits.localized("settings.language.system", locale: locale, defaultValue: "System")
         case .english: return "English"
         case .russian: return "Русский"
+        }
+    }
+
+    var localizedTitleKey: LocalizedStringKey {
+        switch self {
+        case .system: return "settings.language.system"
+        case .english: return LocalizedStringKey("English")
+        case .russian: return LocalizedStringKey("Русский")
         }
     }
 }

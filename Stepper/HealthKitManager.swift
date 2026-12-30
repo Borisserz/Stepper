@@ -118,9 +118,11 @@ final class HealthKitManager {
 
     func requestAuthorization() async {
         guard isAvailable else {
-            lastError = NSLocalizedString("health.error.unavailable",
-                                          value: "Apple Health is not available on this device.",
-                                          comment: "")
+            lastError = LocalizedUnits.localized(
+                "health.error.unavailable",
+                locale: LocalizedUnits.resolvedAppLocale(),
+                defaultValue: "Apple Health is not available on this device."
+            )
             return
         }
         do {
