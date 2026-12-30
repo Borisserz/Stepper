@@ -561,4 +561,152 @@ struct Phase2FixesTests {
         #expect(manager.needsDeletionFinalization == false)
         #expect(events == ["cloudDelete", "revoke", "deleteAuth", "deleteAuth", "beforePurge"])
     }
+
+    @Test("AccountManager.requiresAppleSignInForCloud handles signed-out, guest, and apple snapshots")
+    func accountManagerRequiresAppleSignInForCloud() throws {
+        final class MemoryKeychainBacking: KeychainBacking, @unchecked Sendable {
+            private var storage: [String: Data] = [:]
+            func add(_ query: [String: Any]) -> OSStatus {
+                guard let key = query[kSecAttrAccount as String] as? String,
+                      let data = query[kSecValueData as String] as? Data else {
+                    return errSecParam
+                }
+                storage[key] = data
+                return errSecSuccess
+            }
+            func update(_ query: [String: Any], attributes: [String: Any]) -> OSStatus {
+                guard let key = query[kSecAttrAccount as String] as? String,
+                      let data = attributes[kSecValueData as String] as? Data else {
+                    return errSecParam
+                }
+                storage[key] = data
+                return errSecSuccess
+            }
+            func copyMatching(_ query: [String: Any]) -> (OSStatus, Data?) {
+                guard let key = query[kSecAttrAccount as String] as? String,
+                      let data = storage[key] else {
+                    return (errSecItemNotFound, nil)
+                }
+                return (errSecSuccess, data)
+            }
+            func delete(_ query: [String: Any]) -> OSStatus {
+                guard let key = query[kSecAttrAccount as String] as? String else { return errSecParam }
+                return storage.removeValue(forKey: key) != nil ? errSecSuccess : errSecItemNotFound
+            }
+        }
+
+        let std = makeIsolatedDefaults("account-cloud-gate")
+        defer { std.defaults.removePersistentDomain(forName: std.suite) }
+
+        let keychain = KeychainStore(service: std.suite, backing: MemoryKeychainBacking())
+        let signedOut = AccountManager(defaults: std.defaults, keychain: keychain)
+        #expect(signedOut.requiresAppleSignInForCloud == true)
+
+        signedOut.continueAsGuest()
+        #expect(signedOut.isGuest == true)
+        #expect(signedOut.requiresAppleSignInForCloud == true)
+
+        let appleSnapshot = AccountSnapshot(
+            userID: "apple-user-1",
+            displayName: "Boris",
+            email: nil,
+            method: .apple,
+            signedInAt: Date()
+        )
+        try keychain.saveCodable(appleSnapshot, forKey: "com.borisdev.Stepper.account")
+        let appleManager = AccountManager(defaults: std.defaults, keychain: keychain)
+        #expect(appleManager.account?.method == .apple)
+        // When Firebase is unconfigured in unit tests, Apple snapshot unlocks cloud.
+        // When Firebase IS configured without an active FirebaseAuth session, it locks cloud.
+        let expected = FirebaseBootstrap.isConfigured && !FirebaseAuthBridge.hasActiveFirebaseUser
+        #expect(appleManager.requiresAppleSignInForCloud == expected)
+    }
+
+    @Test("AICoachService cancelActiveRequest stops streaming while preserving text, and clears expired quota")
+    func aiCoachCancelAndExpiredQuota() {
+        let std = makeIsolatedDefaults("ai-coach-cancel-quota")
+        defer { std.defaults.removePersistentDomain(forName: std.suite) }
+
+        let coach = AICoachService(defaults: std.defaults)
+        coach.seedStreamingTurnForTesting(text: "Keep walking steadily")
+        #expect(coach.isThinking == true)
+        #expect(coach.isStreaming == true)
+        #expect(coach.transcript.last?.isStreaming == true)
+
+        coach.cancelActiveRequest()
+        #expect(coach.isThinking == false)
+        #expect(coach.isStreaming == false)
+        #expect(coach.transcript.last?.isStreaming == false)
+        #expect(coach.transcript.last?.text == "Keep walking steadily")
+
+        let now = Date()
+        coach.setQuotaLimitForTesting(QuotaLimitInfo(dailyLimit: 20, resetAt: now.addingTimeInterval(3_600)))
+        coach.clearExpiredQuotaIfNeeded(now: now)
+        #expect(coach.quotaLimitReached != nil)
+
+        coach.setQuotaLimitForTesting(QuotaLimitInfo(dailyLimit: 20, resetAt: now.addingTimeInterval(-60)))
+        coach.clearExpiredQuotaIfNeeded(now: now)
+        #expect(coach.quotaLimitReached == nil)
+    }
+
+    @Test("CoachContextSnapshot formats recent workout distance in miles or kilometres")
+    func coachContextSnapshotDistanceUnit() {
+        let workout = CoachContextSnapshot.WorkoutSummary(
+            activityRaw: "walk",
+            distanceMeters: 1_609.344,
+            elapsedSeconds: 1_200,
+            startedAt: Date(timeIntervalSince1970: 1_767_000_000)
+        )
+        let metric = CoachContextSnapshot(
+            todaySteps: 5_000,
+            dailyStepGoal: 10_000,
+            sevenDayAverageSteps: 7_200,
+            streakDays: 3,
+            recentWorkouts: [workout],
+            distanceUnit: .kilometres
+        )
+        let imperial = CoachContextSnapshot(
+            todaySteps: 5_000,
+            dailyStepGoal: 10_000,
+            sevenDayAverageSteps: 7_200,
+            streakDays: 3,
+            recentWorkouts: [workout],
+            distanceUnit: .miles
+        )
+
+        #expect(metric.formattedSummary(localeCode: "en")?.contains("1.61km") == true)
+        #expect(imperial.formattedSummary(localeCode: "en")?.contains("1.00mi") == true)
+    }
+
+    @Test("Wave H localization keys exist in both EN and RU")
+    func waveHLocalizationKeysPresent() throws {
+        let url = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Stepper/Localizable.xcstrings")
+        let data = try Data(contentsOf: url)
+        let root = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let strings = try #require(root["strings"] as? [String: Any])
+
+        let requiredKeys = [
+            "onboarding.guest.message",
+            "onboarding.guest.bullet.noCloud",
+            "profile.delete.guest.confirm.title",
+            "profile.delete.guest.confirm.action",
+            "profile.delete.guest.confirm.message",
+            "ai.coach.stop.accessibility",
+            "ai.coach.mic.speechUnavailable",
+            "walk.action.returnToWorkout",
+            "onboarding.activity.goalBadge %@",
+            "workout.record.savedLocalHealthFailed %@"
+        ]
+        for key in requiredKeys {
+            let entry = try #require(strings[key] as? [String: Any], "Missing key: \(key)")
+            let locs = try #require(entry["localizations"] as? [String: Any], "Missing localizations: \(key)")
+            let en = (locs["en"] as? [String: Any])?["stringUnit"] as? [String: Any]
+            let ru = (locs["ru"] as? [String: Any])?["stringUnit"] as? [String: Any]
+            #expect((en?["value"] as? String)?.isEmpty == false, "Empty EN for \(key)")
+            #expect((ru?["value"] as? String)?.isEmpty == false, "Empty RU for \(key)")
+        }
+    }
 }

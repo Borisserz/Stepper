@@ -135,6 +135,18 @@ final class AccountManager {
     var isSignedIn: Bool { account != nil }
     var isGuest: Bool { account?.method == .guest }
 
+    /// True when cloud features (AI Coach, Firestore backup) require Sign in with Apple
+    /// — including guest sessions and stale Keychain Apple snapshots whose Firebase Auth
+    /// session is no longer active.
+    var requiresAppleSignInForCloud: Bool {
+        guard let account else { return true }
+        if account.method == .guest { return true }
+        if FirebaseBootstrap.isConfigured && !FirebaseAuthBridge.hasActiveFirebaseUser {
+            return true
+        }
+        return false
+    }
+
     // MARK: - Apple sign-in
 
     func configureAppleRequest(_ request: ASAuthorizationAppleIDRequest) {

@@ -17,6 +17,8 @@ import UIKit
 struct AICoachChatView: View {
     @Environment(AICoachService.self) private var coach
     @Environment(HealthKitManager.self) private var health
+    @Environment(PedometerService.self) private var pedometer
+    @Environment(SettingsStore.self) private var settings
     @Environment(UserProfileStore.self) private var userProfile
     @Environment(AccountManager.self) private var account
     @Environment(\.colorScheme) private var colorScheme
@@ -27,6 +29,7 @@ struct AICoachChatView: View {
     private var recentSessions: [WorkoutSession]
 
     @State private var draft: String = ""
+    @State private var dictationPrefix: String = ""
     @State private var speech = SpeechManager()
     @State private var isConsentExpanded: Bool = false
     @State private var isNearBottom: Bool = true
@@ -42,8 +45,20 @@ struct AICoachChatView: View {
         isRussian ? "ru" : "en"
     }
 
-    private var isGuestLocked: Bool {
-        account.isGuest
+    private var isAuthLocked: Bool {
+        account.requiresAppleSignInForCloud
+    }
+
+    private var isQuotaLocked: Bool {
+        coach.quotaLimitReached != nil
+    }
+
+    private var isCoachDisabled: Bool {
+        !coach.isCoachEnabled
+    }
+
+    private var isInputLocked: Bool {
+        isAuthLocked || isQuotaLocked || isCoachDisabled
     }
 
     private var showFullConsentCard: Bool {
@@ -62,13 +77,19 @@ struct AICoachChatView: View {
         .background(Color("StepperCanvas").ignoresSafeArea())
         .onAppear {
             speech.updateLocale(locale)
+            coach.clearExpiredQuotaIfNeeded()
         }
         .onChange(of: locale) { _, newLocale in
             speech.updateLocale(newLocale)
         }
         .onChange(of: speech.recognizedText) { _, spoken in
             if !spoken.isEmpty {
-                draft = spoken
+                draft = dictationPrefix.isEmpty ? spoken : "\(dictationPrefix) \(spoken)"
+            }
+        }
+        .onChange(of: speech.isRecording) { _, recording in
+            if !recording {
+                dictationPrefix = ""
             }
         }
         .onChange(of: coach.transcript.isEmpty) { _, isEmpty in
@@ -250,7 +271,7 @@ struct AICoachChatView: View {
     @ViewBuilder
     private var statusBanners: some View {
         VStack(spacing: 8) {
-            if isGuestLocked {
+            if isAuthLocked {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(alignment: .top, spacing: 10) {
                         Image(systemName: "person.badge.key.fill")
@@ -262,6 +283,37 @@ struct AICoachChatView: View {
                             .foregroundStyle(Color("StepperTextPrimary"))
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
+                    }
+
+                    if let authError = account.lastError, !authError.isEmpty {
+                        HStack(alignment: .center, spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.caption)
+                                .foregroundStyle(Color("StepperDestructive"))
+                                .accessibilityHidden(true)
+                            Text(authError)
+                                .font(.caption)
+                                .foregroundStyle(Color("StepperTextPrimary"))
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 4)
+                            Button {
+                                account.lastError = nil
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.caption.weight(.bold))
+                                    .foregroundStyle(Color("StepperTextSecondary"))
+                                    .frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(Text("ai.coach.dismissError.accessibility"))
+                        }
+                        .padding(.leading, 10)
+                        .padding(.trailing, 2)
+                        .background(
+                            Color("StepperDestructive").opacity(colorScheme == .dark ? 0.14 : 0.08),
+                            in: .rect(cornerRadius: 10, style: .continuous)
+                        )
                     }
 
                     SignInWithAppleButton(.signIn) { request in
@@ -280,6 +332,58 @@ struct AICoachChatView: View {
                 .overlay(
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .strokeBorder(Color("StepperBorder"), lineWidth: 1)
+                )
+            }
+
+            if isCoachDisabled {
+                HStack(alignment: .center, spacing: 10) {
+                    Image(systemName: "pause.circle.fill")
+                        .font(.title3)
+                        .foregroundStyle(Color("StepperAmber"))
+                        .accessibilityHidden(true)
+                    Text("ai.coach.error.serviceUnavailable")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Color("StepperTextPrimary"))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+                .padding(12)
+                .background(Color("StepperSurfaceElevated"), in: .rect(cornerRadius: 14, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(Color("StepperAmber").opacity(0.45), lineWidth: 1)
+                )
+            }
+
+            if let speechError = speech.lastError, !speechError.isEmpty {
+                HStack(alignment: .center, spacing: 8) {
+                    Image(systemName: "mic.slash.fill")
+                        .font(.subheadline)
+                        .foregroundStyle(Color("StepperCoral"))
+                        .accessibilityHidden(true)
+                    Text(speechError)
+                        .font(.caption)
+                        .foregroundStyle(Color("StepperTextPrimary"))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 4)
+                    Button {
+                        speech.lastError = nil
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(Color("StepperTextSecondary"))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text("ai.coach.dismissError.accessibility"))
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Color("StepperSurfaceElevated"), in: .rect(cornerRadius: 14, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(Color("StepperCoral").opacity(0.4), lineWidth: 1)
                 )
             }
 
@@ -334,7 +438,7 @@ struct AICoachChatView: View {
                                 .background(StepperPalette.coralFill, in: Capsule())
                         }
                         .buttonStyle(.plain)
-                        .disabled(coach.isThinking || isGuestLocked)
+                        .disabled(coach.isThinking || isInputLocked)
                         .accessibilityLabel(Text("ai.coach.retry.accessibility"))
                     }
 
@@ -458,8 +562,8 @@ struct AICoachChatView: View {
                                 )
                         }
                         .buttonStyle(.plain)
-                        .disabled(coach.isThinking || isGuestLocked)
-                        .opacity(isGuestLocked ? 0.45 : 1.0)
+                        .disabled(coach.isThinking || isInputLocked)
+                        .opacity(isInputLocked ? 0.45 : 1.0)
                     }
                 }
             }
@@ -516,14 +620,14 @@ struct AICoachChatView: View {
                         )
                 }
                 .buttonStyle(.plain)
-                .disabled(coach.isThinking || isGuestLocked)
-                .opacity(isGuestLocked ? 0.45 : 1.0)
+                .disabled(coach.isThinking || isInputLocked)
+                .opacity(isInputLocked ? 0.45 : 1.0)
                 .accessibilityLabel(
                     Text(speech.isRecording ? "ai.coach.mic.stop.accessibility" : "ai.coach.mic.start.accessibility")
                 )
 
                 TextField(
-                    isGuestLocked ? "ai.coach.guest.placeholder" : "ai.coach.placeholder",
+                    isAuthLocked ? "ai.coach.guest.placeholder" : "ai.coach.placeholder",
                     text: $draft,
                     axis: .vertical
                 )
@@ -540,29 +644,44 @@ struct AICoachChatView: View {
                     RoundedRectangle(cornerRadius: 20, style: .continuous)
                         .strokeBorder(Color("StepperBorder"), lineWidth: 1)
                 )
-                .disabled(isGuestLocked)
-                .opacity(isGuestLocked ? 0.55 : 1.0)
+                .disabled(isInputLocked)
+                .opacity(isInputLocked ? 0.55 : 1.0)
                 .focused($inputFocused)
 
-                Button {
-                    send()
-                } label: {
-                    Image(systemName: "arrow.up")
-                        .font(.headline.weight(.bold))
-                        .foregroundStyle(canSend ? .white : Color("StepperTextSecondary"))
-                        .frame(width: 44, height: 44)
-                        .background(
-                            canSend ? StepperPalette.coralFill : Color("StepperSurface"),
-                            in: Circle()
-                        )
-                        .overlay(
-                            Circle()
-                                .strokeBorder(canSend ? Color.clear : Color("StepperBorder"), lineWidth: 1)
-                        )
+                if coach.isThinking {
+                    Button {
+                        StepperHaptics.impact(.light)
+                        coach.cancelActiveRequest()
+                    } label: {
+                        Image(systemName: "stop.fill")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 44, height: 44)
+                            .background(StepperPalette.coralFill, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text("ai.coach.stop.accessibility"))
+                } else {
+                    Button {
+                        send()
+                    } label: {
+                        Image(systemName: "arrow.up")
+                            .font(.headline.weight(.bold))
+                            .foregroundStyle(canSend ? .white : Color("StepperTextSecondary"))
+                            .frame(width: 44, height: 44)
+                            .background(
+                                canSend ? StepperPalette.coralFill : Color("StepperSurface"),
+                                in: Circle()
+                            )
+                            .overlay(
+                                Circle()
+                                    .strokeBorder(canSend ? Color.clear : Color("StepperBorder"), lineWidth: 1)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!canSend)
+                    .accessibilityLabel(Text("ai.coach.send.accessibility"))
                 }
-                .buttonStyle(.plain)
-                .disabled(!canSend)
-                .accessibilityLabel(Text("ai.coach.send.accessibility"))
             }
 
             Text("ai.coach.disclaimer")
@@ -581,7 +700,7 @@ struct AICoachChatView: View {
     // MARK: - Actions & Context Builder
 
     private var canSend: Bool {
-        !isGuestLocked
+        !isInputLocked
             && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !coach.isThinking
     }
@@ -595,20 +714,23 @@ struct AICoachChatView: View {
     }
 
     private func toggleMicrophone() {
-        guard !isGuestLocked else { return }
+        guard !isInputLocked else { return }
         if speech.isRecording {
             speech.stopRecording()
+            dictationPrefix = ""
         } else {
             inputFocused = false
+            dictationPrefix = draft.trimmingCharacters(in: .whitespacesAndNewlines)
             speech.startRecording(locale: locale)
         }
     }
 
     private func send() {
-        guard !isGuestLocked else { return }
+        guard !isInputLocked else { return }
         if speech.isRecording {
             speech.stopRecording()
         }
+        dictationPrefix = ""
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         draft = ""
@@ -623,7 +745,7 @@ struct AICoachChatView: View {
     }
 
     private func retryLastPrompt() {
-        guard !isGuestLocked else { return }
+        guard !isInputLocked else { return }
         let snapshot = buildContextSnapshotIfConsented()
         let code = localeCode
         Task {
@@ -635,7 +757,9 @@ struct AICoachChatView: View {
         guard coach.hasConsentedToActivityContext else { return nil }
 
         let goal = Int(userProfile.dailyStepGoal.rounded())
-        let todaySteps = health.todaySteps.map { Int($0.rounded()) }
+        let hkSteps = health.todaySteps.map { Int($0.rounded()) }
+        let liveSteps = pedometer.liveTodaySteps
+        let todaySteps: Int? = (hkSteps == nil && liveSteps == 0) ? nil : max(hkSteps ?? 0, liveSteps)
         let streak = health.currentStreakDays(goal: userProfile.dailyStepGoal)
 
         let cal = Calendar.current
@@ -668,7 +792,8 @@ struct AICoachChatView: View {
             dailyStepGoal: goal,
             sevenDayAverageSteps: sevenDayAvg,
             streakDays: streak,
-            recentWorkouts: workoutSummaries
+            recentWorkouts: workoutSummaries,
+            distanceUnit: settings.distanceUnit
         )
     }
 

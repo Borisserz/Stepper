@@ -118,7 +118,19 @@ struct WalkGPSTabView: View {
             }
         }
         .fullScreenCover(isPresented: $showRecordWorkout) {
-            RecordWorkoutView(initialActivity: selectedActivity, returnModeOnIdleDismiss: .mapPreview)
+            if recorder.state == .idle {
+                RecordWorkoutView(
+                    initialActivity: selectedActivity,
+                    autoStart: true,
+                    returnModeOnIdleDismiss: .mapPreview
+                )
+            } else {
+                RecordWorkoutView(
+                    initialActivity: recorder.activity,
+                    autoStart: false,
+                    returnModeOnIdleDismiss: .mapPreview
+                )
+            }
         }
         .sheet(isPresented: $showExpeditions) {
             ExpeditionsIslandsSheet()
@@ -296,17 +308,35 @@ struct WalkGPSTabView: View {
                     )
                 }
 
-                // Primary Start GPS Workout CTA (natural per-activity localized label)
+                // Primary Start / Return to Active GPS Workout CTA
                 Button {
                     StepperHaptics.impact(.heavy)
                     showRecordWorkout = true
                 } label: {
+                    let isActive = recorder.state != .idle
                     HStack(spacing: 8) {
-                        Image(systemName: selectedActivity.icon)
-                            .font(.headline.weight(.bold))
-                        Text(selectedActivity.startActionKey)
-                            .font(.headline.weight(.heavy))
-                            .fontDesign(.rounded)
+                        if isActive {
+                            Circle()
+                                .fill(recorder.state == .recording ? StepperPalette.emerald : StepperPalette.amber)
+                                .frame(width: 9, height: 9)
+                                .overlay(Circle().stroke(Color.white.opacity(0.8), lineWidth: 1))
+                            Text("walk.action.returnToWorkout")
+                                .font(.headline.weight(.heavy))
+                                .fontDesign(.rounded)
+                            Text(formattedActiveElapsed)
+                                .font(.subheadline.weight(.bold))
+                                .fontDesign(.rounded)
+                                .monospacedDigit()
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(Color.white.opacity(0.20), in: Capsule())
+                        } else {
+                            Image(systemName: selectedActivity.icon)
+                                .font(.headline.weight(.bold))
+                            Text(selectedActivity.startActionKey)
+                                .font(.headline.weight(.heavy))
+                                .fontDesign(.rounded)
+                        }
                     }
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity)
@@ -446,6 +476,17 @@ struct WalkGPSTabView: View {
     private var formattedExerciseMinutes: String {
         let mins = Int((health.todayExerciseMinutes ?? 0).rounded())
         return LocalizedUnits.minutes(mins, locale: locale)
+    }
+
+    private var formattedActiveElapsed: String {
+        let total = Int(max(0, recorder.elapsedSeconds))
+        let h = total / 3600
+        let m = (total % 3600) / 60
+        let s = total % 60
+        if h > 0 {
+            return String(format: "%d:%02d:%02d", h, m, s)
+        }
+        return String(format: "%02d:%02d", m, s)
     }
 
     private func telemetryTile(

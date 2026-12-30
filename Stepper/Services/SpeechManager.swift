@@ -127,6 +127,15 @@ final class SpeechManager {
             return
         }
 
+        guard let recognizer = speechRecognizer, recognizer.isAvailable else {
+            lastError = LocalizedUnits.localized(
+                "ai.coach.mic.speechUnavailable",
+                locale: defaultLocale,
+                defaultValue: "Speech recognition is currently unavailable. Please try again later or type your message."
+            )
+            return
+        }
+
         recognizedText = ""
         let audioSession = AVAudioSession.sharedInstance()
         do {

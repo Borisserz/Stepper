@@ -27,6 +27,23 @@ nonisolated struct CoachContextSnapshot: Equatable, Sendable {
     let sevenDayAverageSteps: Int?
     let streakDays: Int
     let recentWorkouts: [WorkoutSummary]
+    let distanceUnit: DistanceUnit
+
+    init(
+        todaySteps: Int?,
+        dailyStepGoal: Int,
+        sevenDayAverageSteps: Int?,
+        streakDays: Int,
+        recentWorkouts: [WorkoutSummary],
+        distanceUnit: DistanceUnit = .kilometres
+    ) {
+        self.todaySteps = todaySteps
+        self.dailyStepGoal = dailyStepGoal
+        self.sevenDayAverageSteps = sevenDayAverageSteps
+        self.streakDays = streakDays
+        self.recentWorkouts = recentWorkouts
+        self.distanceUnit = distanceUnit
+    }
 
     func formattedSummary(localeCode: String) -> String? {
         var lines: [String] = []
@@ -42,11 +59,13 @@ nonisolated struct CoachContextSnapshot: Equatable, Sendable {
             lines.append("Current goal streak: \(streakDays) days")
         }
         if !recentWorkouts.isEmpty {
+            let unitSuffix = distanceUnit == .miles ? "mi" : "km"
+            let divisor = distanceUnit == .miles ? 1_609.344 : 1_000.0
             let workoutParts = recentWorkouts.prefix(3).map { item -> String in
                 let dateText = item.startedAt.formatted(.iso8601.year().month().day())
-                let km = String(format: "%.2f", max(0, item.distanceMeters) / 1_000.0)
+                let dist = String(format: "%.2f", max(0, item.distanceMeters) / divisor)
                 let mins = Int((max(0, item.elapsedSeconds) / 60.0).rounded())
-                return "\(dateText) \(item.activityRaw) \(km)km \(mins)min"
+                return "\(dateText) \(item.activityRaw) \(dist)\(unitSuffix) \(mins)min"
             }
             lines.append("Recent Stepper workouts: \(workoutParts.joined(separator: "; "))")
         }
@@ -158,6 +177,40 @@ final class AICoachService: AICoachServing {
             context: context,
             localeCode: localeCode
         )
+    }
+
+    /// Stops the active AI request/stream cleanly while keeping any text already received.
+    func cancelActiveRequest() {
+        activeRequestID = nil
+        activeTask?.cancel()
+        activeTask = nil
+        if let lastIndex = transcript.indices.last, transcript[lastIndex].isStreaming {
+            transcript[lastIndex].isStreaming = false
+        }
+        isThinking = false
+        isStreaming = false
+    }
+
+    /// Clears a cached daily quota banner once the server-provided reset time has passed.
+    func clearExpiredQuotaIfNeeded(now: Date = Date()) {
+        guard let quota = quotaLimitReached,
+              let resetAt = quota.resetAt,
+              now >= resetAt else {
+            return
+        }
+        quotaLimitReached = nil
+    }
+
+    /// Test/debug helper to seed a quota state without making a network request.
+    func setQuotaLimitForTesting(_ info: QuotaLimitInfo?) {
+        quotaLimitReached = info
+    }
+
+    /// Test/debug helper to simulate an active in-flight stream turn for cancellation tests.
+    func seedStreamingTurnForTesting(text: String = "Partial reply") {
+        transcript.append(Turn(role: .assistant, text: text, isStreaming: true))
+        isThinking = true
+        isStreaming = true
     }
 
     func resetConversation() {
@@ -330,8 +383,8 @@ final class AICoachService: AICoachServing {
         if let explicit, !explicit.isEmpty {
             return explicit.lowercased().hasPrefix("ru") ? "ru" : "en"
         }
-        let preferred = Locale.preferredLanguages.first ?? Locale.current.identifier
-        return preferred.lowercased().hasPrefix("ru") ? "ru" : "en"
+        let resolved = LocalizedUnits.resolvedAppLocale(defaults: defaults)
+        return LocalizedUnits.isRussian(resolved) ? "ru" : "en"
     }
 
     // MARK: - Types

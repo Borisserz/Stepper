@@ -167,6 +167,7 @@ private struct MainTabsView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(AppDependencies.self) private var dependencies
     @Environment(AppRouter.self) private var router
+    @Environment(AccountManager.self) private var account
     @Environment(SettingsStore.self) private var settings
     @Environment(UserProfileStore.self) private var userProfile
     @Environment(HealthKitManager.self) private var health
@@ -225,12 +226,24 @@ private struct MainTabsView: View {
             #endif
             checkForInterruptedWorkout()
             consumeRouterWorkoutActions()
-            await firestoreSync.pullIfNeeded(into: modelContext)
+            await firestoreSync.pullIfNeeded(into: modelContext, ecosystemSync: ecosystemSync)
             await health.refreshAll(context: modelContext)
             await health.setupBackgroundDelivery()
             ecosystemSync.refreshEcosystemReadState()
             pedometer.startLiveUpdates()
             await syncRemindersAndReviewMilestone()
+        }
+        .onChange(of: account.account?.method) { _, newMethod in
+            guard newMethod == .apple else { return }
+            Task {
+                await firestoreSync.reconcile(in: modelContext, ecosystemSync: ecosystemSync)
+            }
+        }
+        .onChange(of: account.account?.userID) { _, _ in
+            guard account.account?.method == .apple else { return }
+            Task {
+                await firestoreSync.reconcile(in: modelContext, ecosystemSync: ecosystemSync)
+            }
         }
         .onChange(of: scenePhase) { _, phase in
             #if DEBUG
@@ -243,6 +256,9 @@ private struct MainTabsView: View {
                 }
                 consumeRouterWorkoutActions()
                 Task {
+                    if account.account?.method == .apple {
+                        await firestoreSync.reconcile(in: modelContext, ecosystemSync: ecosystemSync)
+                    }
                     await health.refreshAll(context: modelContext)
                     ecosystemSync.refreshEcosystemReadState()
                     await syncRemindersAndReviewMilestone()

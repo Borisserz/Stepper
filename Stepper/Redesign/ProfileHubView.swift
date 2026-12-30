@@ -17,7 +17,6 @@
 import AuthenticationServices
 import SwiftData
 import SwiftUI
-import WidgetKit
 
 struct ProfileHubView: View {
     @Environment(\.colorScheme) private var colorScheme
@@ -231,8 +230,14 @@ struct ProfileHubView: View {
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
-        .alert(Text("profile.delete.confirm.title"), isPresented: $showDeleteConfirm) {
-            Button("profile.delete.confirm.action", role: .destructive) {
+        .alert(
+            Text(account.isGuest ? "profile.delete.guest.confirm.title" : "profile.delete.confirm.title"),
+            isPresented: $showDeleteConfirm
+        ) {
+            Button(
+                account.isGuest ? "profile.delete.guest.confirm.action" : "profile.delete.confirm.action",
+                role: .destructive
+            ) {
                 Task {
                     isDeleting = true
                     defer { isDeleting = false }
@@ -241,7 +246,7 @@ struct ProfileHubView: View {
             }
             Button("common.cancel", role: .cancel) { }
         } message: {
-            Text("profile.delete.confirm.message")
+            Text(account.isGuest ? "profile.delete.guest.confirm.message" : "profile.delete.confirm.message")
         }
         .alert(Text("profile.account.errorTitle"), isPresented: $showAccountError) {
             Button("common.ok", role: .cancel) {
@@ -268,7 +273,6 @@ struct ProfileHubView: View {
             context: modelContext,
             distanceUnitRaw: settings.distanceUnit.rawValue
         )
-        WidgetCenter.shared.reloadTimelines(ofKind: "StepsRingWidget")
     }
 
     private func updateStepGoal(_ newValue: Double) {
@@ -866,7 +870,7 @@ struct ProfileHubView: View {
                 .foregroundStyle(p.primaryText)
                 .accessibilityAddTraits(.isHeader)
 
-            if account.account == nil || account.isGuest {
+            if account.requiresAppleSignInForCloud {
                 SignInWithAppleButton(.signIn) { request in
                     account.configureAppleRequest(request)
                 } onCompletion: { result in

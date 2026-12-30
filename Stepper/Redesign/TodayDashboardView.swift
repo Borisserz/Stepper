@@ -11,11 +11,13 @@
 //
 
 import CoreLocation
+import SwiftData
 import SwiftUI
 
 struct TodayDashboardView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.locale) private var locale
+    @Environment(\.modelContext) private var modelContext
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(AppRouter.self) private var router
@@ -24,6 +26,8 @@ struct TodayDashboardView: View {
     @Environment(LocationManager.self) private var locManager
     @Environment(PedometerService.self) private var pedometer
     @Environment(UserProfileStore.self) private var userProfile
+    @Environment(EcosystemSyncManager.self) private var ecosystemSync
+    @Environment(WorkoutRecorder.self) private var recorder
 
     @AppStorage("stepper.appearanceMode") private var appearanceRaw: String = StepperAppearanceMode.auto.rawValue
     @AppStorage("stepper.activeIslandID") private var activeIslandID: String = "kyoto"
@@ -100,13 +104,25 @@ struct TodayDashboardView: View {
                     .padding(.bottom, 28)
                 }
                 .refreshable {
-                    await health.refreshAll()
+                    await health.refreshAll(context: modelContext)
+                    ecosystemSync.refreshEcosystemReadState()
                 }
             }
             .navigationTitle(Text("tab.today"))
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button {
+                        StepperHaptics.impact(.light)
+                        showAICoachSheet = true
+                    } label: {
+                        Image(systemName: "sparkles")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(StepperPalette.wayfinderBlue)
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
+                    .accessibilityLabel(Text("today.action.aiCoach"))
+
                     themeMenu(palette: p)
                 }
             }
@@ -317,12 +333,17 @@ struct TodayDashboardView: View {
     }
 
     private func startWalkQuickButton(remain: Int) -> some View {
-        Button {
+        let isWorkoutActive = recorder.state != .idle
+        return Button {
             StepperHaptics.impact(.heavy)
-            onStartWalk()
+            if isWorkoutActive {
+                router.shouldPresentActiveWorkout = true
+            } else {
+                onStartWalk()
+            }
         } label: {
             HStack(spacing: 10) {
-                Image(systemName: "figure.walk")
+                Image(systemName: isWorkoutActive ? recorder.activity.icon : "figure.walk")
                     .font(.headline.weight(.bold))
                     .foregroundStyle(.white)
                     .frame(width: 34, height: 34)
@@ -330,23 +351,36 @@ struct TodayDashboardView: View {
                     .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("today.action.startWalk")
-                        .font(.subheadline.weight(.bold))
-                        .fontDesign(.rounded)
-                        .foregroundStyle(.white)
-                        .fixedSize(horizontal: true, vertical: false)
-                    if remain > 0 {
-                        Text("today.action.remaining \(remain)")
+                    if isWorkoutActive {
+                        Text("walk.action.returnToWorkout")
+                            .font(.subheadline.weight(.bold))
+                            .fontDesign(.rounded)
+                            .foregroundStyle(.white)
+                            .fixedSize(horizontal: true, vertical: false)
+                        Text(recorder.state == .recording ? "workout.record.status.recording" : "workout.record.status.paused")
                             .font(.caption.weight(.medium))
                             .fontDesign(.rounded)
                             .foregroundStyle(Color.white.opacity(0.92))
                             .fixedSize(horizontal: true, vertical: false)
                     } else {
-                        Text("today.action.goalComplete")
-                            .font(.caption.weight(.medium))
+                        Text("today.action.startWalk")
+                            .font(.subheadline.weight(.bold))
                             .fontDesign(.rounded)
-                            .foregroundStyle(Color.white.opacity(0.92))
+                            .foregroundStyle(.white)
                             .fixedSize(horizontal: true, vertical: false)
+                        if remain > 0 {
+                            Text("today.action.remaining \(remain)")
+                                .font(.caption.weight(.medium))
+                                .fontDesign(.rounded)
+                                .foregroundStyle(Color.white.opacity(0.92))
+                                .fixedSize(horizontal: true, vertical: false)
+                        } else {
+                            Text("today.action.goalComplete")
+                                .font(.caption.weight(.medium))
+                                .fontDesign(.rounded)
+                                .foregroundStyle(Color.white.opacity(0.92))
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
                     }
                 }
                 Spacer(minLength: 0)

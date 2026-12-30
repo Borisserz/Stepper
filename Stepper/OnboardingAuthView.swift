@@ -173,21 +173,30 @@ struct OnboardingAuthView: View {
 
             // Actions: Sign in with Apple + Guest
             VStack(spacing: 12) {
-                SignInWithAppleButton(.signIn) { request in
-                    account.configureAppleRequest(request)
-                } onCompletion: { result in
-                    Task {
-                        await account.handleAppleResult(result)
-                        if account.isSignedIn {
-                            onComplete()
+                ZStack {
+                    SignInWithAppleButton(.signIn) { request in
+                        account.configureAppleRequest(request)
+                    } onCompletion: { result in
+                        Task {
+                            await account.handleAppleResult(result)
+                            if account.isSignedIn {
+                                onComplete()
+                            }
                         }
                     }
+                    .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
+                    .id(colorScheme)
+                    .frame(height: 52)
+                    .clipShape(.rect(cornerRadius: 16))
+                    .disabled(account.isAuthorizing)
+                    .opacity(account.isAuthorizing ? 0.55 : 1.0)
+
+                    if account.isAuthorizing {
+                        ProgressView()
+                            .tint(colorScheme == .dark ? .black : .white)
+                            .allowsHitTesting(false)
+                    }
                 }
-                .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
-                .id(colorScheme)
-                .frame(height: 52)
-                .clipShape(.rect(cornerRadius: 16))
-                .disabled(account.isAuthorizing)
 
                 Button {
                     StepperHaptics.impact(.light)
@@ -206,6 +215,8 @@ struct OnboardingAuthView: View {
                         )
                 }
                 .buttonStyle(.plain)
+                .disabled(account.isAuthorizing)
+                .opacity(account.isAuthorizing ? 0.55 : 1.0)
             }
 
             // Tappable Legal Links

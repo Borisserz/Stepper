@@ -12,6 +12,7 @@
 //
 
 import Charts
+import SwiftData
 import SwiftUI
 
 struct ProgressDayPoint: Identifiable {
@@ -24,6 +25,7 @@ struct ProgressDayPoint: Identifiable {
 struct ProgressAnalyticsView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.locale) private var locale
+    @Environment(\.modelContext) private var modelContext
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -32,6 +34,7 @@ struct ProgressAnalyticsView: View {
     @Environment(PedometerService.self) private var pedometer
     @Environment(SettingsStore.self) private var settings
     @Environment(UserProfileStore.self) private var userProfile
+    @Environment(EcosystemSyncManager.self) private var ecosystemSync
 
     @AppStorage("stepper.activeIslandID") private var activeIslandID: String = "kyoto"
 
@@ -147,7 +150,8 @@ struct ProgressAnalyticsView: View {
                     .padding(.bottom, 28)
                 }
                 .refreshable {
-                    await health.refreshAll()
+                    await health.refreshAll(context: modelContext)
+                    ecosystemSync.refreshEcosystemReadState()
                 }
             }
             .navigationTitle(Text("tab.progress"))

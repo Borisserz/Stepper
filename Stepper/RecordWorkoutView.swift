@@ -35,6 +35,7 @@ struct RecordWorkoutView: View {
     @State private var isSaving = false
     @State private var saveError: String?
     @State private var showSaveError = false
+    @State private var shouldDismissAfterSaveError = false
 
     init(
         initialActivity: ActivityType = .walk,
@@ -98,7 +99,13 @@ struct RecordWorkoutView: View {
             Text("workout.record.discard.message")
         }
         .alert(Text("workout.record.error.title"), isPresented: $showSaveError) {
-            Button(role: .cancel) { saveError = nil } label: { Text("common.ok") }
+            Button(role: .cancel) {
+                saveError = nil
+                if shouldDismissAfterSaveError {
+                    shouldDismissAfterSaveError = false
+                    dismiss()
+                }
+            } label: { Text("common.ok") }
         } message: {
             Text(saveError ?? "")
         }
@@ -473,9 +480,19 @@ struct RecordWorkoutView: View {
         isSaving = true
         defer { isSaving = false }
         recorder.lastError = nil
-        _ = await recorder.stop(savingTo: modelContext)
+        shouldDismissAfterSaveError = false
+        let saved = await recorder.stop(savingTo: modelContext)
         if let err = recorder.lastError {
-            saveError = err
+            if saved != nil {
+                shouldDismissAfterSaveError = true
+                saveError = LocalizedUnits.localizedFormat(
+                    "workout.record.savedLocalHealthFailed %@",
+                    locale: locale,
+                    arguments: [err]
+                )
+            } else {
+                saveError = err
+            }
             showSaveError = true
             return
         }

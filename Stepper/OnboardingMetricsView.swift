@@ -7,6 +7,7 @@
 //  and transitions immediately with zero fake calibration delays.
 //
 
+import SwiftData
 import SwiftUI
 
 enum UserActivityLevel: String, CaseIterable, Identifiable {
@@ -69,8 +70,14 @@ struct OnboardingMetricsView: View {
     var onComplete: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.locale) private var locale
+    @Environment(\.modelContext) private var modelContext
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(UserProfileStore.self) private var userProfile
+    @Environment(EcosystemSyncManager.self) private var ecosystemSync
+    @Environment(SettingsStore.self) private var settings
+    @Environment(HealthKitManager.self) private var health
+    @Environment(PedometerService.self) private var pedometer
 
     enum Step {
         case metrics
@@ -118,6 +125,19 @@ struct OnboardingMetricsView: View {
                                 if metrics.activityLevel != .none {
                                     userProfile.dailyStepGoal = metrics.activityLevel.suggestedDailyGoal
                                 }
+                                let steps = max(Int((health.todaySteps ?? 0).rounded()), pedometer.liveTodaySteps)
+                                let goal = max(1_000, Int(userProfile.dailyStepGoal.rounded()))
+                                let streak = health.currentStreakDays(goal: userProfile.dailyStepGoal)
+                                ecosystemSync.publishDailySnapshot(
+                                    steps: steps,
+                                    stepGoal: goal,
+                                    distanceMeters: health.todayDistanceMeters ?? 0,
+                                    activeCaloriesBurned: Int((health.todayActiveKilocalories ?? 0).rounded()),
+                                    streakDays: streak,
+                                    recentDailySteps: health.recentDailySteps,
+                                    context: modelContext,
+                                    distanceUnitRaw: settings.distanceUnit.rawValue
+                                )
                                 StepperHaptics.notification(.success)
                                 onComplete()
                             }
@@ -280,6 +300,7 @@ private struct MetricWheelColumn: View {
 
 private struct ActivityLevelStepView: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.locale) private var locale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var metrics: UserMetrics
     let onBack: () -> Void
@@ -330,18 +351,33 @@ private struct ActivityLevelStepView: View {
                                     )
                                     .accessibilityHidden(true)
 
-                                VStack(alignment: .leading, spacing: 3) {
+                                VStack(alignment: .leading, spacing: 4) {
                                     Text(level.localizedTitleKey)
                                         .font(.headline.weight(.bold))
                                         .fontDesign(.rounded)
                                         .foregroundStyle(p.primaryText)
+                                        .fixedSize(horizontal: false, vertical: true)
                                     Text(level.localizedDescriptionKey)
                                         .font(.footnote)
                                         .foregroundStyle(p.secondaryText)
                                         .fixedSize(horizontal: false, vertical: true)
+                                    let goalLabel = LocalizedUnits.compactStepGoal(level.suggestedDailyGoal, locale: locale)
+                                    Text("onboarding.activity.goalBadge \(goalLabel)")
+                                        .font(.caption.weight(.bold))
+                                        .fontDesign(.rounded)
+                                        .monospacedDigit()
+                                        .foregroundStyle(StepperPalette.coral)
+                                        .lineLimit(1)
+                                        .padding(.horizontal, 9)
+                                        .padding(.vertical, 3)
+                                        .background(
+                                            StepperPalette.coral.opacity(StepperPalette.pillTintOpacity(for: colorScheme)),
+                                            in: Capsule()
+                                        )
+                                        .padding(.top, 2)
                                 }
 
-                                Spacer(minLength: 8)
+                                Spacer(minLength: 4)
 
                                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                                     .font(.title3)
