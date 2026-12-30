@@ -3,11 +3,11 @@
 //  Stepper
 //
 //  Tab 1 — Today:
-//  - Unified Daylight/OLED Kinetic Coral layout, adaptive 2-column grid on iPad
+//  - Native NavigationStack with large title + 3-state appearance menu (Auto/Daylight/OLED)
 //  - Interactive 360° 3D Sneaker (battery-aware, tab-visibility gated) + Titanium Step Ring
 //  - Real HealthKit Distance / Energy / Exercise Time metrics
-//  - 7-Day Streak Strip + Physical Page-Curl Calendar Sheet
-//  - 2.5D Expedition Portal + Quick Actions (Start Walk + AI Coach)
+//  - 7-Day Streak Strip (zero DateFormatter allocations) + Physical Page-Curl Calendar Sheet
+//  - 2.5D Expedition Portal + adaptive ViewThatFits Quick Actions (Start Walk + AI Coach)
 //
 
 import CoreLocation
@@ -17,6 +17,7 @@ struct TodayDashboardView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(AppRouter.self) private var router
     @Environment(HealthKitManager.self) private var health
@@ -34,7 +35,11 @@ struct TodayDashboardView: View {
     @State private var showCalendarSheet: Bool = false
     @State private var showExpeditionsSheet: Bool = false
     @State private var showAICoachSheet: Bool = false
-    @State private var selectedDayDetail: Date?
+    @State private var selectedDayDetail: IdentifiableDate?
+
+    private var currentAppearance: StepperAppearanceMode {
+        StepperAppearanceMode(rawValue: appearanceRaw) ?? .auto
+    }
 
     private var isTabVisible: Bool {
         router.selectedTab == 0 && !showCalendarSheet && !showExpeditionsSheet && !showAICoachSheet
@@ -55,50 +60,58 @@ struct TodayDashboardView: View {
     var body: some View {
         let p = StepperPalette(isDark: colorScheme == .dark)
 
-        ZStack {
-            p.canvas.ignoresSafeArea()
+        NavigationStack {
+            ZStack {
+                p.canvas.ignoresSafeArea()
 
-            ScrollView(showsIndicators: false) {
-                VStack(spacing: 16) {
-                    headerRow(palette: p)
-                    permissionBanners
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 16) {
+                        permissionBanners
 
-                    if horizontalSizeClass == .regular {
-                        HStack(alignment: .top, spacing: 18) {
-                            VStack(spacing: 16) {
-                                heroKineticCard(palette: p)
-                                quickActionsRow(palette: p)
-                                ConnectedEcosystemCard()
+                        if horizontalSizeClass == .regular {
+                            HStack(alignment: .top, spacing: 18) {
+                                VStack(spacing: 16) {
+                                    heroKineticCard(palette: p)
+                                    quickActionsRow(palette: p)
+                                    ConnectedEcosystemCard()
+                                }
+                                .frame(maxWidth: .infinity)
+
+                                VStack(spacing: 16) {
+                                    maxGuideCard
+                                    streakCard(palette: p)
+                                    expeditionPortalButton(palette: p)
+                                }
+                                .frame(maxWidth: .infinity)
                             }
-                            .frame(maxWidth: .infinity)
-
-                            VStack(spacing: 16) {
-                                maxGuideCard
-                                streakCard(palette: p)
-                                expeditionPortalButton(palette: p)
-                            }
-                            .frame(maxWidth: .infinity)
+                        } else {
+                            heroKineticCard(palette: p)
+                            maxGuideCard
+                            streakCard(palette: p)
+                            expeditionPortalButton(palette: p)
+                            quickActionsRow(palette: p)
+                            ConnectedEcosystemCard()
                         }
-                    } else {
-                        heroKineticCard(palette: p)
-                        maxGuideCard
-                        streakCard(palette: p)
-                        expeditionPortalButton(palette: p)
-                        quickActionsRow(palette: p)
-                        ConnectedEcosystemCard()
                     }
+                    .frame(maxWidth: 940)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 28)
                 }
-                .frame(maxWidth: 940)
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 16)
-                .padding(.bottom, 28)
+                .refreshable {
+                    await health.refreshAll()
+                }
             }
-            .refreshable {
-                await health.refreshAll()
+            .navigationTitle(Text("tab.today"))
+            .navigationBarTitleDisplayMode(.large)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    themeMenu(palette: p)
+                }
             }
         }
         .task {
-            locManager.requestAuth()
             await health.requestAuthorization()
             if router.shouldPresentExpeditions {
                 router.shouldPresentExpeditions = false
@@ -137,75 +150,56 @@ struct TodayDashboardView: View {
                     }
             }
         }
-        .sheet(item: Binding(
-            get: { selectedDayDetail.map(IdentifiableDate.init) },
-            set: { selectedDayDetail = $0?.date }
-        )) { item in
+        .sheet(item: $selectedDayDetail) { item in
             DayHourlyBreakdownSheet(date: item.date)
         }
     }
 
     // MARK: - Sections
 
-    private func headerRow(palette p: StepperPalette) -> some View {
-        HStack(alignment: .center) {
-            Text("tab.today")
-                .font(.largeTitle.weight(.heavy))
-                .fontDesign(.rounded)
-                .foregroundStyle(p.primaryText)
-
-            Spacer()
-
-            Button {
-                StepperHaptics.impact(.light)
-                let next: StepperAppearanceMode = (colorScheme == .dark) ? .daylight : .oledNight
-                appearanceRaw = next.rawValue
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: colorScheme == .dark ? "moon.stars.fill" : "sun.max.fill")
-                        .font(.footnote.weight(.bold))
-                        .foregroundStyle(StepperPalette.coral)
-                    Text(colorScheme == .dark ? "appearance.oledNight" : "appearance.daylight")
-                        .font(.footnote.weight(.bold))
-                        .fontDesign(.rounded)
-                        .foregroundStyle(p.primaryText)
+    private func themeMenu(palette p: StepperPalette) -> some View {
+        Menu {
+            ForEach(StepperAppearanceMode.allCases) { mode in
+                Button {
+                    StepperHaptics.selection()
+                    appearanceRaw = mode.rawValue
+                } label: {
+                    if currentAppearance == mode {
+                        Label(mode.labelKey, systemImage: "checkmark")
+                    } else {
+                        Label(mode.labelKey, systemImage: themeSymbol(for: mode))
+                    }
                 }
-                .padding(.horizontal, 14)
-                .frame(minHeight: 44)
-                .background(p.cardSurface, in: Capsule())
-                .overlay(Capsule().strokeBorder(p.cardBorder, lineWidth: 1))
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text("today.themeToggle.accessibility"))
+        } label: {
+            Image(systemName: themeSymbol(for: currentAppearance))
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(StepperPalette.coral)
+                .frame(minWidth: 44, minHeight: 44)
         }
-        .padding(.top, 4)
+        .accessibilityLabel(Text("today.themeToggle.accessibility"))
+    }
+
+    private func themeSymbol(for mode: StepperAppearanceMode) -> String {
+        switch mode {
+        case .auto: return "circle.lefthalf.filled"
+        case .daylight: return "sun.max.fill"
+        case .oledNight: return "moon.stars.fill"
+        }
     }
 
     private func heroKineticCard(palette p: StepperPalette) -> some View {
         VStack(spacing: 14) {
-            HStack(spacing: 12) {
-                ZStack {
-                    RadialGradient(
-                        colors: [
-                            StepperPalette.coral.opacity(colorScheme == .dark ? 0.20 : 0.10),
-                            Color.clear
-                        ],
-                        center: .center,
-                        startRadius: 8,
-                        endRadius: 84
-                    )
-                    Sneaker3DView(
-                        mode: .hero,
-                        hopTrigger: sneakerHopTrigger,
-                        isVisible: isTabVisible
-                    ) {
-                        sneakerHopTrigger += 1
-                    }
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(spacing: 14) {
+                    sneakerStage
+                    TitaniumStepRingView(steps: stepsToday, goal: goalInt, size: 152)
                 }
-                .frame(height: 152)
-                .frame(maxWidth: .infinity)
-
-                TitaniumStepRingView(steps: stepsToday, goal: goalInt, size: 148)
+            } else {
+                HStack(spacing: 12) {
+                    sneakerStage
+                    TitaniumStepRingView(steps: stepsToday, goal: goalInt, size: 148)
+                }
             }
 
             HStack(spacing: 10) {
@@ -230,6 +224,29 @@ struct TodayDashboardView: View {
             }
         }
         .stepperCard(cornerRadius: 26, padding: 16)
+    }
+
+    private var sneakerStage: some View {
+        ZStack {
+            RadialGradient(
+                colors: [
+                    StepperPalette.coral.opacity(colorScheme == .dark ? 0.20 : 0.10),
+                    Color.clear
+                ],
+                center: .center,
+                startRadius: 8,
+                endRadius: 84
+            )
+            Sneaker3DView(
+                mode: .hero,
+                hopTrigger: sneakerHopTrigger,
+                isVisible: isTabVisible
+            ) {
+                sneakerHopTrigger += 1
+            }
+        }
+        .frame(height: 152)
+        .frame(maxWidth: .infinity)
     }
 
     private var maxGuideCard: some View {
@@ -291,72 +308,92 @@ struct TodayDashboardView: View {
 
     private func quickActionsRow(palette p: StepperPalette) -> some View {
         let remain = max(0, goalInt - stepsToday)
-        return HStack(spacing: 12) {
-            Button {
-                StepperHaptics.impact(.heavy)
-                onStartWalk()
-            } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "figure.walk")
-                        .font(.headline.weight(.bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 34, height: 34)
-                        .background(Color.white.opacity(0.20), in: Circle())
-                        .accessibilityHidden(true)
-
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("today.action.startWalk")
-                            .font(.subheadline.weight(.bold))
-                            .fontDesign(.rounded)
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                        if remain > 0 {
-                            Text("today.action.remaining \(remain)")
-                                .font(.caption.weight(.medium))
-                                .fontDesign(.rounded)
-                                .foregroundStyle(Color.white.opacity(0.92))
-                                .lineLimit(1)
-                        } else {
-                            Text("today.action.goalComplete")
-                                .font(.caption.weight(.medium))
-                                .fontDesign(.rounded)
-                                .foregroundStyle(Color.white.opacity(0.92))
-                                .lineLimit(1)
-                        }
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 14)
-                .frame(minHeight: 58)
-                .background(StepperPalette.coralFill, in: Capsule())
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                startWalkQuickButton(remain: remain)
+                aiCoachQuickButton(palette: p, fullWidth: false)
             }
-            .buttonStyle(.plain)
 
-            Button {
-                StepperHaptics.impact(.medium)
-                showAICoachSheet = true
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "sparkles")
-                        .font(.subheadline.weight(.bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 32, height: 32)
-                        .background(StepperPalette.wayfinderBlueFill, in: Circle())
-                        .accessibilityHidden(true)
+            VStack(spacing: 10) {
+                startWalkQuickButton(remain: remain)
+                aiCoachQuickButton(palette: p, fullWidth: true)
+            }
+        }
+    }
 
-                    Text("today.action.aiCoach")
+    private func startWalkQuickButton(remain: Int) -> some View {
+        Button {
+            StepperHaptics.impact(.heavy)
+            onStartWalk()
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "figure.walk")
+                    .font(.headline.weight(.bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 34, height: 34)
+                    .background(Color.white.opacity(0.20), in: Circle())
+                    .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("today.action.startWalk")
                         .font(.subheadline.weight(.bold))
                         .fontDesign(.rounded)
-                        .foregroundStyle(p.primaryText)
-                        .lineLimit(1)
+                        .foregroundStyle(.white)
+                        .fixedSize(horizontal: true, vertical: false)
+                    if remain > 0 {
+                        Text("today.action.remaining \(remain)")
+                            .font(.caption.weight(.medium))
+                            .fontDesign(.rounded)
+                            .foregroundStyle(Color.white.opacity(0.92))
+                            .fixedSize(horizontal: true, vertical: false)
+                    } else {
+                        Text("today.action.goalComplete")
+                            .font(.caption.weight(.medium))
+                            .fontDesign(.rounded)
+                            .foregroundStyle(Color.white.opacity(0.92))
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
                 }
-                .padding(.horizontal, 16)
-                .frame(minHeight: 58)
-                .background(p.cardSurface, in: Capsule())
-                .overlay(Capsule().strokeBorder(p.cardBorder, lineWidth: 1))
+                Spacer(minLength: 0)
             }
-            .buttonStyle(.plain)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 58)
+            .background(StepperPalette.coralFill, in: Capsule())
         }
+        .buttonStyle(.plain)
+    }
+
+    private func aiCoachQuickButton(palette p: StepperPalette, fullWidth: Bool) -> some View {
+        Button {
+            StepperHaptics.impact(.medium)
+            showAICoachSheet = true
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "sparkles")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 32, height: 32)
+                    .background(StepperPalette.wayfinderBlueFill, in: Circle())
+                    .accessibilityHidden(true)
+
+                Text("today.action.aiCoach")
+                    .font(.subheadline.weight(.bold))
+                    .fontDesign(.rounded)
+                    .foregroundStyle(p.primaryText)
+                    .fixedSize(horizontal: !fullWidth, vertical: false)
+
+                if fullWidth {
+                    Spacer(minLength: 0)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 58)
+            .background(p.cardSurface, in: Capsule())
+            .overlay(Capsule().strokeBorder(p.cardBorder, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
     }
 
     private func streakCard(palette p: StepperPalette) -> some View {
@@ -365,10 +402,7 @@ struct TodayDashboardView: View {
         let dailyGoal = userProfile.dailyStepGoal
         let streak = health.currentStreakDays(goal: dailyGoal)
         let last7: [Date] = (0..<7).compactMap { cal.date(byAdding: .day, value: $0 - 6, to: todayStart) }
-
-        let df = DateFormatter()
-        df.locale = locale
-        df.dateFormat = "EE"
+        let weekdayStyle = Date.FormatStyle(date: .omitted, time: .omitted, locale: locale).weekday(.abbreviated)
 
         return VStack(spacing: 12) {
             HStack {
@@ -400,11 +434,13 @@ struct TodayDashboardView: View {
                             .font(.headline.weight(.heavy))
                             .fontDesign(.rounded)
                             .foregroundStyle(p.primaryText)
+                            .accessibilityAddTraits(.isHeader)
                     } else {
                         Text("today.streak.zero")
                             .font(.headline.weight(.heavy))
                             .fontDesign(.rounded)
                             .foregroundStyle(p.primaryText)
+                            .accessibilityAddTraits(.isHeader)
                     }
                     Text("today.streak.hint")
                         .font(.caption)
@@ -437,12 +473,12 @@ struct TodayDashboardView: View {
                     let s = isToday ? Double(stepsToday) : (health.recentDailySteps[day] ?? 0)
                     let met = s >= dailyGoal
                     let prog = min(1.0, s / max(1, dailyGoal))
-                    let wd = df.string(from: day).uppercased(with: locale)
+                    let wd = day.formatted(weekdayStyle).uppercased(with: locale)
                     let num = cal.component(.day, from: day)
 
                     Button {
                         StepperHaptics.impact(.light)
-                        selectedDayDetail = day
+                        selectedDayDetail = IdentifiableDate(date: day)
                     } label: {
                         VStack(spacing: 5) {
                             Text(wd)

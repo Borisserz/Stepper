@@ -154,9 +154,14 @@ struct WorkoutDetailView: View {
 
     var body: some View {
         let p = StepperPalette(isDark: colorScheme == .dark)
+        let hasRoute = session.routeSegments.contains { !$0.isEmpty }
 
         ZStack(alignment: .bottom) {
-            map
+            if hasRoute {
+                map(palette: p)
+            } else {
+                emptyRouteBackground(palette: p)
+            }
             summaryCard(palette: p)
                 .frame(maxWidth: 600)
         }
@@ -175,6 +180,7 @@ struct WorkoutDetailView: View {
         .alert(Text("workout.detail.delete.title"), isPresented: $showDeleteConfirm) {
             Button(role: .cancel) { } label: { Text("common.cancel") }
             Button(role: .destructive) {
+                StepperHaptics.notification(.warning)
                 let sessionID = session.id
                 let affectedDate = session.startedAt
                 let workoutUUID = session.healthKitWorkoutUUID
@@ -198,69 +204,181 @@ struct WorkoutDetailView: View {
 
                 dismiss()
             } label: { Text("workout.detail.delete.confirm") }
+        } message: {
+            Text("workout.detail.delete.message")
         }
         .onAppear { fitCamera() }
     }
 
-    private var map: some View {
+    private func emptyRouteBackground(palette p: StepperPalette) -> some View {
+        ZStack {
+            p.canvas.ignoresSafeArea()
+            VStack(spacing: 12) {
+                ZStack {
+                    Circle()
+                        .fill(StepperPalette.wayfinderBlue.opacity(colorScheme == .dark ? 0.20 : 0.12))
+                        .frame(width: 72, height: 72)
+                    Image(systemName: "map.slash")
+                        .font(.title.weight(.semibold))
+                        .foregroundStyle(StepperPalette.wayfinderBlue)
+                }
+                .accessibilityHidden(true)
+
+                Text("workout.detail.noRoute.title")
+                    .font(.headline.weight(.bold))
+                    .fontDesign(.rounded)
+                    .foregroundStyle(p.primaryText)
+
+                Text("workout.detail.noRoute.subtitle")
+                    .font(.footnote)
+                    .foregroundStyle(p.secondaryText)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 32)
+            }
+            .padding(.bottom, 220)
+        }
+    }
+
+    private func map(palette p: StepperPalette) -> some View {
         let segments = session.routeSegments
         let allCoords = segments.flatMap { $0 }
 
-        return Map(position: $cameraPosition, interactionModes: .all) {
-            ForEach(Array(segments.enumerated()), id: \.offset) { _, segment in
-                if segment.count >= 2 {
-                    MapPolyline(coordinates: segment)
-                        .stroke(
-                            StepperPalette.coral,
-                            style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round)
-                        )
+        return ZStack(alignment: .topLeading) {
+            Map(position: $cameraPosition, interactionModes: .all) {
+                ForEach(Array(segments.enumerated()), id: \.offset) { _, segment in
+                    if segment.count >= 2 {
+                        MapPolyline(coordinates: segment)
+                            .stroke(
+                                StepperPalette.coral,
+                                style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round)
+                            )
+                    }
+                }
+                if let start = allCoords.first {
+                    Annotation("", coordinate: start) {
+                        Circle()
+                            .fill(StepperPalette.emerald)
+                            .frame(width: 14, height: 14)
+                            .overlay(Circle().stroke(.white, lineWidth: 2))
+                            .accessibilityLabel(Text("workout.detail.legend.start"))
+                    }
+                }
+                if let end = allCoords.last, allCoords.count > 1 {
+                    Annotation("", coordinate: end) {
+                        Circle()
+                            .fill(StepperPalette.coral)
+                            .frame(width: 14, height: 14)
+                            .overlay(Circle().stroke(.white, lineWidth: 2))
+                            .accessibilityLabel(Text("workout.detail.legend.finish"))
+                    }
                 }
             }
-            if let start = allCoords.first {
-                Annotation("", coordinate: start) {
-                    Circle()
-                        .fill(StepperPalette.emerald)
-                        .frame(width: 14, height: 14)
-                        .overlay(Circle().stroke(.white, lineWidth: 2))
+            .mapStyle(.standard(elevation: .realistic, pointsOfInterest: .all))
+            .ignoresSafeArea(edges: .bottom)
+
+            if !allCoords.isEmpty {
+                HStack(spacing: 12) {
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(StepperPalette.emerald)
+                            .frame(width: 9, height: 9)
+                        Text("workout.detail.legend.start")
+                            .font(.caption.weight(.bold))
+                            .fontDesign(.rounded)
+                            .foregroundStyle(p.primaryText)
+                    }
+                    if allCoords.count > 1 {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(StepperPalette.coral)
+                                .frame(width: 9, height: 9)
+                            Text("workout.detail.legend.finish")
+                                .font(.caption.weight(.bold))
+                                .fontDesign(.rounded)
+                                .foregroundStyle(p.primaryText)
+                        }
+                    }
                 }
-            }
-            if let end = allCoords.last, allCoords.count > 1 {
-                Annotation("", coordinate: end) {
-                    Circle()
-                        .fill(StepperPalette.coral)
-                        .frame(width: 14, height: 14)
-                        .overlay(Circle().stroke(.white, lineWidth: 2))
-                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .stepperMapGlass(in: Capsule(), interactive: false)
+                .padding(.top, 12)
+                .padding(.leading, 16)
+                .accessibilityElement(children: .combine)
             }
         }
-        .mapStyle(.standard(elevation: .realistic, pointsOfInterest: .all))
-        .ignoresSafeArea(edges: .bottom)
     }
 
     private func summaryCard(palette p: StepperPalette) -> some View {
-        HStack(spacing: 12) {
-            stat(
-                title: "workout.record.distance",
-                value: LocalizedUnits.distance(
-                    meters: session.distanceMeters,
-                    unit: settings.distanceUnit,
-                    locale: locale
-                ),
-                palette: p
-            )
-            stat(
-                title: "workout.record.duration",
-                value: formatDuration(session.elapsedSeconds),
-                palette: p
-            )
-            stat(
-                title: "workout.record.calories",
-                value: LocalizedUnits.energy(
-                    kcal: Int(session.caloriesKcal.rounded()),
-                    locale: locale
-                ),
-                palette: p
-            )
+        let formattedStart = session.startedAt.formatted(
+            Date.FormatStyle(date: .abbreviated, time: .shortened, locale: locale)
+        )
+
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                Label(session.activityType.localizedTitleKey, systemImage: session.activityType.icon)
+                    .font(.caption.weight(.bold))
+                    .fontDesign(.rounded)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(StepperPalette.coralFill, in: Capsule())
+
+                Spacer(minLength: 4)
+
+                Text(formattedStart)
+                    .font(.caption.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(p.secondaryText)
+            }
+
+            HStack(spacing: 12) {
+                stat(
+                    title: "workout.record.distance",
+                    value: LocalizedUnits.distance(
+                        meters: session.distanceMeters,
+                        unit: settings.distanceUnit,
+                        locale: locale
+                    ),
+                    palette: p
+                )
+                stat(
+                    title: "workout.record.duration",
+                    value: formatDuration(session.elapsedSeconds),
+                    palette: p
+                )
+                stat(
+                    title: "workout.record.calories",
+                    value: LocalizedUnits.energy(
+                        kcal: Int(session.caloriesKcal.rounded()),
+                        locale: locale
+                    ),
+                    palette: p
+                )
+            }
+
+            Divider()
+
+            HStack(spacing: 12) {
+                stat(
+                    title: "workout.detail.avgPace",
+                    value: LocalizedUnits.pace(
+                        secondsPerKm: session.avgPaceSecPerKm,
+                        unit: settings.distanceUnit,
+                        locale: locale
+                    ),
+                    palette: p
+                )
+                stat(
+                    title: "workout.detail.elevationGain",
+                    value: LocalizedUnits.elevation(
+                        meters: session.elevationGainMeters,
+                        unit: settings.distanceUnit,
+                        locale: locale
+                    ),
+                    palette: p
+                )
+            }
         }
         .stepperCard(cornerRadius: 24, padding: 16)
         .padding(16)

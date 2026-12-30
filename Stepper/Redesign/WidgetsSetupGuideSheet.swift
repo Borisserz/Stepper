@@ -22,6 +22,8 @@ struct WidgetsSetupGuideSheet: View {
     @Environment(SettingsStore.self) private var settings
     @Environment(EcosystemSyncManager.self) private var ecosystemSync
 
+    @AppStorage("stepper.activeIslandID") private var activeIslandID: String = "kyoto"
+
     @State private var installedWidgetCount: Int?
     @State private var isReloadingWidgets: Bool = false
 
@@ -50,7 +52,7 @@ struct WidgetsSetupGuideSheet: View {
             todayActiveCalories: Int((health.todayActiveKilocalories ?? 0).rounded()),
             streakDays: health.currentStreakDays(goal: userProfile.dailyStepGoal),
             last7Days: points,
-            activeIslandID: "kyoto",
+            activeIslandID: activeIslandID,
             distanceUnitRaw: settings.distanceUnit.rawValue
         )
     }
@@ -131,12 +133,12 @@ struct WidgetsSetupGuideSheet: View {
             } label: {
                 if isReloadingWidgets {
                     ProgressView()
-                        .frame(width: 36, height: 36)
+                        .frame(width: 44, height: 44)
                 } else {
                     Image(systemName: "arrow.clockwise")
                         .font(.subheadline.weight(.bold))
                         .foregroundStyle(StepperPalette.coral)
-                        .frame(width: 36, height: 36)
+                        .frame(width: 44, height: 44)
                         .background(
                             StepperPalette.coral.opacity(colorScheme == .dark ? 0.18 : 0.11),
                             in: Circle()
@@ -272,6 +274,10 @@ struct WidgetsSetupGuideSheet: View {
         }
         .padding(16)
         .background(Color(red: 0.08, green: 0.095, blue: 0.135), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(colorScheme == .dark ? Color.white.opacity(0.14) : Color.clear, lineWidth: 1)
+        )
     }
 
     private func liveActivityPreviewCard(palette p: StepperPalette) -> some View {

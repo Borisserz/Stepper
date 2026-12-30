@@ -17,11 +17,6 @@ struct StepperApp: App {
 
     init() {
         _dependencies = State(initialValue: AppDependencies.live())
-
-        let appearance = UITabBarAppearance()
-        appearance.configureWithDefaultBackground()
-        UITabBar.appearance().standardAppearance = appearance
-        UITabBar.appearance().scrollEdgeAppearance = appearance
     }
 
     var body: some Scene {
@@ -181,21 +176,21 @@ private struct MainTabsView: View {
         @Bindable var router = router
 
         TabView(selection: $router.selectedTab) {
-            TodayDashboardView(onStartWalk: { router.selectedTab = 1 })
-                .tabItem { Label("tab.today", systemImage: "house.fill") }
-                .tag(0)
+            Tab("tab.today", systemImage: "house.fill", value: 0) {
+                TodayDashboardView(onStartWalk: { router.selectedTab = 1 })
+            }
 
-            WalkGPSTabView()
-                .tabItem { Label("tab.walk", systemImage: "mappin.and.ellipse") }
-                .tag(1)
+            Tab("tab.walk", systemImage: "mappin.and.ellipse", value: 1) {
+                WalkGPSTabView()
+            }
 
-            ProgressAnalyticsView()
-                .tabItem { Label("tab.progress", systemImage: "chart.bar.fill") }
-                .tag(2)
+            Tab("tab.progress", systemImage: "chart.bar.fill", value: 2) {
+                ProgressAnalyticsView()
+            }
 
-            ProfileHubView()
-                .tabItem { Label("tab.profile", systemImage: "person.crop.circle.fill") }
-                .tag(3)
+            Tab("tab.profile", systemImage: "person.crop.circle.fill", value: 3) {
+                ProfileHubView()
+            }
         }
         .stepperSidebarAdaptableTabStyle()
         .safeAreaInset(edge: .top, spacing: 0) {

@@ -134,6 +134,36 @@ nonisolated enum LocalizedUnits: Sendable {
         localized("unit.cm", locale: locale, defaultValue: isRussian(locale) ? "см" : "cm")
     }
 
+    static func elevation(meters: Double, unit: DistanceUnit, locale: Locale) -> String {
+        guard meters.isFinite, meters > 0.5 else { return "—" }
+        switch unit {
+        case .kilometres:
+            let val = Int(meters.rounded())
+            let suffix = localized("unit.m", locale: locale, defaultValue: isRussian(locale) ? "м" : "m")
+            return "\(val) \(suffix)"
+        case .miles:
+            let feet = Int((meters * 3.28084).rounded())
+            let suffix = localized("unit.ft", locale: locale, defaultValue: isRussian(locale) ? "фт" : "ft")
+            return "\(feet) \(suffix)"
+        }
+    }
+
+    /// Formats a reset timestamp (or next UTC midnight when nil) into the user's local device time.
+    static func localResetTime(from resetAt: Date?, locale: Locale, now: Date = Date()) -> String {
+        let targetDate: Date
+        if let resetAt {
+            targetDate = resetAt
+        } else {
+            var utc = Calendar(identifier: .gregorian)
+            utc.timeZone = TimeZone(secondsFromGMT: 0) ?? .gmt
+            let startOfTodayUTC = utc.startOfDay(for: now)
+            targetDate = utc.date(byAdding: .day, value: 1, to: startOfTodayUTC) ?? now
+        }
+        return targetDate.formatted(
+            Date.FormatStyle(date: .omitted, time: .shortened, locale: locale)
+        )
+    }
+
     static func weightSymbol(locale: Locale) -> String {
         localized("unit.kg", locale: locale, defaultValue: isRussian(locale) ? "кг" : "kg")
     }

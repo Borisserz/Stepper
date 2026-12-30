@@ -3,8 +3,10 @@
 //  Stepper
 //
 //  Renders the static legal documents (Privacy Policy, Terms of Service,
-//  Support) offline from bundled Markdown files in `Resources/Legal/`, with
-//  a direct link to the authoritative hosted GitHub Pages version.
+//  Support) offline from bundled Markdown files in `Resources/Legal/` using
+//  the native block Markdown renderer (`MarkdownBlocksParser` +
+//  `MarkdownDocumentView`), localized to Russian (`<kind>-ru.md`) when active,
+//  with one clean Safari toolbar button for the hosted GitHub Pages version.
 //
 
 import SwiftUI
@@ -59,47 +61,14 @@ struct LegalSheet: View {
                 p.canvas.ignoresSafeArea()
 
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        if let url = kind.hostedURL {
-                            Button {
-                                openURL(url)
-                            } label: {
-                                HStack(spacing: 10) {
-                                    Image(systemName: "safari")
-                                        .font(.body.weight(.semibold))
-                                        .foregroundStyle(StepperPalette.coral)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text("legal.openInBrowser")
-                                            .font(.subheadline.weight(.semibold))
-                                            .foregroundStyle(p.primaryText)
-                                        Text(url.absoluteString)
-                                            .font(.caption)
-                                            .foregroundStyle(p.secondaryText)
-                                            .lineLimit(1)
-                                            .truncationMode(.middle)
-                                    }
-                                    Spacer()
-                                    Image(systemName: "arrow.up.right")
-                                        .font(.caption.weight(.bold))
-                                        .foregroundStyle(p.secondaryText)
-                                }
-                                .frame(minHeight: 44)
-                                .stepperCard(cornerRadius: 18, padding: 14)
-                            }
-                            .buttonStyle(.plain)
-                        }
-
-                        Text(content)
-                            .font(.body)
-                            .foregroundStyle(p.primaryText)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .stepperCard(cornerRadius: 20, padding: 18)
-                    }
-                    .frame(maxWidth: 720, alignment: .leading)
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 16)
+                    MarkdownDocumentView(blocks: blocks)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .stepperCard(cornerRadius: 20, padding: 18)
+                        .frame(maxWidth: 720, alignment: .leading)
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 16)
                 }
             }
             .navigationTitle(Text(kind.titleKey))
@@ -124,17 +93,10 @@ struct LegalSheet: View {
         }
     }
 
-    private var content: AttributedString {
+    private var blocks: [MarkdownBlock] {
         if let url = resolveBundledMarkdownURL(),
            let raw = try? String(contentsOf: url, encoding: .utf8) {
-            let cleaned = stripYAMLFrontMatter(raw)
-            if let attributed = try? AttributedString(
-                markdown: cleaned,
-                options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-            ) {
-                return attributed
-            }
-            return AttributedString(cleaned)
+            return MarkdownBlocksParser.parse(raw)
         }
 
         let fallback = String(
@@ -145,30 +107,28 @@ struct LegalSheet: View {
             ),
             kind.hostedURL?.absoluteString ?? "https://borisserzhanovich.github.io/Stepper/"
         )
-        return AttributedString(fallback)
+        return [.paragraph(id: 0, text: fallback)]
     }
 
     private func resolveBundledMarkdownURL() -> URL? {
+        var resourceCandidates: [String] = []
+        if LocalizedUnits.isRussian(locale) {
+            resourceCandidates.append("\(kind.resourceName)-ru")
+        }
+        resourceCandidates.append(kind.resourceName)
+
         let candidateSubdirs: [String?] = ["Resources/Legal", "Legal", nil]
-        for subdir in candidateSubdirs {
-            if let url = Bundle.main.url(
-                forResource: kind.resourceName,
-                withExtension: "md",
-                subdirectory: subdir
-            ) {
-                return url
+        for resource in resourceCandidates {
+            for subdir in candidateSubdirs {
+                if let url = Bundle.main.url(
+                    forResource: resource,
+                    withExtension: "md",
+                    subdirectory: subdir
+                ) {
+                    return url
+                }
             }
         }
         return nil
-    }
-
-    private func stripYAMLFrontMatter(_ text: String) -> String {
-        guard text.hasPrefix("---") else { return text }
-        let lines = text.components(separatedBy: .newlines)
-        guard lines.count > 2 else { return text }
-        for index in 1..<lines.count where lines[index].trimmingCharacters(in: .whitespaces) == "---" {
-            return lines[(index + 1)...].joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        return text
     }
 }

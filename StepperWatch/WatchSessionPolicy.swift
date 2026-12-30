@@ -19,6 +19,7 @@ nonisolated enum WatchConnectivityKey {
     static let distanceMeters = "stepper_watch_distance_meters"
     static let activeCalories = "stepper_watch_active_calories"
     static let streakDays = "stepper_watch_streak_days"
+    static let distanceUnitRaw = "stepper_watch_distance_unit"
     static let updatedAtEpoch = "stepper_watch_updated_at"
 }
 
@@ -30,12 +31,21 @@ nonisolated enum WatchWorkoutActivity: String, CaseIterable, Codable, Identifiab
 
     var id: String { rawValue }
 
+    var localizationKey: String {
+        switch self {
+        case .walk: return "watch.activity.walk"
+        case .run: return "watch.activity.run"
+        case .hike: return "watch.activity.hike"
+        case .ride: return "watch.activity.ride"
+        }
+    }
+
     var displayTitle: String {
         switch self {
-        case .walk: return "Walk"
-        case .run: return "Run"
-        case .hike: return "Hike"
-        case .ride: return "Ride"
+        case .walk: return String(localized: "watch.activity.walk", defaultValue: "Walk")
+        case .run: return String(localized: "watch.activity.run", defaultValue: "Run")
+        case .hike: return String(localized: "watch.activity.hike", defaultValue: "Hike")
+        case .ride: return String(localized: "watch.activity.ride", defaultValue: "Ride")
         }
     }
 

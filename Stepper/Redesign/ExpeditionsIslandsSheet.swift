@@ -70,6 +70,7 @@ struct ExpeditionIsland: Identifiable, Equatable {
 struct ExpeditionsIslandsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.locale) private var locale
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -77,8 +78,7 @@ struct ExpeditionsIslandsSheet: View {
     @Environment(SettingsStore.self) private var settings
 
     @AppStorage("stepper.activeIslandID") private var activeIslandID: String = "kyoto"
-    @State private var tiltX: Double = 0
-    @State private var tiltY: Double = 0
+    @State private var tiltPulse: Double = 0
     @State private var floatPhase: Bool = false
 
     private var activeIsland: ExpeditionIsland {
@@ -112,7 +112,9 @@ struct ExpeditionsIslandsSheet: View {
                             Image(island.imageName)
                                 .resizable()
                                 .scaledToFill()
+                                .frame(maxWidth: .infinity)
                                 .aspectRatio(4.0 / 3.0, contentMode: .fit)
+                                .clipped()
                                 .clipShape(.rect(cornerRadius: 26))
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 26, style: .continuous)
@@ -147,23 +149,20 @@ struct ExpeditionsIslandsSheet: View {
                             .padding(14)
                         }
                         .offset(y: (!reduceMotion && floatPhase) ? -4 : 3)
-                        .rotation3DEffect(.degrees(reduceMotion ? 0 : tiltX), axis: (x: 0, y: 1, z: 0), perspective: 0.65)
-                        .rotation3DEffect(.degrees(reduceMotion ? 0 : tiltY), axis: (x: 1, y: 0, z: 0), perspective: 0.65)
-                        .gesture(
-                            DragGesture(minimumDistance: 4)
-                                .onChanged { val in
-                                    guard !reduceMotion else { return }
-                                    tiltX = max(-12, min(12, Double(val.translation.width) * 0.08))
-                                    tiltY = max(-8, min(8, -Double(val.translation.height) * 0.06))
+                        .rotation3DEffect(.degrees(reduceMotion ? 0 : tiltPulse), axis: (x: 0.25, y: 1, z: 0), perspective: 0.65)
+                        .onTapGesture {
+                            guard !reduceMotion else { return }
+                            StepperHaptics.impact(.light)
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.65)) {
+                                tiltPulse = tiltPulse >= 0 ? -5 : 5
+                            }
+                            Task { @MainActor in
+                                try? await Task.sleep(for: .milliseconds(260))
+                                withAnimation(.spring(response: 0.45, dampingFraction: 0.78)) {
+                                    tiltPulse = 0
                                 }
-                                .onEnded { _ in
-                                    guard !reduceMotion else { return }
-                                    withAnimation(.spring(response: 0.45, dampingFraction: 0.78)) {
-                                        tiltX = 0
-                                        tiltY = 0
-                                    }
-                                }
-                        )
+                            }
+                        }
 
                         // Expedition details + real Apple Health distance progress
                         VStack(alignment: .leading, spacing: 12) {
@@ -192,17 +191,13 @@ struct ExpeditionsIslandsSheet: View {
                                         .foregroundStyle(p.secondaryText)
                                 }
 
-                                GeometryReader { geo in
-                                    ZStack(alignment: .leading) {
-                                        Capsule().fill(p.subtleSurface)
-                                        if progress > 0 {
-                                            Capsule()
-                                                .fill(island.accentColor)
-                                                .frame(width: max(8, geo.size.width * progress))
-                                        }
-                                    }
-                                }
-                                .frame(height: 10)
+                                ProgressView(value: progress)
+                                    .progressViewStyle(.linear)
+                                    .tint(island.accentColor)
+                                    .scaleEffect(x: 1.0, y: 1.75, anchor: .center)
+                                    .padding(.vertical, 3)
+                                    .accessibilityLabel(Text(island.titleKey))
+                                    .accessibilityValue("\(Int((progress * 100).rounded()))%")
                             }
 
                             Text("expedition.healthNote")
@@ -235,7 +230,9 @@ struct ExpeditionsIslandsSheet: View {
                                             Image(item.imageName)
                                                 .resizable()
                                                 .scaledToFill()
+                                                .frame(maxWidth: .infinity)
                                                 .frame(height: 84)
+                                                .clipped()
                                                 .clipShape(.rect(cornerRadius: 16))
                                                 .accessibilityHidden(true)
 
@@ -258,6 +255,7 @@ struct ExpeditionsIslandsSheet: View {
                                         )
                                     }
                                     .buttonStyle(.plain)
+                                    .accessibilityAddTraits(selected ? .isSelected : [])
                                 }
                             }
                         }
@@ -278,10 +276,26 @@ struct ExpeditionsIslandsSheet: View {
                 }
             }
             .onAppear {
-                guard !reduceMotion else { return }
-                withAnimation(.easeInOut(duration: 2.8).repeatForever(autoreverses: true)) {
-                    floatPhase = true
-                }
+                updateFloatAnimation()
+            }
+            .onChange(of: scenePhase) { _, _ in
+                updateFloatAnimation()
+            }
+            .onChange(of: reduceMotion) { _, _ in
+                updateFloatAnimation()
+            }
+        }
+    }
+
+    private func updateFloatAnimation() {
+        if scenePhase == .active && !reduceMotion {
+            withAnimation(.easeInOut(duration: 2.8).repeatForever(autoreverses: true)) {
+                floatPhase = true
+            }
+        } else {
+            withAnimation(.default) {
+                floatPhase = false
+                tiltPulse = 0
             }
         }
     }

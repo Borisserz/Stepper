@@ -19,6 +19,214 @@ nonisolated enum StepperSharedConstants {
     static let pendingDeepLinkKey = "stepper_pending_deep_link_url"
 }
 
+/// Zero-dependency, `nonisolated` Sendable locale-aware unit and speech formatting
+/// helpers shared by Widgets, Live Activities, App Intents, and watchOS Companion.
+nonisolated enum StepperSharedUnits: Sendable {
+    static func isRussian(_ locale: Locale = .current) -> Bool {
+        if let code = locale.language.languageCode?.identifier.lowercased() {
+            return code == "ru"
+        }
+        return locale.identifier.lowercased().hasPrefix("ru")
+    }
+
+    static func distanceUnitSymbol(isMiles: Bool, locale: Locale = .current) -> String {
+        if isRussian(locale) {
+            return isMiles ? "ми" : "км"
+        }
+        return isMiles ? "mi" : "km"
+    }
+
+    static func distanceUnitSymbol(unitRaw: String, locale: Locale = .current) -> String {
+        distanceUnitSymbol(isMiles: unitRaw == "miles", locale: locale)
+    }
+
+    static func paceUnitSymbol(isMiles: Bool, locale: Locale = .current) -> String {
+        if isRussian(locale) {
+            return isMiles ? "/ми" : "/км"
+        }
+        return isMiles ? "/mi" : "/km"
+    }
+
+    static func paceUnitSymbol(unitRaw: String, locale: Locale = .current) -> String {
+        paceUnitSymbol(isMiles: unitRaw == "miles", locale: locale)
+    }
+
+    static func energyUnitSymbol(locale: Locale = .current) -> String {
+        isRussian(locale) ? "ккал" : "kcal"
+    }
+
+    static func waterUnitSymbol(locale: Locale = .current) -> String {
+        isRussian(locale) ? "л" : "L"
+    }
+
+    static func minutesUnitSymbol(locale: Locale = .current) -> String {
+        isRussian(locale) ? "мин" : "min"
+    }
+
+    static func heartRateUnitSymbol(locale: Locale = .current) -> String {
+        isRussian(locale) ? "уд/мин" : "BPM"
+    }
+
+    static func formattedDistanceValue(
+        meters: Double,
+        isMiles: Bool,
+        fractionDigits: Int = 1,
+        locale: Locale = .current
+    ) -> String {
+        let clampedMeters = max(0, meters)
+        let value = isMiles ? (clampedMeters / 1609.344) : (clampedMeters / 1000.0)
+        return value.formatted(
+            .number
+                .precision(.fractionLength(fractionDigits))
+                .locale(locale)
+        )
+    }
+
+    static func formattedDistance(
+        meters: Double,
+        isMiles: Bool,
+        fractionDigits: Int = 1,
+        locale: Locale = .current
+    ) -> String {
+        let valueText = formattedDistanceValue(
+            meters: meters,
+            isMiles: isMiles,
+            fractionDigits: fractionDigits,
+            locale: locale
+        )
+        let symbol = distanceUnitSymbol(isMiles: isMiles, locale: locale)
+        return "\(valueText) \(symbol)"
+    }
+
+    static func formattedDistance(
+        meters: Double,
+        unitRaw: String,
+        fractionDigits: Int = 2,
+        locale: Locale = .current
+    ) -> String {
+        formattedDistance(
+            meters: meters,
+            isMiles: unitRaw == "miles",
+            fractionDigits: fractionDigits,
+            locale: locale
+        )
+    }
+
+    static func formattedPace(
+        secondsPerKm: Double?,
+        isMiles: Bool,
+        locale: Locale = .current
+    ) -> String {
+        guard let pace = secondsPerKm, pace.isFinite, pace > 0, pace < 3600 else {
+            return "--:--"
+        }
+        let secondsPerUnit = isMiles ? pace * 1.609344 : pace
+        let mins = Int(secondsPerUnit) / 60
+        let secs = Int(secondsPerUnit) % 60
+        let unit = paceUnitSymbol(isMiles: isMiles, locale: locale)
+        return String(format: "%d:%02d%@", mins, secs, unit)
+    }
+
+    static func formattedPace(
+        secondsPerKm: Double?,
+        unitRaw: String,
+        locale: Locale = .current
+    ) -> String {
+        formattedPace(
+            secondsPerKm: secondsPerKm,
+            isMiles: unitRaw == "miles",
+            locale: locale
+        )
+    }
+
+    static func formattedEnergy(kcal: Int, locale: Locale = .current) -> String {
+        let value = max(0, kcal).formatted(.number.grouping(.automatic).locale(locale))
+        return "\(value) \(energyUnitSymbol(locale: locale))"
+    }
+
+    static func formattedWater(liters: Double, locale: Locale = .current) -> String {
+        let value = max(0, liters).formatted(
+            .number
+                .precision(.fractionLength(1))
+                .locale(locale)
+        )
+        return "\(value) \(waterUnitSymbol(locale: locale))"
+    }
+
+    static func formattedElapsedClock(seconds: TimeInterval) -> String {
+        let total = Int(max(0, seconds))
+        let hours = total / 3600
+        let mins = (total % 3600) / 60
+        let secs = total % 60
+        if hours > 0 {
+            return String(format: "%d:%02d:%02d", hours, mins, secs)
+        }
+        return String(format: "%02d:%02d", mins, secs)
+    }
+
+    static func shortWeekdaySymbol(for date: Date, locale: Locale = .autoupdatingCurrent) -> String {
+        date.formatted(
+            Date.FormatStyle(date: .omitted, time: .omitted, locale: locale)
+                .weekday(.narrow)
+        ).uppercased(with: locale)
+    }
+
+    static func stepsWord(for count: Int, locale: Locale = .current) -> String {
+        let n = abs(count)
+        if isRussian(locale) {
+            let mod10 = n % 10
+            let mod100 = n % 100
+            if mod10 == 1 && mod100 != 11 {
+                return "шаг"
+            }
+            if (2...4).contains(mod10) && !(12...14).contains(mod100) {
+                return "шага"
+            }
+            return "шагов"
+        }
+        return n == 1 ? "step" : "steps"
+    }
+
+    static func startWorkoutDialog(activityRaw: String, locale: Locale = .current) -> String {
+        if isRussian(locale) {
+            switch activityRaw.lowercased() {
+            case "run": return "Начинаю пробежку в Stepper."
+            case "hike": return "Начинаю поход в Stepper."
+            case "ride": return "Начинаю велопрогулку в Stepper."
+            default: return "Начинаю прогулку в Stepper."
+            }
+        }
+        switch activityRaw.lowercased() {
+        case "run": return "Starting your run in Stepper."
+        case "hike": return "Starting your hike in Stepper."
+        case "ride": return "Starting your ride in Stepper."
+        default: return "Starting your walk in Stepper."
+        }
+    }
+
+    static func syncStepsPromptDialog(locale: Locale = .current) -> String {
+        if isRussian(locale) {
+            return "Откройте Stepper один раз, чтобы синхронизировать шаги за день."
+        }
+        return "Open Stepper once to sync your daily steps."
+    }
+
+    static func todayStepsDialog(
+        steps: Int,
+        goal: Int,
+        completionPercent: Int,
+        locale: Locale = .current
+    ) -> String {
+        let stepsText = max(0, steps).formatted(.number.grouping(.automatic).locale(locale))
+        let goalText = max(1, goal).formatted(.number.grouping(.automatic).locale(locale))
+        let word = stepsWord(for: steps, locale: locale)
+        if isRussian(locale) {
+            return "Сегодня у вас \(stepsText) \(word), это \(completionPercent)% от цели в \(goalText)."
+        }
+        return "You have \(stepsText) \(word) today, \(completionPercent)% of your \(goalText) step goal."
+    }
+}
+
 /// Snapshot persisted to `group.com.borisdev.FootStepper` under `stepper_widget_snapshot_v1`
 /// for Stepper Home/Lock Screen widgets, Siri intents, and the setup guide preview.
 nonisolated struct StepperWidgetSnapshot: Codable, Equatable, Sendable {
@@ -104,12 +312,32 @@ nonisolated struct StepperWidgetSnapshot: Codable, Equatable, Sendable {
     }
 
     var distanceUnitSymbol: String {
-        isMiles ? "mi" : "km"
+        StepperSharedUnits.distanceUnitSymbol(isMiles: isMiles)
+    }
+
+    func distanceUnitSymbol(locale: Locale) -> String {
+        StepperSharedUnits.distanceUnitSymbol(isMiles: isMiles, locale: locale)
     }
 
     var formattedDistanceValue: String {
-        let value = isMiles ? (todayDistanceMeters / 1609.344) : (todayDistanceMeters / 1000.0)
-        return String(format: "%.1f", value)
+        StepperSharedUnits.formattedDistanceValue(
+            meters: todayDistanceMeters,
+            isMiles: isMiles,
+            fractionDigits: 1
+        )
+    }
+
+    func formattedDistance(locale: Locale = .current) -> String {
+        StepperSharedUnits.formattedDistance(
+            meters: todayDistanceMeters,
+            isMiles: isMiles,
+            fractionDigits: 1,
+            locale: locale
+        )
+    }
+
+    func formattedActiveCalories(locale: Locale = .current) -> String {
+        StepperSharedUnits.formattedEnergy(kcal: todayActiveCalories, locale: locale)
     }
 
     var compactStepsLabel: String {
@@ -165,7 +393,33 @@ nonisolated struct StepperWidgetSnapshot: Codable, Equatable, Sendable {
         )
     }
 
-    /// Placeholder snapshot for WidgetKit gallery previews.
+    /// Honest zeroed snapshot when no persisted data exists yet (never displays sample counts).
+    static func empty(
+        for date: Date = Date(),
+        stepGoal: Int = 10_000,
+        distanceUnitRaw: String = "kilometres"
+    ) -> StepperWidgetSnapshot {
+        let cal = Calendar.current
+        let todayStart = cal.startOfDay(for: date)
+        let points: [DailyStepPoint] = (0..<7).compactMap { offset in
+            guard let day = cal.date(byAdding: .day, value: offset - 6, to: todayStart) else { return nil }
+            return DailyStepPoint(dateKey: EcosystemReadHelper.dateKey(for: day), steps: 0)
+        }
+        return StepperWidgetSnapshot(
+            dateKey: EcosystemReadHelper.dateKey(for: date),
+            updatedAt: date,
+            todaySteps: 0,
+            stepGoal: stepGoal,
+            todayDistanceMeters: 0,
+            todayActiveCalories: 0,
+            streakDays: 0,
+            last7Days: points,
+            activeIslandID: "kyoto",
+            distanceUnitRaw: distanceUnitRaw
+        )
+    }
+
+    /// Placeholder snapshot for WidgetKit gallery previews only.
     static func placeholder(for date: Date = Date()) -> StepperWidgetSnapshot {
         let cal = Calendar.current
         let todayStart = cal.startOfDay(for: date)

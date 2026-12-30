@@ -40,34 +40,29 @@ nonisolated struct StepperWorkoutActivityAttributes: ActivityAttributes, Sendabl
             self.lastUpdatedAt = lastUpdatedAt
         }
 
-        func formattedDistance(unitRaw: String) -> String {
-            let isMiles = (unitRaw == "miles")
-            let value = isMiles ? (distanceMeters / 1609.344) : (distanceMeters / 1000.0)
-            let symbol = isMiles ? "mi" : "km"
-            return String(format: "%.2f %@", value, symbol)
+        func formattedDistance(unitRaw: String, locale: Locale = .current) -> String {
+            StepperSharedUnits.formattedDistance(
+                meters: distanceMeters,
+                unitRaw: unitRaw,
+                fractionDigits: 2,
+                locale: locale
+            )
         }
 
-        func formattedPace(unitRaw: String) -> String {
-            guard let pace = paceSecondsPerKm, pace.isFinite, pace > 0, pace < 3600 else {
-                return "--:--"
-            }
-            let isMiles = (unitRaw == "miles")
-            let secondsPerUnit = isMiles ? pace * 1.609344 : pace
-            let mins = Int(secondsPerUnit) / 60
-            let secs = Int(secondsPerUnit) % 60
-            let unit = isMiles ? "/mi" : "/km"
-            return String(format: "%d:%02d%@", mins, secs, unit)
+        func formattedPace(unitRaw: String, locale: Locale = .current) -> String {
+            StepperSharedUnits.formattedPace(
+                secondsPerKm: paceSecondsPerKm,
+                unitRaw: unitRaw,
+                locale: locale
+            )
+        }
+
+        func formattedEnergy(locale: Locale = .current) -> String {
+            StepperSharedUnits.formattedEnergy(kcal: activeCalories, locale: locale)
         }
 
         var formattedStaticElapsed: String {
-            let total = Int(max(0, accumulatedSeconds))
-            let h = total / 3600
-            let m = (total % 3600) / 60
-            let s = total % 60
-            if h > 0 {
-                return String(format: "%d:%02d:%02d", h, m, s)
-            }
-            return String(format: "%02d:%02d", m, s)
+            StepperSharedUnits.formattedElapsedClock(seconds: accumulatedSeconds)
         }
     }
 

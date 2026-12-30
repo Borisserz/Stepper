@@ -42,13 +42,11 @@ nonisolated struct CoachContextSnapshot: Equatable, Sendable {
             lines.append("Current goal streak: \(streakDays) days")
         }
         if !recentWorkouts.isEmpty {
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.dateFormat = "yyyy-MM-dd"
             let workoutParts = recentWorkouts.prefix(3).map { item -> String in
+                let dateText = item.startedAt.formatted(.iso8601.year().month().day())
                 let km = String(format: "%.2f", max(0, item.distanceMeters) / 1_000.0)
                 let mins = Int((max(0, item.elapsedSeconds) / 60.0).rounded())
-                return "\(formatter.string(from: item.startedAt)) \(item.activityRaw) \(km)km \(mins)min"
+                return "\(dateText) \(item.activityRaw) \(km)km \(mins)min"
             }
             lines.append("Recent Stepper workouts: \(workoutParts.joined(separator: "; "))")
         }

@@ -88,6 +88,7 @@ struct Sneaker3DView: View {
     var onTap: (() -> Void)?
 
     @State private var loadFailed = false
+    @State private var accessibilityHopCount = 0
 
     private var shouldAnimate: Bool {
         scenePhase == .active && isVisible && !reduceMotion
@@ -99,14 +100,23 @@ struct Sneaker3DView: View {
         } else {
             SneakerSCNRepresentable(
                 mode: mode,
-                hopTrigger: hopTrigger,
+                hopTrigger: hopTrigger + accessibilityHopCount,
                 isForegroundActive: scenePhase == .active && isVisible,
                 reduceMotion: reduceMotion,
                 onTap: onTap,
                 onLoadFailure: { loadFailed = true }
             )
             .accessibilityLabel(Text("sneaker3d.accessibility"))
+            .accessibilityHint(mode == .hero ? Text("sneaker3d.accessibility.hint") : Text(""))
             .accessibilityAddTraits(mode == .hero ? .isButton : [])
+            .accessibilityAction {
+                guard mode == .hero else { return }
+                accessibilityHopCount += 1
+                if reduceMotion {
+                    StepperHaptics.impact(.light)
+                }
+                onTap?()
+            }
         }
     }
 
@@ -677,7 +687,20 @@ struct MaxGuideCard: View {
     var isVisible: Bool = true
 
     @State private var tipIndex: Int = 0
-    @State private var isDismissed: Bool = false
+    @AppStorage private var isDismissed: Bool
+
+    init(
+        badgeKey: LocalizedStringKey,
+        tipKeys: [LocalizedStringKey],
+        pose: MaxPose,
+        isVisible: Bool = true
+    ) {
+        self.badgeKey = badgeKey
+        self.tipKeys = tipKeys
+        self.pose = pose
+        self.isVisible = isVisible
+        _isDismissed = AppStorage(wrappedValue: false, "stepper.guideDismissed.\(pose.rawValue)")
+    }
 
     var body: some View {
         let p = StepperPalette(isDark: colorScheme == .dark)

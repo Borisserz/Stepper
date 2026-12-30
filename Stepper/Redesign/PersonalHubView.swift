@@ -228,17 +228,13 @@ struct PersonalHubView: View {
                     )
             }
 
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(p.subtleSurface)
-                    if progress > 0 {
-                        Capsule()
-                            .fill(progress >= 1.0 ? StepperPalette.emerald : StepperPalette.coral)
-                            .frame(width: max(8, geo.size.width * progress))
-                    }
-                }
-            }
-            .frame(height: 10)
+            ProgressView(value: progress)
+                .progressViewStyle(.linear)
+                .tint(progress >= 1.0 ? StepperPalette.emerald : StepperPalette.coral)
+                .scaleEffect(x: 1.0, y: 1.75, anchor: .center)
+                .padding(.vertical, 3)
+                .accessibilityLabel(Text("hub.goal.title"))
+                .accessibilityValue("\(pct)%")
         }
         .stepperCard(cornerRadius: 24, padding: 16)
     }

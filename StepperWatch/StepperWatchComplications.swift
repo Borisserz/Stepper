@@ -23,13 +23,13 @@ nonisolated struct WatchStepsTimelineProvider: TimelineProvider {
         let now = Date()
         let snapshot = context.isPreview
             ? StepperWidgetSnapshot.placeholder(for: now)
-            : (StepperWidgetSnapshot.load(for: now) ?? .placeholder(for: now))
+            : (StepperWidgetSnapshot.load(for: now) ?? .empty(for: now))
         completion(WatchStepsEntry(date: now, snapshot: snapshot))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<WatchStepsEntry>) -> Void) {
         let now = Date()
-        let current = StepperWidgetSnapshot.load(for: now) ?? .placeholder(for: now)
+        let current = StepperWidgetSnapshot.load(for: now) ?? .empty(for: now)
         var entries = [WatchStepsEntry(date: now, snapshot: current)]
 
         let cal = Calendar.current
@@ -66,7 +66,7 @@ struct StepperWatchComplicationView: View {
                 .widgetCurvesContent()
                 .widgetLabel {
                     Gauge(value: entry.snapshot.progress) {
-                        Text("Steps")
+                        Text("watch.complication.steps")
                     }
                     .tint(accent)
                 }
@@ -76,18 +76,36 @@ struct StepperWatchComplicationView: View {
                 HStack(spacing: 4) {
                     Image(systemName: "figure.walk")
                         .foregroundStyle(accent)
-                    Text("\(entry.snapshot.todaySteps) steps")
+                    Text("watch.complication.stepsCount \(entry.snapshot.todaySteps)")
                         .font(.headline.monospacedDigit())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                 }
                 ProgressView(value: entry.snapshot.progress)
                     .tint(accent)
-                Text("\(entry.snapshot.completionPercent)% · \(entry.snapshot.streakDays)d streak")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                if entry.snapshot.streakDays > 0 {
+                    Text("watch.complication.progressStreak \(entry.snapshot.completionPercent) \(entry.snapshot.streakDays)")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                } else {
+                    Text("watch.complication.progressOnly \(entry.snapshot.completionPercent)")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
             }
 
         case .accessoryInline:
-            Label("\(entry.snapshot.compactStepsLabel) steps", systemImage: "figure.walk")
+            Label {
+                if entry.snapshot.todaySteps >= 10_000 {
+                    Text("watch.complication.inlineSteps \(entry.snapshot.compactStepsLabel)")
+                } else {
+                    Text("watch.complication.stepsCount \(entry.snapshot.todaySteps)")
+                }
+            } icon: {
+                Image(systemName: "figure.walk")
+            }
 
         default:
             Text(entry.snapshot.compactStepsLabel)
@@ -104,8 +122,8 @@ struct StepperWatchStepsComplication: Widget {
             StepperWatchComplicationView(entry: entry)
                 .containerBackground(.fill.tertiary, for: .widget)
         }
-        .configurationDisplayName("Stepper Steps")
-        .description("Track your daily steps and streak right on your watch face.")
+        .configurationDisplayName(Text("watch.complication.displayName"))
+        .description(Text("watch.complication.description"))
         .supportedFamilies([
             .accessoryCircular,
             .accessoryCorner,

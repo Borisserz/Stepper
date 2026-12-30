@@ -36,7 +36,12 @@ final class WatchWorkoutManager: NSObject {
     private(set) var isPhoneReachable: Bool = false
     private(set) var todaySteps: Int = 0
     private(set) var stepGoal: Int = 10_000
+    private(set) var distanceUnitRaw: String = "kilometres"
     var lastError: String?
+
+    var isMiles: Bool {
+        distanceUnitRaw == "miles"
+    }
 
     @ObservationIgnored private let healthStore = HKHealthStore()
     @ObservationIgnored private var session: HKWorkoutSession?
@@ -54,7 +59,10 @@ final class WatchWorkoutManager: NSObject {
 
     func requestHealthAuthorization() async {
         guard HKHealthStore.isHealthDataAvailable() else {
-            lastError = "Health data is unavailable on this watch."
+            lastError = String(
+                localized: "watch.error.healthUnavailable",
+                defaultValue: "Health data is unavailable on this watch."
+            )
             return
         }
 
@@ -90,7 +98,10 @@ final class WatchWorkoutManager: NSObject {
     func startWorkout(activity: WatchWorkoutActivity) async {
         guard workoutState == .idle else { return }
         guard HKHealthStore.isHealthDataAvailable() else {
-            lastError = "HealthKit is unavailable."
+            lastError = String(
+                localized: "watch.error.healthKitUnavailable",
+                defaultValue: "HealthKit is unavailable."
+            )
             return
         }
 
@@ -184,6 +195,7 @@ final class WatchWorkoutManager: NSObject {
         if let snapshot = StepperWidgetSnapshot.load() {
             todaySteps = snapshot.todaySteps
             stepGoal = snapshot.stepGoal
+            distanceUnitRaw = snapshot.distanceUnitRaw
         }
     }
 
@@ -347,6 +359,7 @@ extension WatchWorkoutManager: WCSessionDelegate {
     nonisolated func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
         let steps = applicationContext[WatchConnectivityKey.todaySteps] as? Int
         let goal = applicationContext[WatchConnectivityKey.stepGoal] as? Int
+        let unitRaw = applicationContext[WatchConnectivityKey.distanceUnitRaw] as? String
         Task { @MainActor [weak self] in
             guard let self else { return }
             if let steps {
@@ -354,6 +367,11 @@ extension WatchWorkoutManager: WCSessionDelegate {
             }
             if let goal {
                 self.stepGoal = max(1_000, goal)
+            }
+            if let unitRaw {
+                self.distanceUnitRaw = unitRaw
+            } else if let snapshot = StepperWidgetSnapshot.load() {
+                self.distanceUnitRaw = snapshot.distanceUnitRaw
             }
             self.reloadComplications()
         }

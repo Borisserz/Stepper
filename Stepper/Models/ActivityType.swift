@@ -27,6 +27,15 @@ nonisolated enum ActivityType: String, CaseIterable, Identifiable, Codable, Send
         }
     }
 
+    var startActionKey: LocalizedStringKey {
+        switch self {
+        case .walk: return "walk.action.start.walk"
+        case .run: return "walk.action.start.run"
+        case .hike: return "walk.action.start.hike"
+        case .ride: return "walk.action.start.ride"
+        }
+    }
+
     var icon: String {
         switch self {
         case .walk: return "figure.walk"

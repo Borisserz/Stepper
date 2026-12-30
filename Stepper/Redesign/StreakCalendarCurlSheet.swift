@@ -22,7 +22,7 @@ struct StreakCalendarCurlSheet: View {
     @State private var monthOffset: Int = 0
     @State private var dragCurlProgress: CGFloat = 0
     @State private var isTurningPage: Bool = false
-    @State private var selectedDay: Date?
+    @State private var selectedDay: IdentifiableDate?
     @State private var pageTurnTask: Task<Void, Never>?
 
     private var dailyGoal: Double {
@@ -193,10 +193,7 @@ struct StreakCalendarCurlSheet: View {
                 pageTurnTask?.cancel()
                 pageTurnTask = nil
             }
-            .sheet(item: Binding(
-                get: { selectedDay.map(IdentifiableDate.init) },
-                set: { selectedDay = $0?.date }
-            )) { item in
+            .sheet(item: $selectedDay) { item in
                 DayHourlyBreakdownSheet(date: item.date)
             }
         }
@@ -295,7 +292,7 @@ struct StreakCalendarCurlSheet: View {
 
                         Button {
                             StepperHaptics.impact(.light)
-                            selectedDay = day
+                            selectedDay = IdentifiableDate(date: day)
                         } label: {
                             ZStack {
                                 if isToday {

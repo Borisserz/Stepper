@@ -16,12 +16,22 @@ import WidgetKit
 // MARK: - Widget Configuration Intent
 
 struct StepperWidgetConfigIntent: WidgetConfigurationIntent {
-    static var title: LocalizedStringResource { "Steps Ring Options" }
+    static var title: LocalizedStringResource {
+        LocalizedStringResource("widget.config.title", defaultValue: "Steps Ring Options")
+    }
     static var description: IntentDescription {
-        IntentDescription("Choose whether to display read-only gym calories and water from your connected fitness apps.")
+        IntentDescription(
+            LocalizedStringResource(
+                "widget.config.description",
+                defaultValue: "Choose whether to display read-only gym calories and water from your connected fitness apps."
+            )
+        )
     }
 
-    @Parameter(title: "Show Gym & Water Summary", default: true)
+    @Parameter(
+        title: LocalizedStringResource("widget.config.showEcosystem", defaultValue: "Show Gym & Water Summary"),
+        default: true
+    )
     var showEcosystemSummary: Bool
 
     init() {
@@ -64,7 +74,7 @@ nonisolated struct StepsRingTimelineProvider: AppIntentTimelineProvider {
             return placeholder(in: context)
         }
         let now = Date()
-        let snapshot = StepperWidgetSnapshot.load(for: now) ?? emptySnapshot(for: now)
+        let snapshot = StepperWidgetSnapshot.load(for: now) ?? .empty(for: now)
         let ecosystem = configuration.showEcosystemSummary
             ? EcosystemReadHelper.readTodaySummary(for: now)
             : .empty
@@ -79,7 +89,7 @@ nonisolated struct StepsRingTimelineProvider: AppIntentTimelineProvider {
 
     func timeline(for configuration: StepperWidgetConfigIntent, in context: Context) async -> Timeline<StepsRingEntry> {
         let now = Date()
-        let snapshot = StepperWidgetSnapshot.load(for: now) ?? emptySnapshot(for: now)
+        let snapshot = StepperWidgetSnapshot.load(for: now) ?? .empty(for: now)
         let ecosystem = configuration.showEcosystemSummary
             ? EcosystemReadHelper.readTodaySummary(for: now)
             : .empty
@@ -109,30 +119,6 @@ nonisolated struct StepsRingTimelineProvider: AppIntentTimelineProvider {
         let refreshDate = min(thirtyMinLater, nextMidnight)
 
         return Timeline(entries: [currentEntry, midnightEntry], policy: .after(refreshDate))
-    }
-
-    private func emptySnapshot(for date: Date) -> StepperWidgetSnapshot {
-        let cal = Calendar.current
-        let todayStart = cal.startOfDay(for: date)
-        let points: [StepperWidgetSnapshot.DailyStepPoint] = (0..<7).compactMap { offset in
-            guard let day = cal.date(byAdding: .day, value: offset - 6, to: todayStart) else { return nil }
-            return StepperWidgetSnapshot.DailyStepPoint(
-                dateKey: EcosystemReadHelper.dateKey(for: day),
-                steps: 0
-            )
-        }
-        return StepperWidgetSnapshot(
-            dateKey: EcosystemReadHelper.dateKey(for: date),
-            updatedAt: date,
-            todaySteps: 0,
-            stepGoal: 10_000,
-            todayDistanceMeters: 0,
-            todayActiveCalories: 0,
-            streakDays: 0,
-            last7Days: points,
-            activeIslandID: "kyoto",
-            distanceUnitRaw: "kilometres"
-        )
     }
 }
 
@@ -172,12 +158,26 @@ private enum WidgetTheme {
     static let oledCanvas = Color(red: 0.055, green: 0.060, blue: 0.075)
 }
 
+// MARK: - iOS 26 CarPlay / StandBy Simplified Detail Reader
+
+@available(iOS 26.0, *)
+private struct WidgetLevelOfDetailReader<Content: View>: View {
+    @Environment(\.levelOfDetail) private var levelOfDetail
+    let content: (Bool) -> Content
+
+    var body: some View {
+        content(levelOfDetail == .simplified)
+    }
+}
+
 // MARK: - Adaptive Widget View
 
 struct StepsRingWidgetView: View {
     @Environment(\.widgetFamily) private var family
     @Environment(\.widgetRenderingMode) private var renderingMode
+    @Environment(\.showsWidgetContainerBackground) private var showsContainerBackground
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.locale) private var locale
 
     let entry: StepsRingEntry
 
@@ -201,24 +201,35 @@ struct StepsRingWidgetView: View {
 
     var body: some View {
         Group {
-            switch family {
-            case .systemSmall:
-                smallView
-            case .systemMedium:
-                mediumView
-            case .accessoryCircular:
-                accessoryCircularView
-            case .accessoryRectangular:
-                accessoryRectangularView
-            case .accessoryInline:
-                accessoryInlineView
-            default:
-                smallView
+            if #available(iOS 26.0, *) {
+                WidgetLevelOfDetailReader { isSimplified in
+                    widgetContent(isGlanceable: !showsContainerBackground || isSimplified)
+                }
+            } else {
+                widgetContent(isGlanceable: !showsContainerBackground)
             }
         }
         .widgetURL(StepperDeepLink.today.url)
         .containerBackground(for: .widget) {
             widgetBackground
+        }
+    }
+
+    @ViewBuilder
+    private func widgetContent(isGlanceable: Bool) -> some View {
+        switch family {
+        case .systemSmall:
+            smallView(isGlanceable: isGlanceable)
+        case .systemMedium:
+            mediumView(isGlanceable: isGlanceable)
+        case .accessoryCircular:
+            accessoryCircularView
+        case .accessoryRectangular:
+            accessoryRectangularView
+        case .accessoryInline:
+            accessoryInlineView
+        default:
+            smallView(isGlanceable: isGlanceable)
         }
     }
 
@@ -236,35 +247,40 @@ struct StepsRingWidgetView: View {
         }
     }
 
-    // MARK: - Small Home Screen Widget
+    // MARK: - Small Home Screen / StandBy / CarPlay Widget
 
-    private var smallView: some View {
-        VStack(spacing: 8) {
-            HStack {
-                Label {
-                    Text("STEPPER")
-                        .font(.caption2.weight(.heavy))
-                        .fontDesign(.rounded)
-                        .foregroundStyle(accentColor)
-                } icon: {
-                    Image(systemName: "figure.walk")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(accentColor)
-                }
-                .widgetAccentable()
+    private func smallView(isGlanceable: Bool) -> some View {
+        let ringSize: CGFloat = isGlanceable ? 106 : 92
+        let strokeWidth: CGFloat = isGlanceable ? 11 : 9
 
-                Spacer()
-
-                if entry.snapshot.streakDays > 0 {
-                    HStack(spacing: 2) {
-                        Image(systemName: "flame.fill")
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(isFullColor ? WidgetTheme.coral : .primary)
-                        Text("\(entry.snapshot.streakDays)")
-                            .font(.caption2.weight(.bold))
+        return VStack(spacing: isGlanceable ? 6 : 8) {
+            if !isGlanceable {
+                HStack {
+                    Label {
+                        Text("STEPPER")
+                            .font(.caption2.weight(.heavy))
                             .fontDesign(.rounded)
-                            .monospacedDigit()
-                            .foregroundStyle(primaryInk)
+                            .foregroundStyle(accentColor)
+                    } icon: {
+                        Image(systemName: "figure.walk")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(accentColor)
+                    }
+                    .widgetAccentable()
+
+                    Spacer()
+
+                    if entry.snapshot.streakDays > 0 {
+                        HStack(spacing: 2) {
+                            Image(systemName: "flame.fill")
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(isFullColor ? WidgetTheme.coral : .primary)
+                            Text("\(entry.snapshot.streakDays)")
+                                .font(.caption2.weight(.bold))
+                                .fontDesign(.rounded)
+                                .monospacedDigit()
+                                .foregroundStyle(primaryInk)
+                        }
                     }
                 }
             }
@@ -277,7 +293,7 @@ struct StepsRingWidgetView: View {
                         isFullColor
                             ? (colorScheme == .dark ? Color.white.opacity(0.12) : Color.black.opacity(0.08))
                             : Color.primary.opacity(0.18),
-                        lineWidth: 9
+                        lineWidth: strokeWidth
                     )
 
                 if entry.snapshot.progress > 0 {
@@ -291,15 +307,15 @@ struct StepsRingWidgetView: View {
                                     endPoint: .bottomTrailing
                                 ))
                                 : AnyShapeStyle(Color.primary),
-                            style: StrokeStyle(lineWidth: 9, lineCap: .round)
+                            style: StrokeStyle(lineWidth: strokeWidth, lineCap: .round)
                         )
                         .rotationEffect(.degrees(-90))
                         .widgetAccentable()
                 }
 
                 VStack(spacing: 1) {
-                    Text(entry.snapshot.todaySteps.formatted(.number.grouping(.automatic)))
-                        .font(.title3.weight(.heavy))
+                    Text(entry.snapshot.todaySteps.formatted(.number.grouping(.automatic).locale(locale)))
+                        .font((isGlanceable ? Font.title2 : Font.title3).weight(.heavy))
                         .fontDesign(.rounded)
                         .monospacedDigit()
                         .foregroundStyle(primaryInk)
@@ -307,31 +323,34 @@ struct StepsRingWidgetView: View {
                         .lineLimit(1)
 
                     Text("\(entry.snapshot.completionPercent)%")
-                        .font(.caption2.weight(.bold))
+                        .font((isGlanceable ? Font.caption : Font.caption2).weight(.bold))
                         .fontDesign(.rounded)
                         .monospacedDigit()
                         .foregroundStyle(accentColor)
                 }
                 .padding(.horizontal, 10)
             }
-            .frame(width: 92, height: 92)
+            .frame(width: ringSize, height: ringSize)
 
             Spacer(minLength: 0)
 
-            Text("\(entry.snapshot.formattedDistanceValue) \(entry.snapshot.distanceUnitSymbol) · \(entry.snapshot.todayActiveCalories) kcal")
-                .font(.caption2.weight(.semibold))
+            Text("\(entry.snapshot.formattedDistance(locale: locale)) · \(entry.snapshot.formattedActiveCalories(locale: locale))")
+                .font((isGlanceable ? Font.caption : Font.caption2).weight(.semibold))
                 .fontDesign(.rounded)
                 .monospacedDigit()
                 .foregroundStyle(secondaryInk)
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .minimumScaleFactor(0.75)
         }
     }
 
-    // MARK: - Medium Home Screen Widget
+    // MARK: - Medium Home Screen / StandBy / CarPlay Widget
 
-    private var mediumView: some View {
-        HStack(spacing: 14) {
+    private func mediumView(isGlanceable: Bool) -> some View {
+        let ringSize: CGFloat = isGlanceable ? 64 : 58
+        let strokeWidth: CGFloat = isGlanceable ? 8.5 : 7
+
+        return HStack(spacing: 14) {
             // Left: Step Ring + Today Readout
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
@@ -352,7 +371,7 @@ struct StepsRingWidgetView: View {
                                 isFullColor
                                     ? (colorScheme == .dark ? Color.white.opacity(0.12) : Color.black.opacity(0.08))
                                     : Color.primary.opacity(0.18),
-                                lineWidth: 7
+                                lineWidth: strokeWidth
                             )
                         if entry.snapshot.progress > 0 {
                             Circle()
@@ -365,7 +384,7 @@ struct StepsRingWidgetView: View {
                                             endPoint: .bottomTrailing
                                         ))
                                         : AnyShapeStyle(Color.primary),
-                                    style: StrokeStyle(lineWidth: 7, lineCap: .round)
+                                    style: StrokeStyle(lineWidth: strokeWidth, lineCap: .round)
                                 )
                                 .rotationEffect(.degrees(-90))
                                 .widgetAccentable()
@@ -376,18 +395,18 @@ struct StepsRingWidgetView: View {
                             .monospacedDigit()
                             .foregroundStyle(primaryInk)
                     }
-                    .frame(width: 58, height: 58)
+                    .frame(width: ringSize, height: ringSize)
 
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(entry.snapshot.todaySteps.formatted(.number.grouping(.automatic)))
-                            .font(.title3.weight(.heavy))
+                        Text(entry.snapshot.todaySteps.formatted(.number.grouping(.automatic).locale(locale)))
+                            .font((isGlanceable ? Font.title2 : Font.title3).weight(.heavy))
                             .fontDesign(.rounded)
                             .monospacedDigit()
                             .foregroundStyle(primaryInk)
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
 
-                        Text("widget.steps.goalOf \(entry.snapshot.stepGoal.formatted(.number.grouping(.automatic)))")
+                        Text("widget.steps.goalOf \(entry.snapshot.stepGoal.formatted(.number.grouping(.automatic).locale(locale)))")
                             .font(.caption2.weight(.medium))
                             .foregroundStyle(secondaryInk)
                             .lineLimit(1)
@@ -408,12 +427,13 @@ struct StepsRingWidgetView: View {
 
                 Spacer(minLength: 0)
 
-                Text("\(entry.snapshot.formattedDistanceValue) \(entry.snapshot.distanceUnitSymbol) · \(entry.snapshot.todayActiveCalories) kcal")
-                    .font(.caption2.weight(.semibold))
+                Text("\(entry.snapshot.formattedDistance(locale: locale)) · \(entry.snapshot.formattedActiveCalories(locale: locale))")
+                    .font((isGlanceable ? Font.caption : Font.caption2).weight(.semibold))
                     .fontDesign(.rounded)
                     .monospacedDigit()
                     .foregroundStyle(secondaryInk)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -475,11 +495,18 @@ struct StepsRingWidgetView: View {
                     Image(systemName: "dumbbell.fill")
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(isFullColor ? WidgetTheme.wayfinderBlue : .primary)
-                    Text("\(entry.ecosystem.workoutTrackerCaloriesToday)")
-                        .font(.caption2.weight(.bold))
-                        .fontDesign(.rounded)
-                        .monospacedDigit()
-                        .foregroundStyle(primaryInk)
+                    Text(
+                        StepperSharedUnits.formattedEnergy(
+                            kcal: entry.ecosystem.workoutTrackerCaloriesToday,
+                            locale: locale
+                        )
+                    )
+                    .font(.caption2.weight(.bold))
+                    .fontDesign(.rounded)
+                    .monospacedDigit()
+                    .foregroundStyle(primaryInk)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                 }
             }
             if let water = entry.ecosystem.sharedWaterLitersToday, water > 0 {
@@ -487,11 +514,13 @@ struct StepsRingWidgetView: View {
                     Image(systemName: "drop.fill")
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(isFullColor ? WidgetTheme.emerald : .primary)
-                    Text(String(format: "%.1fL", water))
+                    Text(StepperSharedUnits.formattedWater(liters: water, locale: locale))
                         .font(.caption2.weight(.bold))
                         .fontDesign(.rounded)
                         .monospacedDigit()
                         .foregroundStyle(primaryInk)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                 }
             }
         }
@@ -595,9 +624,6 @@ struct StepsRingWidgetView: View {
 
     private func shortWeekdayLabel(for dateKey: String) -> String {
         guard let date = EcosystemReadHelper.date(fromDateKey: dateKey) else { return "" }
-        let df = DateFormatter()
-        df.locale = .autoupdatingCurrent
-        df.dateFormat = "EEEEE"
-        return df.string(from: date).uppercased()
+        return StepperSharedUnits.shortWeekdaySymbol(for: date, locale: locale)
     }
 }

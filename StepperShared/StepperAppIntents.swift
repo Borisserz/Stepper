@@ -16,15 +16,29 @@ nonisolated enum StepperWorkoutIntentOption: String, AppEnum, Sendable {
     case ride
 
     static var typeDisplayRepresentation: TypeDisplayRepresentation {
-        TypeDisplayRepresentation(name: "Workout Type")
+        TypeDisplayRepresentation(
+            name: LocalizedStringResource("intent.workoutType.name", defaultValue: "Workout Type")
+        )
     }
 
     static var caseDisplayRepresentations: [StepperWorkoutIntentOption: DisplayRepresentation] {
         [
-            .walk: DisplayRepresentation(title: "Walk", image: .init(systemName: "figure.walk")),
-            .run: DisplayRepresentation(title: "Run", image: .init(systemName: "figure.run")),
-            .hike: DisplayRepresentation(title: "Hike", image: .init(systemName: "figure.hiking")),
-            .ride: DisplayRepresentation(title: "Ride", image: .init(systemName: "bicycle"))
+            .walk: DisplayRepresentation(
+                title: LocalizedStringResource("intent.workoutType.walk", defaultValue: "Walk"),
+                image: .init(systemName: "figure.walk")
+            ),
+            .run: DisplayRepresentation(
+                title: LocalizedStringResource("intent.workoutType.run", defaultValue: "Run"),
+                image: .init(systemName: "figure.run")
+            ),
+            .hike: DisplayRepresentation(
+                title: LocalizedStringResource("intent.workoutType.hike", defaultValue: "Hike"),
+                image: .init(systemName: "figure.hiking")
+            ),
+            .ride: DisplayRepresentation(
+                title: LocalizedStringResource("intent.workoutType.ride", defaultValue: "Ride"),
+                image: .init(systemName: "bicycle")
+            )
         ]
     }
 
@@ -69,13 +83,23 @@ nonisolated enum StepperIntentBridge {
 // MARK: - Start Walk / Workout Siri & Shortcuts Intent
 
 struct StartWalkIntent: AppIntent {
-    static var title: LocalizedStringResource { "Start Walk in Stepper" }
+    static var title: LocalizedStringResource {
+        LocalizedStringResource("intent.startWalk.title", defaultValue: "Start Walk in Stepper")
+    }
     static var description: IntentDescription {
-        IntentDescription("Opens Stepper and starts a live GPS workout.")
+        IntentDescription(
+            LocalizedStringResource(
+                "intent.startWalk.description",
+                defaultValue: "Opens Stepper and starts a live GPS workout."
+            )
+        )
     }
     static var openAppWhenRun: Bool { true }
 
-    @Parameter(title: "Activity", default: .walk)
+    @Parameter(
+        title: LocalizedStringResource("intent.param.activity", defaultValue: "Activity"),
+        default: .walk
+    )
     var activity: StepperWorkoutIntentOption
 
     init() {
@@ -88,16 +112,24 @@ struct StartWalkIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
         StepperIntentBridge.enqueueDeepLink(.startWorkout(activity.workoutKind))
-        return .result(dialog: "Starting your \(activity.rawValue) in Stepper.")
+        let spoken = StepperSharedUnits.startWorkoutDialog(activityRaw: activity.rawValue)
+        return .result(dialog: IntentDialog(stringLiteral: spoken))
     }
 }
 
 // MARK: - Today's Steps Siri Query Intent
 
 nonisolated struct GetTodayStepsIntent: AppIntent {
-    static var title: LocalizedStringResource { "Get Today's Steps" }
+    static var title: LocalizedStringResource {
+        LocalizedStringResource("intent.getTodaySteps.title", defaultValue: "Get Today's Steps")
+    }
     static var description: IntentDescription {
-        IntentDescription("Checks your current step count and daily goal progress from Stepper.")
+        IntentDescription(
+            LocalizedStringResource(
+                "intent.getTodaySteps.description",
+                defaultValue: "Checks your current step count and daily goal progress from Stepper."
+            )
+        )
     }
     static var openAppWhenRun: Bool { false }
 
@@ -105,16 +137,18 @@ nonisolated struct GetTodayStepsIntent: AppIntent {
         guard let snapshot = StepperWidgetSnapshot.load() else {
             return .result(
                 value: 0,
-                dialog: "Open Stepper once to sync your daily steps."
+                dialog: IntentDialog(stringLiteral: StepperSharedUnits.syncStepsPromptDialog())
             )
         }
 
-        let stepsText = snapshot.todaySteps.formatted(.number.grouping(.automatic))
-        let goalText = snapshot.stepGoal.formatted(.number.grouping(.automatic))
-        let pct = snapshot.completionPercent
+        let spoken = StepperSharedUnits.todayStepsDialog(
+            steps: snapshot.todaySteps,
+            goal: snapshot.stepGoal,
+            completionPercent: snapshot.completionPercent
+        )
         return .result(
             value: snapshot.todaySteps,
-            dialog: "You have \(stepsText) steps today — \(pct)% of your \(goalText) step goal."
+            dialog: IntentDialog(stringLiteral: spoken)
         )
     }
 }
@@ -122,9 +156,16 @@ nonisolated struct GetTodayStepsIntent: AppIntent {
 // MARK: - Live Activity Interactive Pause / Resume Intent
 
 nonisolated struct TogglePauseWorkoutIntent: LiveActivityIntent {
-    static var title: LocalizedStringResource { "Pause or Resume Workout" }
+    static var title: LocalizedStringResource {
+        LocalizedStringResource("intent.togglePause.title", defaultValue: "Pause or Resume Workout")
+    }
     static var description: IntentDescription {
-        IntentDescription("Pauses or resumes your active Stepper GPS workout from the Lock Screen or Dynamic Island.")
+        IntentDescription(
+            LocalizedStringResource(
+                "intent.togglePause.description",
+                defaultValue: "Pauses or resumes your active Stepper GPS workout from the Lock Screen or Dynamic Island."
+            )
+        )
     }
     static var openAppWhenRun: Bool { false }
 
@@ -139,13 +180,23 @@ nonisolated struct TogglePauseWorkoutIntent: LiveActivityIntent {
 // MARK: - Control Center Launch Intent
 
 struct StartWorkoutControlIntent: AppIntent {
-    static var title: LocalizedStringResource { "Start GPS Workout" }
+    static var title: LocalizedStringResource {
+        LocalizedStringResource("intent.startWorkoutControl.title", defaultValue: "Start GPS Workout")
+    }
     static var description: IntentDescription {
-        IntentDescription("Launches Stepper and begins recording a GPS workout.")
+        IntentDescription(
+            LocalizedStringResource(
+                "intent.startWorkoutControl.description",
+                defaultValue: "Launches Stepper and begins recording a GPS workout."
+            )
+        )
     }
     static var openAppWhenRun: Bool { true }
 
-    @Parameter(title: "Activity", default: .walk)
+    @Parameter(
+        title: LocalizedStringResource("intent.param.activity", defaultValue: "Activity"),
+        default: .walk
+    )
     var activity: StepperWorkoutIntentOption
 
     init() {
@@ -175,7 +226,7 @@ nonisolated struct StepperAppShortcuts: AppShortcutsProvider {
                 "Start walking in \(.applicationName)",
                 "Track a walk with \(.applicationName)"
             ],
-            shortTitle: "Start Walk",
+            shortTitle: LocalizedStringResource("intent.shortcut.startWalk.shortTitle", defaultValue: "Start Walk"),
             systemImageName: "figure.walk"
         )
         AppShortcut(
@@ -185,7 +236,7 @@ nonisolated struct StepperAppShortcuts: AppShortcutsProvider {
                 "How many steps today in \(.applicationName)",
                 "Show today's steps in \(.applicationName)"
             ],
-            shortTitle: "Today's Steps",
+            shortTitle: LocalizedStringResource("intent.shortcut.todaySteps.shortTitle", defaultValue: "Today's Steps"),
             systemImageName: "shoeprints.fill"
         )
     }

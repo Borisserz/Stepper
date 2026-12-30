@@ -3,12 +3,14 @@
 //  Stepper
 //
 //  Tab 2 — Walk (GPS):
-//  - Native Apple Maps with lightweight 2D SwiftUI user/status controls (ZERO SCNView in Map Annotations!)
+//  - Native Apple Maps with Apple's `UserAnnotation()` and iOS 26 Liquid Glass floating controls
+//  - Adaptive compact layout guaranteeing map >= 48% of viewport height (even on iPhone SE)
+//    and spacious responsive split layout on iPad (`horizontalSizeClass == .regular`)
 //  - Real CLHeading Wayfinder Compass (waiting state when heading is nil — never static)
-//  - Zero fake rival pins; direct launch to RecordWorkoutView, Expeditions, and PersonalHubView
-//  - Side-by-side split layout on iPad (`horizontalSizeClass == .regular`)
+//  - Direct launch to RecordWorkoutView, Expeditions, and PersonalHubView
 //
 
+import CoreLocation
 import MapKit
 import SwiftUI
 
@@ -16,6 +18,7 @@ struct WalkGPSTabView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.locale) private var locale
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppRouter.self) private var router
     @Environment(HealthKitManager.self) private var health
@@ -41,14 +44,15 @@ struct WalkGPSTabView: View {
     var body: some View {
         let p = StepperPalette(isDark: colorScheme == .dark)
 
-        Group {
+        GeometryReader { proxy in
             if horizontalSizeClass == .regular {
+                let sidebarWidth = min(390, max(320, proxy.size.width * 0.36))
                 HStack(spacing: 0) {
                     mapSection(palette: p)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                     controlDeck(palette: p, isSidebar: true)
-                        .frame(width: 390)
+                        .frame(width: sidebarWidth)
                         .background(p.canvas)
                         .overlay(alignment: .leading) {
                             Rectangle()
@@ -57,33 +61,37 @@ struct WalkGPSTabView: View {
                         }
                 }
             } else {
+                let minMapHeight = max(220, proxy.size.height * 0.50)
+                let maxDeckHeight = max(220, proxy.size.height * 0.50)
+
                 VStack(spacing: 0) {
                     mapSection(palette: p)
-                        .frame(maxHeight: .infinity)
+                        .frame(minHeight: minMapHeight, maxHeight: .infinity)
+                        .layoutPriority(1)
 
                     controlDeck(palette: p, isSidebar: false)
-                        .frame(height: 392)
+                        .frame(maxHeight: maxDeckHeight)
                         .background(
                             UnevenRoundedRectangle(
-                                topLeadingRadius: 28,
+                                topLeadingRadius: 24,
                                 bottomLeadingRadius: 0,
                                 bottomTrailingRadius: 0,
-                                topTrailingRadius: 28,
+                                topTrailingRadius: 24,
                                 style: .continuous
                             )
                             .fill(p.canvas)
                             .shadow(
-                                color: colorScheme == .dark ? .clear : Color.black.opacity(0.10),
-                                radius: colorScheme == .dark ? 0 : 16,
-                                y: colorScheme == .dark ? 0 : -4
+                                color: colorScheme == .dark ? .clear : Color.black.opacity(0.08),
+                                radius: colorScheme == .dark ? 0 : 12,
+                                y: colorScheme == .dark ? 0 : -3
                             )
                         )
                         .overlay(alignment: .top) {
                             UnevenRoundedRectangle(
-                                topLeadingRadius: 28,
+                                topLeadingRadius: 24,
                                 bottomLeadingRadius: 0,
                                 bottomTrailingRadius: 0,
-                                topTrailingRadius: 28,
+                                topTrailingRadius: 24,
                                 style: .continuous
                             )
                             .strokeBorder(p.cardBorder, lineWidth: colorScheme == .dark ? 1 : 0)
@@ -120,20 +128,6 @@ struct WalkGPSTabView: View {
         ZStack {
             Map(position: $cameraPosition, interactionModes: .all) {
                 UserAnnotation()
-                if let userCoord {
-                    Annotation("", coordinate: userCoord) {
-                        ZStack {
-                            Circle()
-                                .fill(StepperPalette.coral.opacity(0.24))
-                                .frame(width: 32, height: 32)
-                            Circle()
-                                .fill(StepperPalette.coral)
-                                .frame(width: 14, height: 14)
-                                .overlay(Circle().stroke(.white, lineWidth: 2.5))
-                        }
-                        .accessibilityHidden(true)
-                    }
-                }
             }
             .mapStyle(
                 isSatelliteMode
@@ -143,56 +137,65 @@ struct WalkGPSTabView: View {
             .ignoresSafeArea(edges: .top)
 
             VStack {
-                HStack(spacing: 10) {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(locManager.isAuthorized ? StepperPalette.emerald : StepperPalette.amber)
-                            .frame(width: 8, height: 8)
-                        Text(locManager.isAuthorized ? "walk.gps.ready" : "walk.gps.permission")
-                            .font(.footnote.weight(.bold))
-                            .fontDesign(.rounded)
-                            .foregroundStyle(p.primaryText)
-                    }
-                    .padding(.horizontal, 12)
-                    .frame(minHeight: 40)
-                    .background(p.cardSurface, in: Capsule())
-                    .overlay(Capsule().strokeBorder(p.cardBorder, lineWidth: 1))
-
-                    Spacer()
-
-                    Button {
-                        StepperHaptics.impact(.light)
-                        if let userCoord {
-                            cameraPosition = .camera(MapCamera(centerCoordinate: userCoord, distance: 700, heading: 0, pitch: 45))
-                        } else {
-                            cameraPosition = .userLocation(fallback: .automatic)
+                StepperGlassContainer(spacing: 10) {
+                    HStack(spacing: 10) {
+                        Button {
+                            handleGPSBadgeTap()
+                        } label: {
+                            HStack(spacing: 6) {
+                                Circle()
+                                    .fill(locManager.isAuthorized ? StepperPalette.emerald : StepperPalette.amber)
+                                    .frame(width: 8, height: 8)
+                                Text(locManager.isAuthorized ? "walk.gps.ready" : "walk.gps.permission")
+                                    .font(.footnote.weight(.bold))
+                                    .fontDesign(.rounded)
+                                    .foregroundStyle(p.primaryText)
+                                    .lineLimit(1)
+                                if !locManager.isAuthorized {
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption2.weight(.bold))
+                                        .foregroundStyle(p.secondaryText)
+                                }
+                            }
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 44)
+                            .stepperMapGlass(in: Capsule())
                         }
-                    } label: {
-                        Image(systemName: "location.fill")
-                            .font(.subheadline.weight(.bold))
-                            .foregroundStyle(StepperPalette.wayfinderBlue)
-                            .frame(width: 44, height: 44)
-                            .background(p.cardSurface, in: Circle())
-                            .overlay(Circle().strokeBorder(p.cardBorder, lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(Text("walk.myLocation"))
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(
+                            Text(locManager.isAuthorized ? "walk.gps.ready" : "walk.gps.permission.accessibility")
+                        )
 
-                    Button {
-                        StepperHaptics.impact(.light)
-                        isSatelliteMode.toggle()
-                    } label: {
-                        Text(isSatelliteMode ? "walk.mapStyle.standard" : "walk.mapStyle.satellite")
-                            .font(.caption.weight(.heavy))
-                            .fontDesign(.rounded)
-                            .foregroundStyle(p.primaryText)
-                            .padding(.horizontal, 12)
-                            .frame(minWidth: 48, minHeight: 44)
-                            .background(p.cardSurface, in: Capsule())
-                            .overlay(Capsule().strokeBorder(p.cardBorder, lineWidth: 1))
+                        Spacer()
+
+                        Button {
+                            StepperHaptics.impact(.light)
+                            recenterCamera()
+                        } label: {
+                            Image(systemName: "location.fill")
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(StepperPalette.wayfinderBlue)
+                                .frame(width: 44, height: 44)
+                                .stepperMapGlass(in: Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text("walk.myLocation"))
+
+                        Button {
+                            StepperHaptics.impact(.light)
+                            isSatelliteMode.toggle()
+                        } label: {
+                            Text(isSatelliteMode ? "walk.mapStyle.standard" : "walk.mapStyle.satellite")
+                                .font(.caption.weight(.heavy))
+                                .fontDesign(.rounded)
+                                .foregroundStyle(p.primaryText)
+                                .padding(.horizontal, 12)
+                                .frame(minWidth: 48, minHeight: 44)
+                                .stepperMapGlass(in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text("walk.mapStyle.toggle"))
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(Text("walk.mapStyle.toggle"))
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 10)
@@ -209,23 +212,38 @@ struct WalkGPSTabView: View {
         }
     }
 
+    private func handleGPSBadgeTap() {
+        StepperHaptics.impact(.light)
+        switch locManager.authorizationStatus {
+        case .notDetermined:
+            locManager.requestAuth()
+        case .denied, .restricted:
+            openAppSettings()
+        default:
+            recenterCamera()
+        }
+    }
+
+    private func recenterCamera() {
+        if let userCoord {
+            cameraPosition = .camera(MapCamera(centerCoordinate: userCoord, distance: 700, heading: 0, pitch: 45))
+        } else {
+            cameraPosition = .userLocation(fallback: .automatic)
+        }
+    }
+
     // MARK: - Control Deck
 
     private func controlDeck(palette p: StepperPalette, isSidebar: Bool) -> some View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 14) {
-                if !isSidebar {
-                    Capsule()
-                        .fill(p.secondaryText.opacity(0.32))
-                        .frame(width: 38, height: 4)
-                        .padding(.top, 8)
-                        .accessibilityHidden(true)
-                } else {
+                if isSidebar {
                     HStack {
                         Text("tab.walk")
                             .font(.title2.weight(.heavy))
                             .fontDesign(.rounded)
                             .foregroundStyle(p.primaryText)
+                            .accessibilityAddTraits(.isHeader)
                         Spacer()
                     }
                     .padding(.top, 12)
@@ -241,41 +259,8 @@ struct WalkGPSTabView: View {
                     isVisible: isTabVisible
                 )
 
-                // Activity Type Segmented Pills
-                HStack(spacing: 6) {
-                    ForEach(ActivityType.allCases) { type in
-                        let active = (selectedActivity == type)
-                        Button {
-                            StepperHaptics.selection()
-                            if reduceMotion {
-                                selectedActivity = type
-                            } else {
-                                withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
-                                    selectedActivity = type
-                                }
-                            }
-                        } label: {
-                            Text(type.localizedTitleKey)
-                                .font(.footnote.weight(.bold))
-                                .fontDesign(.rounded)
-                                .foregroundStyle(active ? p.primaryText : p.secondaryText)
-                                .frame(maxWidth: .infinity)
-                                .frame(minHeight: 44)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .fill(active ? p.cardSurface : Color.clear)
-                                        .shadow(
-                                            color: active ? p.shadowColor : .clear,
-                                            radius: active && colorScheme != .dark ? 4 : 0,
-                                            y: active && colorScheme != .dark ? 2 : 0
-                                        )
-                                )
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(4)
-                .background(p.subtleSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                // Activity Type Segmented Pills (adaptive 2x2 on AX sizes)
+                activitySelector(palette: p)
 
                 // Live Telemetry Strip
                 HStack(spacing: 10) {
@@ -303,7 +288,7 @@ struct WalkGPSTabView: View {
                     )
                 }
 
-                // Primary Start GPS Workout CTA
+                // Primary Start GPS Workout CTA (natural per-activity localized label)
                 Button {
                     StepperHaptics.impact(.heavy)
                     showRecordWorkout = true
@@ -311,12 +296,7 @@ struct WalkGPSTabView: View {
                     HStack(spacing: 8) {
                         Image(systemName: selectedActivity.icon)
                             .font(.headline.weight(.bold))
-                        Text("walk.action.start")
-                            .font(.headline.weight(.heavy))
-                            .fontDesign(.rounded)
-                        Text("·")
-                            .font(.headline.weight(.heavy))
-                        Text(selectedActivity.localizedTitleKey)
+                        Text(selectedActivity.startActionKey)
                             .font(.headline.weight(.heavy))
                             .fontDesign(.rounded)
                     }
@@ -365,8 +345,67 @@ struct WalkGPSTabView: View {
                 }
                 .padding(.bottom, 16)
             }
+            .padding(.top, isSidebar ? 0 : 14)
             .padding(.horizontal, 16)
         }
+    }
+
+    @ViewBuilder
+    private func activitySelector(palette p: StepperPalette) -> some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            LazyVGrid(
+                columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)],
+                spacing: 6
+            ) {
+                ForEach(ActivityType.allCases) { type in
+                    activityPillButton(type: type, palette: p)
+                }
+            }
+            .padding(4)
+            .background(p.subtleSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        } else {
+            HStack(spacing: 6) {
+                ForEach(ActivityType.allCases) { type in
+                    activityPillButton(type: type, palette: p)
+                }
+            }
+            .padding(4)
+            .background(p.subtleSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+    }
+
+    private func activityPillButton(type: ActivityType, palette p: StepperPalette) -> some View {
+        let active = (selectedActivity == type)
+        return Button {
+            StepperHaptics.selection()
+            if reduceMotion {
+                selectedActivity = type
+            } else {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                    selectedActivity = type
+                }
+            }
+        } label: {
+            Text(type.localizedTitleKey)
+                .font(.footnote.weight(.bold))
+                .fontDesign(.rounded)
+                .foregroundStyle(active ? p.primaryText : p.secondaryText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .frame(maxWidth: .infinity)
+                .frame(minHeight: 44)
+                .background(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(active ? p.cardSurface : Color.clear)
+                        .shadow(
+                            color: active ? p.shadowColor : .clear,
+                            radius: active && colorScheme != .dark ? 4 : 0,
+                            y: active && colorScheme != .dark ? 2 : 0
+                        )
+                )
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(active ? .isSelected : [])
     }
 
     private var formattedExerciseMinutes: String {

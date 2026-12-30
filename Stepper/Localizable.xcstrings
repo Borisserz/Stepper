@@ -238,6 +238,159 @@
         }
       }
     },
+    "ai.coach.action.copy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скопировать"
+          }
+        }
+      }
+    },
+    "ai.coach.consent.accessibility": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share activity summary with AI Coach"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Делиться сводкой активности с ИИ-тренером"
+          }
+        }
+      }
+    },
+    "ai.coach.consent.collapse": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide privacy details"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Свернуть настройки доступа"
+          }
+        }
+      }
+    },
+    "ai.coach.consent.pill.off": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activity summary: Off"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сводка активности: выкл."
+          }
+        }
+      }
+    },
+    "ai.coach.consent.pill.on": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activity summary: On"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сводка активности: вкл."
+          }
+        }
+      }
+    },
+    "ai.coach.consent.subtitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Today's steps, goal, streak, and last 3 walks only. No medical records. You can turn this off anytime."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Только шаги за сегодня, цель, серия и 3 последние прогулки. Без медданных. Вы можете отключить это в любой момент."
+          }
+        }
+      }
+    },
+    "ai.coach.consent.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share Activity Summary"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Делиться сводкой активности"
+          }
+        }
+      }
+    },
+    "ai.coach.disclaimer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fitness guidance only. Not medical advice."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Советы носят информационный характер и не заменяют врача."
+          }
+        }
+      }
+    },
+    "ai.coach.dismissError.accessibility": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dismiss error"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скрыть ошибку"
+          }
+        }
+      }
+    },
     "ai.coach.empty.subtitle": {
       "localizations": {
         "en": {
@@ -418,6 +571,40 @@
         }
       }
     },
+    "ai.coach.guest.banner": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in with Apple to chat with the free AI Coach."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Войдите через Apple, чтобы общаться с бесплатным ИИ-тренером."
+          }
+        }
+      }
+    },
+    "ai.coach.guest.placeholder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in with Apple to ask a question"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Войдите через Apple, чтобы задать вопрос"
+          }
+        }
+      }
+    },
     "ai.coach.mic.denied.message": {
       "extractionState": "manual",
       "localizations": {
@@ -452,6 +639,108 @@
         }
       }
     },
+    "ai.coach.mic.start.accessibility": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voice input"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Голосовой ввод"
+          }
+        }
+      }
+    },
+    "ai.coach.mic.stop.accessibility": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop voice input"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Остановить диктовку"
+          }
+        }
+      }
+    },
+    "ai.coach.newChat": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New chat"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Новый чат"
+          }
+        }
+      }
+    },
+    "ai.coach.newChat.confirm.action": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear chat"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Очистить чат"
+          }
+        }
+      }
+    },
+    "ai.coach.newChat.confirm.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your current conversation with the AI Coach will be cleared."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Текущая переписка с ИИ-тренером будет очищена."
+          }
+        }
+      }
+    },
+    "ai.coach.newChat.confirm.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start a new chat?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Начать новый чат?"
+          }
+        }
+      }
+    },
     "ai.coach.placeholder": {
       "localizations": {
         "en": {
@@ -464,6 +753,246 @@
           "stringUnit": {
             "state": "translated",
             "value": "Задайте вопрос тренеру…"
+          }
+        }
+      }
+    },
+    "ai.coach.quota.resetLocal %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stepper is 100% free. Your daily messages reset at %@."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stepper полностью бесплатен. Лимит обновится в %@."
+          }
+        }
+      }
+    },
+    "ai.coach.quota.title %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Daily free limit (%lld message) reached"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Daily free limit (%lld messages) reached"
+                }
+              }
+            }
+          }
+        },
+        "ru": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Дневной бесплатный лимит (%lld сообщение) исчерпан"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Дневной бесплатный лимит (%lld сообщения) исчерпан"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Дневной бесплатный лимит (%lld сообщений) исчерпан"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Дневной бесплатный лимит (%lld сообщений) исчерпан"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "ai.coach.retry": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retry"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Повторить"
+          }
+        }
+      }
+    },
+    "ai.coach.retry.accessibility": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retry last request"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Повторить последний запрос"
+          }
+        }
+      }
+    },
+    "ai.coach.send.accessibility": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send message"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отправить сообщение"
+          }
+        }
+      }
+    },
+    "ai.coach.speaker.coach": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coach"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Тренер"
+          }
+        }
+      }
+    },
+    "ai.coach.speaker.user": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вы"
+          }
+        }
+      }
+    },
+    "ai.coach.streaming.static": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Writing reply…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Печатает ответ…"
+          }
+        }
+      }
+    },
+    "ai.coach.suggestion.1": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "How do I pace a brisk 30-min walk?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Как держать ровный темп на прогулке?"
+          }
+        }
+      }
+    },
+    "ai.coach.suggestion.2": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "5-minute warm-up before a run"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Разминка на 5 минут перед пробежкой"
+          }
+        }
+      }
+    },
+    "ai.coach.suggestion.3": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recovery tips after 10,000 steps"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Как восстановиться после 10 000 шагов?"
+          }
+        }
+      }
+    },
+    "ai.coach.thinking": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coach is thinking…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Тренер отвечает…"
           }
         }
       }
@@ -773,6 +1302,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "ОК"
+          }
+        }
+      }
+    },
+    "common.save": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохранить"
           }
         }
       }
@@ -2869,6 +3415,40 @@
         }
       }
     },
+    "profile.bodyMetrics.activityTitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activity Level"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Уровень активности"
+          }
+        }
+      }
+    },
+    "profile.bodyMetrics.subtitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Used to personalize your calorie estimates and suggested daily step goal."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Используются для расчёта калорий и рекомендованной дневной цели шагов."
+          }
+        }
+      }
+    },
     "profile.defaultName": {
       "localizations": {
         "en": {
@@ -2984,6 +3564,110 @@
         }
       }
     },
+    "profile.ecosystem.status.connected %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld companion app installed"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld companion apps installed"
+                }
+              }
+            }
+          }
+        },
+        "ru": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Установлено %lld приложение экосистемы"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Установлено %lld приложения экосистемы"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Установлено %lld приложений экосистемы"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Установлено %lld приложений экосистемы"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "profile.ecosystem.status.none": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read-only sync with WorkoutTracker & FoodTracker"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Синхронизация с WorkoutTracker и FoodTracker"
+          }
+        }
+      }
+    },
+    "profile.ecosystem.viewOnToday": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Today"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сегодня"
+          }
+        }
+      }
+    },
+    "profile.goal.decrease.accessibility": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Decrease daily step goal by 500"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Уменьшить дневную цель на 500 шагов"
+          }
+        }
+      }
+    },
     "profile.goal.estimate %@ %@ %lld": {
       "localizations": {
         "en": {
@@ -3052,6 +3736,23 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "profile.goal.increase.accessibility": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Increase daily step goal by 500"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Увеличить дневную цель на 500 шагов"
           }
         }
       }
@@ -3309,6 +4010,23 @@
         }
       }
     },
+    "profile.nav.bodyMetrics.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Body Metrics"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Параметры тела"
+          }
+        }
+      }
+    },
     "profile.nav.history.subtitle": {
       "extractionState": "manual",
       "localizations": {
@@ -3509,6 +4227,23 @@
         }
       }
     },
+    "progress.chart.hourlyDetails": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hourly"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "По часам"
+          }
+        }
+      }
+    },
     "progress.chart.stepsValue %lld": {
       "localizations": {
         "en": {
@@ -3562,17 +4297,18 @@
       }
     },
     "progress.chart.tapHint": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tap any bar to open the 24-hour breakdown"
+            "value": "Drag or tap a bar to inspect a day and open hourly steps"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Нажмите на любой столбик для разбора по часам"
+            "value": "Проведите по графику или нажмите на столбик, чтобы посмотреть день по часам"
           }
         }
       }
@@ -3928,6 +4664,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Рекорд"
+          }
+        }
+      }
+    },
+    "progress.summary.estimated": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estimated"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Расчётная"
           }
         }
       }
@@ -4443,6 +5196,23 @@
         }
       }
     },
+    "sneaker3d.accessibility.hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Double-tap to bounce and spin the sneaker"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Коснитесь дважды, чтобы подбросить и покрутить кроссовок"
+          }
+        }
+      }
+    },
     "storage.fallback.message": {
       "localizations": {
         "en": {
@@ -4909,6 +5679,23 @@
         }
       }
     },
+    "unit.ft": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ft"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "фт"
+          }
+        }
+      }
+    },
     "unit.kcal": {
       "extractionState": "manual",
       "localizations": {
@@ -4973,6 +5760,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "л"
+          }
+        }
+      }
+    },
+    "unit.m": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "m"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "м"
           }
         }
       }
@@ -5113,6 +5917,74 @@
         }
       }
     },
+    "walk.action.start.hike": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start Hike"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Начать поход"
+          }
+        }
+      }
+    },
+    "walk.action.start.ride": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start Ride"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Начать велопрогулку"
+          }
+        }
+      }
+    },
+    "walk.action.start.run": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start Run"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Начать пробежку"
+          }
+        }
+      }
+    },
+    "walk.action.start.walk": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start Walk"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Начать прогулку"
+          }
+        }
+      }
+    },
     "walk.gps.permission": {
       "extractionState": "manual",
       "localizations": {
@@ -5126,6 +5998,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Нужна геолокация"
+          }
+        }
+      }
+    },
+    "walk.gps.permission.accessibility": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable location access for GPS tracking"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включить доступ к геолокации для записи маршрута"
           }
         }
       }
@@ -5674,6 +6563,23 @@
         }
       }
     },
+    "workout.detail.avgPace": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avg Pace"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ср. темп"
+          }
+        }
+      }
+    },
     "workout.detail.delete.confirm": {
       "extractionState": "manual",
       "localizations": {
@@ -5691,6 +6597,23 @@
         }
       }
     },
+    "workout.detail.delete.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This removes the workout from Stepper, Apple Health, and your cloud backup."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Тренировка будет удалена из Stepper, Apple Health и облачного резервного копирования."
+          }
+        }
+      }
+    },
     "workout.detail.delete.title": {
       "extractionState": "manual",
       "localizations": {
@@ -5704,6 +6627,91 @@
           "stringUnit": {
             "state": "translated",
             "value": "Удалить тренировку?"
+          }
+        }
+      }
+    },
+    "workout.detail.elevationGain": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elevation"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Набор высоты"
+          }
+        }
+      }
+    },
+    "workout.detail.legend.finish": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finish"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Финиш"
+          }
+        }
+      }
+    },
+    "workout.detail.legend.start": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Старт"
+          }
+        }
+      }
+    },
+    "workout.detail.noRoute.subtitle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This session was saved without location points, such as an indoor walk or when GPS access was off."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Эта тренировка сохранена без GPS-точек, например в помещении или без доступа к геолокации."
+          }
+        }
+      }
+    },
+    "workout.detail.noRoute.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No GPS route recorded"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "GPS-маршрут не записан"
           }
         }
       }

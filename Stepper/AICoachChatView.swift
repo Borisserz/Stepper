@@ -5,9 +5,11 @@
 //  Daylight / OLED Kinetic Coral AI Coach chat surface powered by
 //  `AICoachService` (SSE OpenRouter proxy `1A`), real voice dictation via
 //  `SpeechManager`, Apple Guideline 5.1.3(i) opt-in activity context sharing,
-//  honest 100%-free fair-use quota messaging, and non-intrusive retry banners.
+//  Markdown rendering, copy context menu, local-time quota reset messaging,
+//  embedded Sign in with Apple for guests, and jitter-free SSE auto-scroll.
 //
 
+import AuthenticationServices
 import SwiftData
 import SwiftUI
 import UIKit
@@ -17,6 +19,7 @@ struct AICoachChatView: View {
     @Environment(HealthKitManager.self) private var health
     @Environment(UserProfileStore.self) private var userProfile
     @Environment(AccountManager.self) private var account
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.locale) private var locale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -25,23 +28,37 @@ struct AICoachChatView: View {
 
     @State private var draft: String = ""
     @State private var speech = SpeechManager()
+    @State private var isConsentExpanded: Bool = false
+    @State private var isNearBottom: Bool = true
+    @State private var lastStreamScrollAt: Date = .distantPast
+    @State private var showNewChatConfirm: Bool = false
     @FocusState private var inputFocused: Bool
 
     private var isRussian: Bool {
-        locale.language.languageCode?.identifier.lowercased() == "ru"
+        LocalizedUnits.isRussian(locale)
     }
 
     private var localeCode: String {
         isRussian ? "ru" : "en"
     }
 
+    private var isGuestLocked: Bool {
+        account.isGuest
+    }
+
+    private var showFullConsentCard: Bool {
+        coach.transcript.isEmpty || isConsentExpanded
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            consentHeader
+            consentSection
             statusBanners
             transcriptList
             composerBar
         }
+        .frame(maxWidth: 720)
+        .frame(maxWidth: .infinity)
         .background(Color("StepperCanvas").ignoresSafeArea())
         .onAppear {
             speech.updateLocale(locale)
@@ -54,6 +71,11 @@ struct AICoachChatView: View {
                 draft = spoken
             }
         }
+        .onChange(of: coach.transcript.isEmpty) { _, isEmpty in
+            if !isEmpty {
+                isConsentExpanded = false
+            }
+        }
         .onDisappear {
             if speech.isRecording {
                 speech.stopRecording()
@@ -63,18 +85,99 @@ struct AICoachChatView: View {
             Text("ai.coach.mic.denied.title"),
             isPresented: $speech.permissionDenied
         ) {
-            Button(isRussian ? "Открыть настройки" : "Open Settings") {
-                if let url = URL(string: UIApplication.openSettingsURLString) {
-                    UIApplication.shared.open(url)
-                }
+            Button("permission.cta.openSettings") {
+                openAppSettings()
             }
-            Button(isRussian ? "Отмена" : "Cancel", role: .cancel) {}
+            Button("common.cancel", role: .cancel) {}
         } message: {
             Text("ai.coach.mic.denied.message")
+        }
+        .confirmationDialog(
+            Text("ai.coach.newChat.confirm.title"),
+            isPresented: $showNewChatConfirm,
+            titleVisibility: .visible
+        ) {
+            Button("ai.coach.newChat.confirm.action", role: .destructive) {
+                coach.resetConversation()
+                isConsentExpanded = false
+                isNearBottom = true
+            }
+            Button("common.cancel", role: .cancel) {}
+        } message: {
+            Text("ai.coach.newChat.confirm.message")
         }
     }
 
     // MARK: - Guideline 5.1.3(i) Opt-In Activity Context Toggle
+
+    @ViewBuilder
+    private var consentSection: some View {
+        if showFullConsentCard {
+            consentHeader
+        } else {
+            compactConsentPill
+        }
+    }
+
+    private var compactConsentPill: some View {
+        HStack(spacing: 8) {
+            Button {
+                StepperHaptics.impact(.light)
+                if reduceMotion {
+                    isConsentExpanded = true
+                } else {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                        isConsentExpanded = true
+                    }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: coach.hasConsentedToActivityContext ? "figure.walk.circle.fill" : "lock.shield")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(
+                            coach.hasConsentedToActivityContext
+                                ? StepperPalette.emerald
+                                : Color("StepperTextSecondary")
+                        )
+                    Text(
+                        coach.hasConsentedToActivityContext
+                            ? "ai.coach.consent.pill.on"
+                            : "ai.coach.consent.pill.off"
+                    )
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color("StepperTextPrimary"))
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.down")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(Color("StepperTextSecondary"))
+                }
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
+                .background(Color("StepperSurface"), in: Capsule())
+                .overlay(Capsule().strokeBorder(Color("StepperBorder"), lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("ai.coach.consent.accessibility"))
+
+            Button {
+                StepperHaptics.impact(.light)
+                showNewChatConfirm = true
+            } label: {
+                Label("ai.coach.newChat", systemImage: "square.and.pencil")
+                    .font(.caption.weight(.bold))
+                    .fontDesign(.rounded)
+                    .foregroundStyle(StepperPalette.coral)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 44)
+                    .background(Color("StepperSurface"), in: Capsule())
+                    .overlay(Capsule().strokeBorder(Color("StepperBorder"), lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .padding(.bottom, 6)
+    }
 
     private var consentHeader: some View {
         @Bindable var coach = coach
@@ -91,17 +194,13 @@ struct AICoachChatView: View {
                     .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(isRussian ? "Делиться сводкой активности" : "Share Activity Summary")
+                    Text("ai.coach.consent.title")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Color("StepperTextPrimary"))
-                    Text(
-                        isRussian
-                            ? "Шаги, цель, серия и 3 последние прогулки. Без медданных. Можно отключить в любой момент."
-                            : "Today's steps, goal, streak, and last 3 walks only. No medical records. Toggle anytime."
-                    )
-                    .font(.caption)
-                    .foregroundStyle(Color("StepperTextSecondary"))
-                    .fixedSize(horizontal: false, vertical: true)
+                    Text("ai.coach.consent.subtitle")
+                        .font(.caption)
+                        .foregroundStyle(Color("StepperTextSecondary"))
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 Spacer(minLength: 8)
@@ -109,9 +208,29 @@ struct AICoachChatView: View {
                 Toggle("", isOn: $coach.hasConsentedToActivityContext)
                     .labelsHidden()
                     .tint(Color("StepperCoral"))
-                    .accessibilityLabel(
-                        isRussian ? "Делиться сводкой активности с ИИ-тренером" : "Share activity summary with AI Coach"
-                    )
+                    .accessibilityLabel(Text("ai.coach.consent.accessibility"))
+            }
+
+            if !coach.transcript.isEmpty {
+                Button {
+                    if reduceMotion {
+                        isConsentExpanded = false
+                    } else {
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                            isConsentExpanded = false
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text("ai.coach.consent.collapse")
+                        Image(systemName: "chevron.up")
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(StepperPalette.coral)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
         }
         .padding(.horizontal, 14)
@@ -131,20 +250,29 @@ struct AICoachChatView: View {
     @ViewBuilder
     private var statusBanners: some View {
         VStack(spacing: 8) {
-            if account.isGuest {
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "person.badge.key.fill")
-                        .font(.subheadline)
-                        .foregroundStyle(Color("StepperAmber"))
-                    Text(
-                        isRussian
-                            ? "Войдите через Apple в профиле, чтобы пользоваться бесплатным ИИ-тренером."
-                            : "Sign in with Apple in Profile to chat with the free AI Coach."
-                    )
-                    .font(.caption)
-                    .foregroundStyle(Color("StepperTextPrimary"))
-                    .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
+            if isGuestLocked {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: "person.badge.key.fill")
+                            .font(.subheadline)
+                            .foregroundStyle(Color("StepperAmber"))
+                            .accessibilityHidden(true)
+                        Text("ai.coach.guest.banner")
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(Color("StepperTextPrimary"))
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                    }
+
+                    SignInWithAppleButton(.signIn) { request in
+                        account.configureAppleRequest(request)
+                    } onCompletion: { result in
+                        Task { await account.handleAppleResult(result) }
+                    }
+                    .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
+                    .frame(height: 46)
+                    .clipShape(.rect(cornerRadius: 12))
+                    .disabled(account.isAuthorizing)
                 }
                 .padding(12)
                 .background(Color("StepperSurfaceElevated"), in: .rect(cornerRadius: 14, style: .continuous))
@@ -155,25 +283,19 @@ struct AICoachChatView: View {
             }
 
             if let quota = coach.quotaLimitReached {
+                let resetTime = LocalizedUnits.localResetTime(from: quota.resetAt, locale: locale)
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: "hourglass.circle.fill")
                         .font(.title3)
                         .foregroundStyle(Color("StepperAmber"))
+                        .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(
-                            isRussian
-                                ? "Дневной бесплатный лимит (\(quota.dailyLimit)) исчерпан"
-                                : "Daily free limit (\(quota.dailyLimit) messages) reached"
-                        )
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color("StepperTextPrimary"))
-                        Text(
-                            isRussian
-                                ? "Stepper полностью бесплатен. Лимит обновится в 00:00 UTC."
-                                : "Stepper is 100% free. Your daily messages reset at 00:00 UTC."
-                        )
-                        .font(.caption)
-                        .foregroundStyle(Color("StepperTextSecondary"))
+                        Text("ai.coach.quota.title \(quota.dailyLimit)")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Color("StepperTextPrimary"))
+                        Text("ai.coach.quota.resetLocal \(resetTime)")
+                            .font(.caption)
+                            .foregroundStyle(Color("StepperTextSecondary"))
                     }
                     Spacer(minLength: 0)
                 }
@@ -186,10 +308,11 @@ struct AICoachChatView: View {
             }
 
             if let errorMessage = coach.lastError {
-                HStack(alignment: .center, spacing: 10) {
+                HStack(alignment: .center, spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.subheadline)
                         .foregroundStyle(Color("StepperCoral"))
+                        .accessibilityHidden(true)
 
                     Text(errorMessage)
                         .font(.caption)
@@ -202,16 +325,16 @@ struct AICoachChatView: View {
                         Button {
                             retryLastPrompt()
                         } label: {
-                            Text(isRussian ? "Повторить" : "Retry")
+                            Text("ai.coach.retry")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.white)
-                                .padding(.horizontal, 12)
-                                .frame(minHeight: 36)
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: 44)
                                 .background(StepperPalette.coralFill, in: Capsule())
                         }
                         .buttonStyle(.plain)
-                        .disabled(coach.isThinking)
-                        .accessibilityLabel(isRussian ? "Повторить запрос" : "Retry request")
+                        .disabled(coach.isThinking || isGuestLocked)
+                        .accessibilityLabel(Text("ai.coach.retry.accessibility"))
                     }
 
                     Button {
@@ -220,14 +343,14 @@ struct AICoachChatView: View {
                         Image(systemName: "xmark")
                             .font(.caption.weight(.bold))
                             .foregroundStyle(Color("StepperTextSecondary"))
-                            .frame(width: 32, height: 32)
+                            .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(isRussian ? "Скрыть ошибку" : "Dismiss error")
+                    .accessibilityLabel(Text("ai.coach.dismissError.accessibility"))
                 }
                 .padding(.horizontal, 12)
-                .padding(.vertical, 10)
+                .padding(.vertical, 8)
                 .background(Color("StepperSurfaceElevated"), in: .rect(cornerRadius: 14, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -250,8 +373,12 @@ struct AICoachChatView: View {
                     }
 
                     ForEach(coach.transcript) { turn in
-                        CoachTurnBubble(turn: turn, reduceMotion: reduceMotion)
-                            .id(turn.id)
+                        CoachTurnBubble(
+                            turn: turn,
+                            reduceMotion: reduceMotion,
+                            locale: locale
+                        )
+                        .id(turn.id)
                     }
 
                     if coach.isThinking && !coach.isStreaming {
@@ -263,15 +390,26 @@ struct AICoachChatView: View {
                 .padding(.vertical, 12)
             }
             .scrollDismissesKeyboard(.interactively)
+            .onScrollGeometryChange(for: Bool.self) { geo in
+                let maxY = geo.contentOffset.y + geo.containerSize.height
+                return maxY >= geo.contentSize.height - 64
+            } action: { _, nearBottom in
+                isNearBottom = nearBottom
+            }
             .onChange(of: coach.transcript.count) { _, _ in
-                scrollToBottom(proxy: proxy)
+                isNearBottom = true
+                scrollToBottom(proxy: proxy, animated: !reduceMotion)
             }
             .onChange(of: coach.transcript.last?.text) { _, _ in
-                scrollToBottom(proxy: proxy)
+                guard isNearBottom else { return }
+                let now = Date()
+                guard now.timeIntervalSince(lastStreamScrollAt) >= 0.12 else { return }
+                lastStreamScrollAt = now
+                scrollToBottom(proxy: proxy, animated: false)
             }
             .onChange(of: coach.isThinking) { _, thinking in
-                if thinking {
-                    scrollToBottom(proxy: proxy)
+                if thinking && isNearBottom {
+                    scrollToBottom(proxy: proxy, animated: !reduceMotion)
                 }
             }
         }
@@ -319,7 +457,8 @@ struct AICoachChatView: View {
                                 )
                         }
                         .buttonStyle(.plain)
-                        .disabled(coach.isThinking)
+                        .disabled(coach.isThinking || isGuestLocked)
+                        .opacity(isGuestLocked ? 0.45 : 1.0)
                     }
                 }
                 .padding(.horizontal, 4)
@@ -331,10 +470,12 @@ struct AICoachChatView: View {
 
     private var connectingBubble: some View {
         HStack(spacing: 8) {
-            ProgressView()
-                .controlSize(.small)
-                .tint(Color("StepperCoral"))
-            Text(isRussian ? "Тренер отвечает…" : "Coach is thinking…")
+            if !reduceMotion {
+                ProgressView()
+                    .controlSize(.small)
+                    .tint(Color("StepperCoral"))
+            }
+            Text("ai.coach.thinking")
                 .font(.footnote)
                 .foregroundStyle(Color("StepperTextSecondary"))
         }
@@ -373,15 +514,14 @@ struct AICoachChatView: View {
                         )
                 }
                 .buttonStyle(.plain)
-                .disabled(coach.isThinking)
+                .disabled(coach.isThinking || isGuestLocked)
+                .opacity(isGuestLocked ? 0.45 : 1.0)
                 .accessibilityLabel(
-                    speech.isRecording
-                        ? (isRussian ? "Остановить диктовку" : "Stop voice input")
-                        : (isRussian ? "Голосовой ввод" : "Voice input")
+                    Text(speech.isRecording ? "ai.coach.mic.stop.accessibility" : "ai.coach.mic.start.accessibility")
                 )
 
                 TextField(
-                    "ai.coach.placeholder",
+                    isGuestLocked ? "ai.coach.guest.placeholder" : "ai.coach.placeholder",
                     text: $draft,
                     axis: .vertical
                 )
@@ -398,6 +538,8 @@ struct AICoachChatView: View {
                     RoundedRectangle(cornerRadius: 20, style: .continuous)
                         .strokeBorder(Color("StepperBorder"), lineWidth: 1)
                 )
+                .disabled(isGuestLocked)
+                .opacity(isGuestLocked ? 0.55 : 1.0)
                 .focused($inputFocused)
 
                 Button {
@@ -418,27 +560,27 @@ struct AICoachChatView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(!canSend)
-                .accessibilityLabel(isRussian ? "Отправить сообщение" : "Send message")
+                .accessibilityLabel(Text("ai.coach.send.accessibility"))
             }
 
             if !coach.transcript.isEmpty {
                 HStack {
-                    Text(
-                        isRussian
-                            ? "Советы носят информационный характер и не заменяют врача."
-                            : "Fitness guidance only. Not medical advice."
-                    )
-                    .font(.caption2)
-                    .foregroundStyle(Color("StepperTextSecondary"))
+                    Text("ai.coach.disclaimer")
+                        .font(.caption2)
+                        .foregroundStyle(Color("StepperTextSecondary"))
+                        .fixedSize(horizontal: false, vertical: true)
 
-                    Spacer()
+                    Spacer(minLength: 8)
 
                     Button {
-                        coach.resetConversation()
+                        StepperHaptics.impact(.light)
+                        showNewChatConfirm = true
                     } label: {
-                        Text(isRussian ? "Новый чат" : "New chat")
-                            .font(.caption2.weight(.semibold))
+                        Text("ai.coach.newChat")
+                            .font(.caption.weight(.semibold))
                             .foregroundStyle(Color("StepperCoral"))
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
@@ -454,25 +596,21 @@ struct AICoachChatView: View {
     // MARK: - Actions & Context Builder
 
     private var canSend: Bool {
-        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !coach.isThinking
+        !isGuestLocked
+            && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !coach.isThinking
     }
 
     private var suggestions: [String] {
-        if isRussian {
-            return [
-                "Как держать ровный темп на прогулке?",
-                "Разминка на 5 минут перед пробежкой",
-                "Как восстановиться после 10 000 шагов?"
-            ]
-        }
-        return [
-            "How do I pace a brisk 30-min walk?",
-            "5-minute warm-up before a run",
-            "Recovery tips after 10,000 steps"
+        [
+            LocalizedUnits.localized("ai.coach.suggestion.1", locale: locale, defaultValue: "How do I pace a brisk 30-min walk?"),
+            LocalizedUnits.localized("ai.coach.suggestion.2", locale: locale, defaultValue: "5-minute warm-up before a run"),
+            LocalizedUnits.localized("ai.coach.suggestion.3", locale: locale, defaultValue: "Recovery tips after 10,000 steps")
         ]
     }
 
     private func toggleMicrophone() {
+        guard !isGuestLocked else { return }
         if speech.isRecording {
             speech.stopRecording()
         } else {
@@ -482,6 +620,7 @@ struct AICoachChatView: View {
     }
 
     private func send() {
+        guard !isGuestLocked else { return }
         if speech.isRecording {
             speech.stopRecording()
         }
@@ -489,6 +628,7 @@ struct AICoachChatView: View {
         guard !text.isEmpty else { return }
         draft = ""
         inputFocused = false
+        isNearBottom = true
 
         let snapshot = buildContextSnapshotIfConsented()
         let code = localeCode
@@ -498,6 +638,7 @@ struct AICoachChatView: View {
     }
 
     private func retryLastPrompt() {
+        guard !isGuestLocked else { return }
         let snapshot = buildContextSnapshotIfConsented()
         let code = localeCode
         Task {
@@ -546,7 +687,7 @@ struct AICoachChatView: View {
         )
     }
 
-    private func scrollToBottom(proxy: ScrollViewProxy) {
+    private func scrollToBottom(proxy: ScrollViewProxy, animated: Bool) {
         let targetID: AnyHashable?
         if let last = coach.transcript.last {
             targetID = last.id
@@ -556,12 +697,12 @@ struct AICoachChatView: View {
             targetID = nil
         }
         guard let targetID else { return }
-        if reduceMotion {
-            proxy.scrollTo(targetID, anchor: .bottom)
-        } else {
+        if animated {
             withAnimation(.easeOut(duration: 0.2)) {
                 proxy.scrollTo(targetID, anchor: .bottom)
             }
+        } else {
+            proxy.scrollTo(targetID, anchor: .bottom)
         }
     }
 }
@@ -571,6 +712,22 @@ struct AICoachChatView: View {
 private struct CoachTurnBubble: View {
     let turn: AICoachService.Turn
     let reduceMotion: Bool
+    let locale: Locale
+
+    private var speakerPrefix: String {
+        if turn.role == .user {
+            return LocalizedUnits.localized(
+                "ai.coach.speaker.user",
+                locale: locale,
+                defaultValue: LocalizedUnits.isRussian(locale) ? "Вы" : "You"
+            )
+        }
+        return LocalizedUnits.localized(
+            "ai.coach.speaker.coach",
+            locale: locale,
+            defaultValue: LocalizedUnits.isRussian(locale) ? "Тренер" : "Coach"
+        )
+    }
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 8) {
@@ -578,18 +735,29 @@ private struct CoachTurnBubble: View {
                 Spacer(minLength: 32)
             }
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text(turn.text)
-                    .font(.callout)
-                    .foregroundStyle(turn.role == .user ? Color.white : Color("StepperTextPrimary"))
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 6) {
+                if turn.role == .assistant {
+                    MarkdownDocumentView(blocks: MarkdownBlocksParser.parse(turn.text), compact: true)
+                        .textSelection(.enabled)
+                } else {
+                    Text(turn.text)
+                        .font(.callout)
+                        .foregroundStyle(Color.white)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
 
                 if turn.isStreaming {
                     HStack(spacing: 4) {
-                        ProgressView()
-                            .controlSize(.mini)
-                            .tint(Color("StepperCoral"))
+                        if reduceMotion {
+                            Text("ai.coach.streaming.static")
+                                .font(.caption2)
+                                .foregroundStyle(Color("StepperTextSecondary"))
+                        } else {
+                            ProgressView()
+                                .controlSize(.mini)
+                                .tint(Color("StepperCoral"))
+                        }
                     }
                     .padding(.top, 2)
                 }
@@ -607,6 +775,16 @@ private struct CoachTurnBubble: View {
                         lineWidth: 1
                     )
             )
+            .contextMenu {
+                Button {
+                    UIPasteboard.general.string = turn.text
+                    StepperHaptics.impact(.light)
+                } label: {
+                    Label("ai.coach.action.copy", systemImage: "doc.on.doc")
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(speakerPrefix): \(turn.text)")
 
             if turn.role == .assistant {
                 Spacer(minLength: 32)

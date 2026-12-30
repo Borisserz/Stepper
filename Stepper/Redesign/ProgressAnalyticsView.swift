@@ -3,10 +3,12 @@
 //  Stepper
 //
 //  Tab 3 — Progress:
-//  - Swift Charts 7-day / 30-day interactive bar chart wired to real Apple Health data
-//  - Honest Gait Biomechanics card: shows real HealthKit step length & asymmetry when available,
-//    or an honest empty state when no walking gait samples exist yet (ZERO fabricated numbers!)
-//  - Adaptive 2-column iPad layout, Dynamic Type, full EN+RU localization, modern clipShape styling
+//  - Native NavigationStack with large title + Calendar toolbar button
+//  - Swift Charts 7-day / 30-day interactive bar chart fused with live CoreMotion
+//    pedometer today steps (100% parity with Today)
+//  - Delicate Y-axis ticks + interactive scrub popover before opening DayHourlyBreakdownSheet
+//  - Honest estimated-distance label & honest Gait Biomechanics empty state
+//  - Context-preserving Expedition strip (sets activeIslandID before opening sheet)
 //
 
 import Charts
@@ -26,8 +28,11 @@ struct ProgressAnalyticsView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppRouter.self) private var router
     @Environment(HealthKitManager.self) private var health
+    @Environment(PedometerService.self) private var pedometer
     @Environment(SettingsStore.self) private var settings
     @Environment(UserProfileStore.self) private var userProfile
+
+    @AppStorage("stepper.activeIslandID") private var activeIslandID: String = "kyoto"
 
     enum RangeMode: String, CaseIterable, Identifiable {
         case week
@@ -46,7 +51,7 @@ struct ProgressAnalyticsView: View {
 
     @State private var rangeMode: RangeMode = .week
     @State private var selectedChartDate: Date?
-    @State private var inspectedDay: Date?
+    @State private var inspectedDay: IdentifiableDate?
     @State private var showCalendarSheet: Bool = false
     @State private var showExpeditionsSheet: Bool = false
 
@@ -58,24 +63,36 @@ struct ProgressAnalyticsView: View {
         userProfile.dailyStepGoal
     }
 
+    private var fusedTodaySteps: Double {
+        max(health.todaySteps ?? 0, Double(pedometer.liveTodaySteps))
+    }
+
     private var chartPoints: [ProgressDayPoint] {
         let cal = Calendar.current
         let today = cal.startOfDay(for: Date())
-        let df = DateFormatter()
-        df.locale = locale
-        df.dateFormat = rangeMode == .week ? "EE" : "d"
+        let weekStyle = Date.FormatStyle(date: .omitted, time: .omitted, locale: locale).weekday(.abbreviated)
+        let dayStyle = Date.FormatStyle(date: .omitted, time: .omitted, locale: locale).day()
 
         return (0..<rangeMode.days).compactMap { idx in
             guard let day = cal.date(byAdding: .day, value: idx - (rangeMode.days - 1), to: today) else { return nil }
             let raw = (day == today)
-                ? (health.todaySteps ?? health.recentDailySteps[day] ?? 0)
+                ? max(fusedTodaySteps, health.recentDailySteps[day] ?? 0)
                 : (health.recentDailySteps[day] ?? 0)
+            let formatted = (rangeMode == .week ? day.formatted(weekStyle) : day.formatted(dayStyle))
+                .capitalized(with: locale)
             return ProgressDayPoint(
                 date: day,
-                label: df.string(from: day).capitalized(with: locale),
+                label: formatted,
                 steps: Int(raw.rounded())
             )
         }
+    }
+
+    private var selectedChartPoint: ProgressDayPoint? {
+        guard let selectedChartDate else { return nil }
+        let cal = Calendar.current
+        let target = cal.startOfDay(for: selectedChartDate)
+        return chartPoints.first(where: { cal.isDate($0.date, inSameDayAs: target) })
     }
 
     private var avgSteps: Int {
@@ -97,39 +114,56 @@ struct ProgressAnalyticsView: View {
     var body: some View {
         let p = StepperPalette(isDark: colorScheme == .dark)
 
-        ZStack {
-            p.canvas.ignoresSafeArea()
+        NavigationStack {
+            ZStack {
+                p.canvas.ignoresSafeArea()
 
-            ScrollView(showsIndicators: false) {
-                VStack(spacing: 16) {
-                    headerRow(palette: p)
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 16) {
+                        if horizontalSizeClass == .regular {
+                            HStack(alignment: .top, spacing: 18) {
+                                chartCard(palette: p)
+                                    .frame(maxWidth: .infinity)
 
-                    if horizontalSizeClass == .regular {
-                        HStack(alignment: .top, spacing: 18) {
-                            chartCard(palette: p)
+                                VStack(spacing: 16) {
+                                    maxGuideCard
+                                    gaitBiomechanicsCard(palette: p)
+                                }
                                 .frame(maxWidth: .infinity)
-
-                            VStack(spacing: 16) {
-                                maxGuideCard
-                                gaitBiomechanicsCard(palette: p)
                             }
-                            .frame(maxWidth: .infinity)
+                        } else {
+                            chartCard(palette: p)
+                            maxGuideCard
+                            gaitBiomechanicsCard(palette: p)
                         }
-                    } else {
-                        chartCard(palette: p)
-                        maxGuideCard
-                        gaitBiomechanicsCard(palette: p)
-                    }
 
-                    expeditionsStrip(palette: p)
+                        expeditionsStrip(palette: p)
+                    }
+                    .frame(maxWidth: 940)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 28)
                 }
-                .frame(maxWidth: 940)
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 16)
-                .padding(.bottom, 28)
+                .refreshable {
+                    await health.refreshAll()
+                }
             }
-            .refreshable {
-                await health.refreshAll()
+            .navigationTitle(Text("tab.progress"))
+            .navigationBarTitleDisplayMode(.large)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        StepperHaptics.impact(.light)
+                        showCalendarSheet = true
+                    } label: {
+                        Image(systemName: "calendar")
+                            .font(.headline.weight(.bold))
+                            .foregroundStyle(StepperPalette.coral)
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
+                    .accessibilityLabel(Text("progress.openCalendar.accessibility"))
+                }
             }
         }
         .sheet(isPresented: $showCalendarSheet) {
@@ -138,49 +172,26 @@ struct ProgressAnalyticsView: View {
         .sheet(isPresented: $showExpeditionsSheet) {
             ExpeditionsIslandsSheet()
         }
-        .sheet(item: Binding(
-            get: { inspectedDay.map(IdentifiableDate.init) },
-            set: { inspectedDay = $0?.date }
-        )) { item in
+        .sheet(item: $inspectedDay) { item in
             DayHourlyBreakdownSheet(date: item.date)
         }
     }
 
     // MARK: - Sections
 
-    private func headerRow(palette p: StepperPalette) -> some View {
-        HStack {
-            Text("tab.progress")
-                .font(.largeTitle.weight(.heavy))
-                .fontDesign(.rounded)
-                .foregroundStyle(p.primaryText)
-
-            Spacer()
-
-            Button {
-                StepperHaptics.impact(.light)
-                showCalendarSheet = true
-            } label: {
-                Image(systemName: "calendar")
-                    .font(.headline.weight(.bold))
-                    .foregroundStyle(StepperPalette.coral)
-                    .frame(width: 44, height: 44)
-                    .background(p.cardSurface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(p.cardBorder, lineWidth: 1))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text("progress.openCalendar.accessibility"))
-        }
-        .padding(.top, 4)
-    }
-
     private func chartCard(palette p: StepperPalette) -> some View {
-        VStack(spacing: 14) {
+        let points = chartPoints
+        let activeSelection = selectedChartPoint
+        let maxY = max(Int(dailyGoal) + 2000, bestDaySteps + 1200)
+        let barRadius: CGFloat = rangeMode == .week ? 10 : 4
+
+        return VStack(spacing: 14) {
             HStack(spacing: 6) {
                 ForEach(RangeMode.allCases) { mode in
                     let active = (rangeMode == mode)
                     Button {
                         StepperHaptics.selection()
+                        selectedChartDate = nil
                         if reduceMotion {
                             rangeMode = mode
                         } else {
@@ -194,7 +205,7 @@ struct ProgressAnalyticsView: View {
                             .fontDesign(.rounded)
                             .foregroundStyle(active ? p.primaryText : p.secondaryText)
                             .frame(maxWidth: .infinity)
-                            .frame(minHeight: 40)
+                            .frame(minHeight: 44)
                             .background(
                                 RoundedRectangle(cornerRadius: 11, style: .continuous)
                                     .fill(active ? p.cardSurface : Color.clear)
@@ -206,6 +217,7 @@ struct ProgressAnalyticsView: View {
                             )
                     }
                     .buttonStyle(.plain)
+                    .accessibilityAddTraits(active ? .isSelected : [])
                 }
             }
             .padding(4)
@@ -214,7 +226,7 @@ struct ProgressAnalyticsView: View {
             HStack(spacing: 10) {
                 summaryTile(
                     titleKey: "progress.summary.average",
-                    value: avgSteps.formatted(),
+                    value: avgSteps.formatted(.number.grouping(.automatic).locale(locale)),
                     subtitleKey: "progress.summary.stepsPerDay",
                     accent: p.primaryText,
                     palette: p
@@ -226,21 +238,22 @@ struct ProgressAnalyticsView: View {
                         unit: settings.distanceUnit,
                         locale: locale
                     ),
-                    subtitleKey: "progress.summary.appleHealth",
+                    subtitleKey: "progress.summary.estimated",
                     accent: StepperPalette.wayfinderBlue,
                     palette: p
                 )
                 summaryTile(
                     titleKey: "progress.summary.best",
-                    value: bestDaySteps.formatted(),
+                    value: bestDaySteps.formatted(.number.grouping(.automatic).locale(locale)),
                     subtitleKey: "progress.summary.personalRecord",
                     accent: StepperPalette.emerald,
                     palette: p
                 )
             }
 
-            let maxY = max(Int(dailyGoal) + 2000, bestDaySteps + 1200)
-            let barRadius: CGFloat = rangeMode == .week ? 10 : 4
+            if let selected = activeSelection {
+                scrubPopoverBanner(point: selected, palette: p)
+            }
 
             Chart {
                 RuleMark(y: .value("Goal", dailyGoal))
@@ -257,8 +270,15 @@ struct ProgressAnalyticsView: View {
                             .background(p.subtleSurface, in: Capsule())
                     }
 
-                ForEach(chartPoints) { item in
+                if let selected = activeSelection {
+                    RuleMark(x: .value("Selected", selected.date, unit: .day))
+                        .foregroundStyle(StepperPalette.coral.opacity(0.35))
+                        .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
+                }
+
+                ForEach(points) { item in
                     let met = Double(item.steps) >= dailyGoal
+                    let isSelected = activeSelection?.id == item.id
                     BarMark(
                         x: .value("Day", item.date, unit: .day),
                         y: .value("Steps", item.steps)
@@ -272,13 +292,27 @@ struct ProgressAnalyticsView: View {
                             endPoint: .top
                         )
                     )
+                    .opacity(activeSelection == nil || isSelected ? 1.0 : 0.48)
                     .clipShape(.rect(cornerRadius: barRadius))
                     .accessibilityLabel(item.label)
                     .accessibilityValue(Text("progress.chart.stepsValue \(item.steps)"))
                 }
             }
             .chartYScale(domain: 0...maxY)
-            .chartYAxis(.hidden)
+            .chartYAxis {
+                AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
+                    AxisGridLine(stroke: StrokeStyle(lineWidth: 0.6))
+                        .foregroundStyle(p.cardBorder.opacity(0.65))
+                    AxisValueLabel {
+                        if let steps = value.as(Int.self) {
+                            Text(LocalizedUnits.compactStepGoal(Double(steps), locale: locale))
+                                .font(.caption2)
+                                .monospacedDigit()
+                                .foregroundStyle(p.secondaryText)
+                        }
+                    }
+                }
+            }
             .chartXAxis {
                 if rangeMode == .week {
                     AxisMarks(values: .stride(by: .day)) { _ in
@@ -292,19 +326,62 @@ struct ProgressAnalyticsView: View {
             }
             .chartXSelection(value: $selectedChartDate)
             .onChange(of: selectedChartDate) { _, picked in
-                if let d = picked {
-                    StepperHaptics.impact(.light)
-                    inspectedDay = Calendar.current.startOfDay(for: d)
-                    selectedChartDate = nil
+                if picked != nil {
+                    StepperHaptics.selection()
                 }
             }
-            .frame(minHeight: 180, maxHeight: 220)
+            .frame(minHeight: 190, maxHeight: 230)
 
             Text("progress.chart.tapHint")
                 .font(.caption)
                 .foregroundStyle(p.secondaryText)
         }
         .stepperCard(cornerRadius: 24, padding: 16)
+    }
+
+    private func scrubPopoverBanner(point: ProgressDayPoint, palette p: StepperPalette) -> some View {
+        let dateText = point.date.formatted(
+            Date.FormatStyle(date: .abbreviated, time: .omitted, locale: locale)
+        )
+        return HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(dateText)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(p.secondaryText)
+                Text("dayBreakdown.stepsTotal \(point.steps)")
+                    .font(.subheadline.weight(.heavy))
+                    .fontDesign(.rounded)
+                    .monospacedDigit()
+                    .foregroundStyle(p.primaryText)
+            }
+
+            Spacer(minLength: 6)
+
+            Button {
+                StepperHaptics.impact(.light)
+                inspectedDay = IdentifiableDate(date: point.date)
+            } label: {
+                HStack(spacing: 4) {
+                    Text("progress.chart.hourlyDetails")
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.bold))
+                }
+                .font(.caption.weight(.bold))
+                .fontDesign(.rounded)
+                .foregroundStyle(.white)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
+                .background(StepperPalette.coralFill, in: Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(p.subtleSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(StepperPalette.coral.opacity(0.35), lineWidth: 1)
+        )
     }
 
     private var maxGuideCard: some View {
@@ -331,6 +408,7 @@ struct ProgressAnalyticsView: View {
                         .font(.headline.weight(.heavy))
                         .fontDesign(.rounded)
                         .foregroundStyle(p.primaryText)
+                        .accessibilityAddTraits(.isHeader)
                     Text("progress.gait.subtitle")
                         .font(.footnote)
                         .foregroundStyle(p.secondaryText)
@@ -468,6 +546,7 @@ struct ProgressAnalyticsView: View {
                     .font(.headline.weight(.heavy))
                     .fontDesign(.rounded)
                     .foregroundStyle(p.primaryText)
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button {
                     StepperHaptics.impact(.light)
@@ -487,6 +566,7 @@ struct ProgressAnalyticsView: View {
                     ForEach(ExpeditionIsland.all) { island in
                         Button {
                             StepperHaptics.impact(.light)
+                            activeIslandID = island.id
                             showExpeditionsSheet = true
                         } label: {
                             VStack(alignment: .leading, spacing: 6) {

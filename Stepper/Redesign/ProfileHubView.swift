@@ -3,18 +3,21 @@
 //  Stepper
 //
 //  Tab 4 — Profile:
+//  - Native NavigationStack with large title
 //  - Athlete Identity Card with Auth Method status (Apple ID / Guest)
-//  - 1-Tap Daily Step Goal Selector synced to UserProfileStore
-//  - Personal Routes & Records, Widgets Preview (honestly labeled), Workout History
-//  - Complete Settings: Theme, Language (`AppLanguage`), Units, HealthKit Connect/Refresh,
-//    Haptics, Notifications, Sign in with Apple, Sign Out, Bulletproof Account Deletion
-//    (surfacing `account.lastError` and clarifying Stepper-scoped cloud removal), Legal & App Version
-//  - Adaptive 2-column iPad layout, Dynamic Type, full EN+RU localization, modern clipShape styling
+//  - Daily Step Goal selector (4 quick presets + 2,000–30,000 slider/stepper) synced
+//    immediately to EcosystemSyncManager & StepsRingWidget, using real step length
+//  - Body Metrics editor sheet (Age, Height, Weight, Activity Level -> UserProfileStore)
+//  - Personal Routes & Records, Widgets Setup Guide (SF Symbol icon — single SCNView),
+//    Workout History, compact Ecosystem launcher row
+//  - Complete Settings, 44pt+ hit targets, zero manual Binding(get:set:) in body,
+//    and full-width Legal rows with chevrons
 //
 
 import AuthenticationServices
 import SwiftData
 import SwiftUI
+import WidgetKit
 
 struct ProfileHubView: View {
     @Environment(\.colorScheme) private var colorScheme
@@ -28,23 +31,37 @@ struct ProfileHubView: View {
     @Environment(HealthKitManager.self) private var health
     @Environment(UserProfileStore.self) private var userProfile
     @Environment(PedometerService.self) private var pedometer
+    @Environment(EcosystemSyncManager.self) private var ecosystemSync
     @Environment(StepperNotificationManager.self) private var notifications
 
     @AppStorage("stepper.appearanceMode") private var appearanceRaw: String = StepperAppearanceMode.auto.rawValue
 
+    @State private var showBodyMetricsSheet: Bool = false
     @State private var showWidgetsSheet: Bool = false
     @State private var showHistory: Bool = false
     @State private var showPersonalHub: Bool = false
     @State private var showSignOutConfirm: Bool = false
     @State private var showDeleteConfirm: Bool = false
+    @State private var showAccountError: Bool = false
     @State private var isDeleting: Bool = false
     @State private var isRefreshingHealth: Bool = false
+    @State private var notificationsToggle: Bool = false
+    @State private var isSyncingNotificationsToggle: Bool = false
+    @State private var customStepGoal: Double = 10_000
     @State private var legalSheet: LegalSheetKind?
 
     private let goalPresets: [Int] = [6000, 8000, 10000, 12000]
+    private let minStepGoal: Double = 2_000
+    private let maxStepGoal: Double = 30_000
+    private let stepGoalIncrement: Double = 500
 
     private var isTabVisible: Bool {
-        router.selectedTab == 3 && !showWidgetsSheet && !showHistory && !showPersonalHub && legalSheet == nil
+        router.selectedTab == 3
+            && !showBodyMetricsSheet
+            && !showWidgetsSheet
+            && !showHistory
+            && !showPersonalHub
+            && legalSheet == nil
     }
 
     private var dailyGoal: Double {
@@ -71,6 +88,14 @@ struct ProfileHubView: View {
         }
     }
 
+    private var bodyMetricsSummary: String {
+        let ageUnit = LocalizedUnits.yearsSymbol(locale: locale)
+        let cmUnit = LocalizedUnits.lengthSymbol(locale: locale)
+        let kgUnit = LocalizedUnits.weightSymbol(locale: locale)
+        let weightInt = Int(userProfile.weightKg.rounded())
+        return "\(userProfile.age) \(ageUnit) · \(userProfile.heightCm) \(cmUnit) · \(weightInt) \(kgUnit)"
+    }
+
     private var appVersionString: String {
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"
@@ -78,54 +103,100 @@ struct ProfileHubView: View {
     }
 
     var body: some View {
+        @Bindable var account = account
         let p = StepperPalette(isDark: colorScheme == .dark)
 
-        ZStack {
-            p.canvas.ignoresSafeArea()
+        NavigationStack {
+            ZStack {
+                p.canvas.ignoresSafeArea()
 
-            ScrollView(showsIndicators: false) {
-                VStack(spacing: 16) {
-                    HStack {
-                        Text("tab.profile")
-                            .font(.largeTitle.weight(.heavy))
-                            .fontDesign(.rounded)
-                            .foregroundStyle(p.primaryText)
-                        Spacer()
-                    }
-                    .padding(.top, 4)
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 16) {
+                        if horizontalSizeClass == .regular {
+                            HStack(alignment: .top, spacing: 18) {
+                                VStack(spacing: 16) {
+                                    identityCard(palette: p)
+                                    maxGuideCard
+                                    dailyGoalCard(palette: p)
+                                    navigationRowsCard(palette: p)
+                                }
+                                .frame(maxWidth: .infinity)
 
-                    if horizontalSizeClass == .regular {
-                        HStack(alignment: .top, spacing: 18) {
-                            VStack(spacing: 16) {
-                                identityCard(palette: p)
-                                maxGuideCard
-                                dailyGoalCard(palette: p)
-                                navigationRowsCard(palette: p)
+                                VStack(spacing: 16) {
+                                    compactEcosystemCard(palette: p)
+                                    preferencesCard(palette: p)
+                                    accountAndLegalCard(palette: p)
+                                }
+                                .frame(maxWidth: .infinity)
                             }
-                            .frame(maxWidth: .infinity)
-
-                            VStack(spacing: 16) {
-                                ConnectedEcosystemCard()
-                                preferencesCard(palette: p)
-                                accountAndLegalCard(palette: p)
-                            }
-                            .frame(maxWidth: .infinity)
+                        } else {
+                            identityCard(palette: p)
+                            maxGuideCard
+                            dailyGoalCard(palette: p)
+                            navigationRowsCard(palette: p)
+                            compactEcosystemCard(palette: p)
+                            preferencesCard(palette: p)
+                            accountAndLegalCard(palette: p)
                         }
-                    } else {
-                        identityCard(palette: p)
-                        maxGuideCard
-                        dailyGoalCard(palette: p)
-                        navigationRowsCard(palette: p)
-                        ConnectedEcosystemCard()
-                        preferencesCard(palette: p)
-                        accountAndLegalCard(palette: p)
                     }
+                    .frame(maxWidth: 940)
+                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 28)
                 }
-                .frame(maxWidth: 940)
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 16)
-                .padding(.bottom, 28)
             }
+            .navigationTitle(Text("tab.profile"))
+            .navigationBarTitleDisplayMode(.large)
+        }
+        .onAppear {
+            customStepGoal = min(maxStepGoal, max(minStepGoal, userProfile.dailyStepGoal))
+            isSyncingNotificationsToggle = true
+            notificationsToggle = settings.notificationsEnabled
+            isSyncingNotificationsToggle = false
+        }
+        .onChange(of: userProfile.dailyStepGoal) { _, newGoal in
+            let clamped = min(maxStepGoal, max(minStepGoal, newGoal))
+            if abs(customStepGoal - clamped) >= 1 {
+                customStepGoal = clamped
+            }
+            syncGoalAndUnitsToWidgets()
+        }
+        .onChange(of: settings.distanceUnit) { _, _ in
+            syncGoalAndUnitsToWidgets()
+        }
+        .onChange(of: settings.notificationsEnabled) { _, enabled in
+            if notificationsToggle != enabled {
+                isSyncingNotificationsToggle = true
+                notificationsToggle = enabled
+                isSyncingNotificationsToggle = false
+            }
+        }
+        .onChange(of: notificationsToggle) { _, newValue in
+            guard !isSyncingNotificationsToggle else { return }
+            let currentSteps = max(Int((health.todaySteps ?? 0).rounded()), pedometer.liveTodaySteps)
+            let goal = max(1_000, Int(userProfile.dailyStepGoal.rounded()))
+            let streak = health.currentStreakDays(goal: userProfile.dailyStepGoal)
+            Task {
+                await notifications.setEnabled(
+                    newValue,
+                    settings: settings,
+                    currentSteps: currentSteps,
+                    stepGoal: goal,
+                    streakDays: streak
+                )
+            }
+        }
+        .onChange(of: account.lastError) { _, newError in
+            showAccountError = (newError != nil && !account.needsReauthForDeletion)
+        }
+        .onChange(of: account.needsReauthForDeletion) { _, needsReauth in
+            if needsReauth {
+                showAccountError = false
+            }
+        }
+        .sheet(isPresented: $showBodyMetricsSheet) {
+            BodyMetricsEditorSheet()
         }
         .sheet(isPresented: $showWidgetsSheet) {
             WidgetsSetupGuideSheet()
@@ -154,12 +225,7 @@ struct ProfileHubView: View {
         } message: {
             Text(account.isGuest ? "profile.signOut.guest.message" : "profile.signOut.message")
         }
-        .sheet(
-            isPresented: Binding(
-                get: { account.needsReauthForDeletion },
-                set: { if !$0 { account.needsReauthForDeletion = false } }
-            )
-        ) {
+        .sheet(isPresented: $account.needsReauthForDeletion) {
             AccountReauthDeleteSheet(isDeleting: $isDeleting)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
@@ -176,18 +242,45 @@ struct ProfileHubView: View {
         } message: {
             Text("profile.delete.confirm.message")
         }
-        .alert(
-            Text("profile.account.errorTitle"),
-            isPresented: Binding(
-                get: { account.lastError != nil && !account.needsReauthForDeletion },
-                set: { if !$0 { account.lastError = nil } }
-            )
-        ) {
+        .alert(Text("profile.account.errorTitle"), isPresented: $showAccountError) {
             Button("common.ok", role: .cancel) {
                 account.lastError = nil
             }
         } message: {
             Text(account.lastError ?? "")
+        }
+    }
+
+    // MARK: - Widget & Ecosystem Instant Sync
+
+    private func syncGoalAndUnitsToWidgets() {
+        let steps = max(Int((health.todaySteps ?? 0).rounded()), pedometer.liveTodaySteps)
+        let goal = max(1_000, Int(userProfile.dailyStepGoal.rounded()))
+        let streak = health.currentStreakDays(goal: userProfile.dailyStepGoal)
+        ecosystemSync.publishDailySnapshot(
+            steps: steps,
+            stepGoal: goal,
+            distanceMeters: health.todayDistanceMeters ?? 0,
+            activeCaloriesBurned: Int((health.todayActiveKilocalories ?? 0).rounded()),
+            streakDays: streak,
+            recentDailySteps: health.recentDailySteps,
+            context: modelContext,
+            distanceUnitRaw: settings.distanceUnit.rawValue
+        )
+        WidgetCenter.shared.reloadTimelines(ofKind: "StepsRingWidget")
+    }
+
+    private func updateStepGoal(_ newValue: Double) {
+        let clamped = min(maxStepGoal, max(minStepGoal, newValue))
+        let rounded = (clamped / stepGoalIncrement).rounded() * stepGoalIncrement
+        if reduceMotion {
+            customStepGoal = rounded
+            userProfile.dailyStepGoal = rounded
+        } else {
+            withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                customStepGoal = rounded
+                userProfile.dailyStepGoal = rounded
+            }
         }
     }
 
@@ -252,22 +345,24 @@ struct ProfileHubView: View {
     }
 
     private func dailyGoalCard(palette p: StepperPalette) -> some View {
-        let estMeters = dailyGoal * 0.74
+        let stepLengthMeters = (health.walkingStepLengthCm ?? 74.0) / 100.0
+        let estMeters = dailyGoal * stepLengthMeters
         let estMin = Int((dailyGoal / 112.0).rounded())
 
-        return VStack(alignment: .leading, spacing: 12) {
+        return VStack(alignment: .leading, spacing: 14) {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("profile.goal.title")
                         .font(.subheadline.weight(.heavy))
                         .fontDesign(.rounded)
                         .foregroundStyle(p.primaryText)
+                        .accessibilityAddTraits(.isHeader)
                     Text("profile.goal.estimate \(settings.distanceUnit.format(meters: estMeters)) \(settings.distanceUnit.symbol(locale: locale)) \(estMin)")
                         .font(.footnote)
                         .foregroundStyle(p.secondaryText)
                 }
                 Spacer()
-                Text(Int(dailyGoal).formatted())
+                Text(Int(dailyGoal).formatted(.number.grouping(.automatic).locale(locale)))
                     .font(.title3.weight(.heavy))
                     .fontDesign(.rounded)
                     .monospacedDigit()
@@ -279,13 +374,7 @@ struct ProfileHubView: View {
                     let selected = Int(dailyGoal.rounded()) == target
                     Button {
                         StepperHaptics.selection()
-                        if reduceMotion {
-                            userProfile.dailyStepGoal = Double(target)
-                        } else {
-                            withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
-                                userProfile.dailyStepGoal = Double(target)
-                            }
-                        }
+                        updateStepGoal(Double(target))
                     } label: {
                         Text(LocalizedUnits.compactStepGoal(Double(target), locale: locale))
                             .font(.subheadline.weight(.heavy))
@@ -304,12 +393,92 @@ struct ProfileHubView: View {
                     .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
+
+            VStack(spacing: 6) {
+                HStack(spacing: 10) {
+                    Button {
+                        StepperHaptics.selection()
+                        updateStepGoal(dailyGoal - stepGoalIncrement)
+                    } label: {
+                        Image(systemName: "minus")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(dailyGoal <= minStepGoal ? p.secondaryText.opacity(0.4) : p.primaryText)
+                            .frame(width: 44, height: 44)
+                            .background(p.subtleSurface, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(dailyGoal <= minStepGoal)
+                    .accessibilityLabel(Text("profile.goal.decrease.accessibility"))
+
+                    Slider(
+                        value: $customStepGoal,
+                        in: minStepGoal...maxStepGoal,
+                        step: stepGoalIncrement
+                    ) {
+                        Text("profile.goal.title")
+                    } onEditingChanged: { editing in
+                        if !editing {
+                            StepperHaptics.selection()
+                            userProfile.dailyStepGoal = customStepGoal
+                        }
+                    }
+                    .tint(StepperPalette.coral)
+                    .onChange(of: customStepGoal) { _, newValue in
+                        if abs(userProfile.dailyStepGoal - newValue) >= 1 {
+                            userProfile.dailyStepGoal = newValue
+                        }
+                    }
+
+                    Button {
+                        StepperHaptics.selection()
+                        updateStepGoal(dailyGoal + stepGoalIncrement)
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(dailyGoal >= maxStepGoal ? p.secondaryText.opacity(0.4) : p.primaryText)
+                            .frame(width: 44, height: 44)
+                            .background(p.subtleSurface, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(dailyGoal >= maxStepGoal)
+                    .accessibilityLabel(Text("profile.goal.increase.accessibility"))
+                }
+
+                HStack {
+                    Text(LocalizedUnits.compactStepGoal(minStepGoal, locale: locale))
+                    Spacer()
+                    Text(LocalizedUnits.compactStepGoal(maxStepGoal, locale: locale))
+                }
+                .font(.caption2)
+                .monospacedDigit()
+                .foregroundStyle(p.secondaryText)
+            }
         }
         .stepperCard(cornerRadius: 24, padding: 16)
     }
 
     private func navigationRowsCard(palette p: StepperPalette) -> some View {
         VStack(spacing: 0) {
+            profileActionRow(
+                icon: {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(StepperPalette.emeraldFill)
+                            .frame(width: 40, height: 40)
+                        Image(systemName: "figure.stand")
+                            .font(.body.weight(.bold))
+                            .foregroundStyle(.white)
+                    }
+                },
+                titleKey: "profile.nav.bodyMetrics.title",
+                subtitleText: bodyMetricsSummary,
+                palette: p
+            ) {
+                showBodyMetricsSheet = true
+            }
+
+            Divider().padding(.leading, 62)
+
             profileActionRow(
                 icon: {
                     ZStack {
@@ -334,10 +503,11 @@ struct ProfileHubView: View {
                 icon: {
                     ZStack {
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(p.subtleSurface)
+                            .fill(StepperPalette.coral.opacity(colorScheme == .dark ? 0.22 : 0.12))
                             .frame(width: 40, height: 40)
-                        Sneaker3DView(mode: .mini, isVisible: isTabVisible)
-                            .frame(width: 40, height: 40)
+                        Image(systemName: "square.grid.2x2.fill")
+                            .font(.body.weight(.bold))
+                            .foregroundStyle(StepperPalette.coral)
                     }
                 },
                 titleKey: "profile.nav.widgets.title",
@@ -373,7 +543,8 @@ struct ProfileHubView: View {
     private func profileActionRow<Icon: View>(
         @ViewBuilder icon: () -> Icon,
         titleKey: LocalizedStringKey,
-        subtitleKey: LocalizedStringKey,
+        subtitleKey: LocalizedStringKey? = nil,
+        subtitleText: String? = nil,
         palette p: StepperPalette,
         action: @escaping () -> Void
     ) -> some View {
@@ -389,9 +560,16 @@ struct ProfileHubView: View {
                         .font(.subheadline.weight(.bold))
                         .fontDesign(.rounded)
                         .foregroundStyle(p.primaryText)
-                    Text(subtitleKey)
-                        .font(.footnote)
-                        .foregroundStyle(p.secondaryText)
+                    if let subtitleKey {
+                        Text(subtitleKey)
+                            .font(.footnote)
+                            .foregroundStyle(p.secondaryText)
+                    } else if let subtitleText {
+                        Text(subtitleText)
+                            .font(.footnote)
+                            .monospacedDigit()
+                            .foregroundStyle(p.secondaryText)
+                    }
                 }
                 Spacer()
                 Image(systemName: "chevron.right")
@@ -406,6 +584,81 @@ struct ProfileHubView: View {
         .buttonStyle(.plain)
     }
 
+    /// Compact ecosystem status & quick launcher (avoids duplicating Today's full `ConnectedEcosystemCard`).
+    private func compactEcosystemCard(palette p: StepperPalette) -> some View {
+        let installedApps = SisterAppsCatalog.all.filter { SisterAppsCatalog.isInstalled($0) }
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .fill(StepperPalette.wayfinderBlue.opacity(colorScheme == .dark ? 0.22 : 0.12))
+                        .frame(width: 36, height: 36)
+                    Image(systemName: "arrow.triangle.2.circlepath")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(StepperPalette.wayfinderBlue)
+                }
+                .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("ecosystem.card.title")
+                        .font(.subheadline.weight(.heavy))
+                        .fontDesign(.rounded)
+                        .foregroundStyle(p.primaryText)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(
+                        installedApps.isEmpty
+                            ? "profile.ecosystem.status.none"
+                            : "profile.ecosystem.status.connected \(installedApps.count)"
+                    )
+                    .font(.caption)
+                    .foregroundStyle(p.secondaryText)
+                }
+
+                Spacer(minLength: 4)
+
+                Button {
+                    StepperHaptics.impact(.light)
+                    router.selectedTab = 0
+                } label: {
+                    Text("profile.ecosystem.viewOnToday")
+                        .font(.caption.weight(.bold))
+                        .fontDesign(.rounded)
+                        .foregroundStyle(StepperPalette.coral)
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 44)
+                        .background(
+                            StepperPalette.coral.opacity(colorScheme == .dark ? 0.18 : 0.11),
+                            in: Capsule()
+                        )
+                }
+                .buttonStyle(.plain)
+            }
+
+            if !installedApps.isEmpty {
+                HStack(spacing: 8) {
+                    ForEach(installedApps) { app in
+                        Button {
+                            StepperHaptics.impact(.light)
+                            SisterAppsCatalog.open(app)
+                        } label: {
+                            Label(app.name, systemImage: app.iconName)
+                                .font(.caption.weight(.bold))
+                                .fontDesign(.rounded)
+                                .foregroundStyle(p.primaryText)
+                                .lineLimit(1)
+                                .frame(maxWidth: .infinity)
+                                .frame(minHeight: 44)
+                                .background(p.subtleSurface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        .stepperCard(cornerRadius: 24, padding: 14)
+    }
+
     private func preferencesCard(palette p: StepperPalette) -> some View {
         @Bindable var settings = settings
 
@@ -414,6 +667,7 @@ struct ProfileHubView: View {
                 .font(.subheadline.weight(.heavy))
                 .fontDesign(.rounded)
                 .foregroundStyle(p.primaryText)
+                .accessibilityAddTraits(.isHeader)
 
             // Appearance Picker
             HStack(spacing: 6) {
@@ -504,14 +758,14 @@ struct ProfileHubView: View {
                 } label: {
                     if isRefreshingHealth {
                         ProgressView()
-                            .frame(minWidth: 76, minHeight: 36)
+                            .frame(minWidth: 76, minHeight: 44)
                     } else {
                         Text(healthActionKey)
                             .font(.footnote.weight(.bold))
                             .fontDesign(.rounded)
                             .foregroundStyle(StepperPalette.coral)
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: 36)
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 44)
                             .background(
                                 StepperPalette.coral.opacity(colorScheme == .dark ? 0.18 : 0.11),
                                 in: Capsule()
@@ -529,26 +783,9 @@ struct ProfileHubView: View {
                     .foregroundStyle(p.primaryText)
             }
             .tint(StepperPalette.coral)
+            .frame(minHeight: 44)
 
-            Toggle(
-                isOn: Binding(
-                    get: { settings.notificationsEnabled },
-                    set: { newValue in
-                        let currentSteps = max(Int((health.todaySteps ?? 0).rounded()), pedometer.liveTodaySteps)
-                        let goal = max(1_000, Int(userProfile.dailyStepGoal.rounded()))
-                        let streak = health.currentStreakDays(goal: userProfile.dailyStepGoal)
-                        Task {
-                            await notifications.setEnabled(
-                                newValue,
-                                settings: settings,
-                                currentSteps: currentSteps,
-                                stepGoal: goal,
-                                streakDays: streak
-                            )
-                        }
-                    }
-                )
-            ) {
+            Toggle(isOn: $notificationsToggle) {
                 VStack(alignment: .leading, spacing: 2) {
                     Label("settings.notifications", systemImage: "bell.fill")
                         .font(.subheadline.weight(.semibold))
@@ -559,15 +796,28 @@ struct ProfileHubView: View {
                 }
             }
             .tint(StepperPalette.coral)
+            .frame(minHeight: 44)
 
             if notifications.isSystemDenied {
                 Button {
                     openAppSettings()
                 } label: {
-                    Text("permission.cta.openSettings")
-                        .font(.caption.weight(.bold))
-                        .fontDesign(.rounded)
-                        .foregroundStyle(StepperPalette.coral)
+                    HStack {
+                        Text("permission.cta.openSettings")
+                            .font(.footnote.weight(.bold))
+                            .fontDesign(.rounded)
+                            .foregroundStyle(StepperPalette.coral)
+                        Spacer()
+                        Image(systemName: "arrow.up.right")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(StepperPalette.coral)
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 44)
+                    .background(
+                        StepperPalette.coral.opacity(colorScheme == .dark ? 0.16 : 0.10),
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    )
                 }
                 .buttonStyle(.plain)
             }
@@ -594,6 +844,7 @@ struct ProfileHubView: View {
                 .font(.subheadline.weight(.heavy))
                 .fontDesign(.rounded)
                 .foregroundStyle(p.primaryText)
+                .accessibilityAddTraits(.isHeader)
 
             if account.account == nil || account.isGuest {
                 SignInWithAppleButton(.signIn) { request in
@@ -673,13 +924,13 @@ struct ProfileHubView: View {
 
             Divider()
 
-            HStack(spacing: 16) {
-                Button("settings.legal.privacyPolicy") { legalSheet = .privacy }
-                Button("settings.legal.termsOfService") { legalSheet = .terms }
-                Button("settings.legal.support") { legalSheet = .support }
+            VStack(spacing: 0) {
+                legalRow(titleKey: "settings.legal.privacyPolicy", kind: .privacy, palette: p)
+                Divider()
+                legalRow(titleKey: "settings.legal.termsOfService", kind: .terms, palette: p)
+                Divider()
+                legalRow(titleKey: "settings.legal.support", kind: .support, palette: p)
             }
-            .font(.footnote.weight(.semibold))
-            .foregroundStyle(p.secondaryText)
 
             Divider()
 
@@ -696,7 +947,220 @@ struct ProfileHubView: View {
         }
         .stepperCard(cornerRadius: 24, padding: 16)
     }
+
+    private func legalRow(
+        titleKey: LocalizedStringKey,
+        kind: LegalSheetKind,
+        palette p: StepperPalette
+    ) -> some View {
+        Button {
+            StepperHaptics.impact(.light)
+            legalSheet = kind
+        } label: {
+            HStack {
+                Text(titleKey)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(p.primaryText)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(p.secondaryText)
+            }
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
 }
+
+// MARK: - Body Metrics Editor Sheet
+
+private struct BodyMetricsEditorSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.locale) private var locale
+    @Environment(UserProfileStore.self) private var userProfile
+
+    @State private var age: Int = 25
+    @State private var heightCm: Int = 175
+    @State private var weightKg: Int = 75
+    @State private var activityLevel: UserActivityLevel = .light
+
+    private let selectableLevels: [UserActivityLevel] = [.office, .light, .active, .beast]
+
+    var body: some View {
+        let p = StepperPalette(isDark: colorScheme == .dark)
+
+        NavigationStack {
+            ZStack {
+                p.canvas.ignoresSafeArea()
+
+                ScrollView(showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 18) {
+                        Text("profile.bodyMetrics.subtitle")
+                            .font(.subheadline)
+                            .foregroundStyle(p.secondaryText)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        // Wheel Pickers with clear unit headers
+                        HStack(spacing: 6) {
+                            metricWheelColumn(
+                                titleKey: "onboarding.metrics.age",
+                                unitText: LocalizedUnits.yearsSymbol(locale: locale),
+                                selection: $age,
+                                range: 14...100,
+                                palette: p
+                            )
+                            metricWheelColumn(
+                                titleKey: "onboarding.metrics.height",
+                                unitText: LocalizedUnits.lengthSymbol(locale: locale),
+                                selection: $heightCm,
+                                range: 120...230,
+                                palette: p
+                            )
+                            metricWheelColumn(
+                                titleKey: "onboarding.metrics.weight",
+                                unitText: LocalizedUnits.weightSymbol(locale: locale),
+                                selection: $weightKg,
+                                range: 30...250,
+                                palette: p
+                            )
+                        }
+                        .stepperCard(cornerRadius: 24, padding: 12)
+
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("profile.bodyMetrics.activityTitle")
+                                .font(.subheadline.weight(.heavy))
+                                .fontDesign(.rounded)
+                                .foregroundStyle(p.primaryText)
+                                .accessibilityAddTraits(.isHeader)
+
+                            ForEach(selectableLevels) { level in
+                                let isSelected = (activityLevel == level)
+                                Button {
+                                    StepperHaptics.selection()
+                                    activityLevel = level
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        Image(systemName: level.symbolName)
+                                            .font(.headline.weight(.semibold))
+                                            .foregroundStyle(isSelected ? .white : StepperPalette.coral)
+                                            .frame(width: 40, height: 40)
+                                            .background(
+                                                isSelected
+                                                    ? StepperPalette.coralFill
+                                                    : StepperPalette.coral.opacity(colorScheme == .dark ? 0.18 : 0.10),
+                                                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            )
+                                            .accessibilityHidden(true)
+
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(level.localizedTitleKey)
+                                                .font(.subheadline.weight(.bold))
+                                                .fontDesign(.rounded)
+                                                .foregroundStyle(p.primaryText)
+                                            Text(level.localizedDescriptionKey)
+                                                .font(.caption)
+                                                .foregroundStyle(p.secondaryText)
+                                                .fixedSize(horizontal: false, vertical: true)
+                                        }
+
+                                        Spacer(minLength: 4)
+
+                                        if isSelected {
+                                            Image(systemName: "checkmark.circle.fill")
+                                                .font(.title3)
+                                                .foregroundStyle(StepperPalette.coral)
+                                        }
+                                    }
+                                    .frame(minHeight: 54)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 10)
+                                    .background(p.cardSurface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                            .strokeBorder(isSelected ? StepperPalette.coral : p.cardBorder, lineWidth: isSelected ? 1.8 : 1)
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityAddTraits(isSelected ? .isSelected : [])
+                            }
+                        }
+                    }
+                    .frame(maxWidth: 620)
+                    .frame(maxWidth: .infinity)
+                    .padding(16)
+                }
+            }
+            .navigationTitle(Text("profile.nav.bodyMetrics.title"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("common.cancel") { dismiss() }
+                        .foregroundStyle(p.secondaryText)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("common.save") {
+                        StepperHaptics.notification(.success)
+                        userProfile.apply(
+                            metrics: UserMetrics(
+                                age: age,
+                                height: heightCm,
+                                weight: weightKg,
+                                activityLevel: activityLevel
+                            )
+                        )
+                        dismiss()
+                    }
+                    .fontWeight(.bold)
+                    .foregroundStyle(StepperPalette.coral)
+                }
+            }
+            .onAppear {
+                age = userProfile.age
+                heightCm = userProfile.heightCm
+                weightKg = Int(userProfile.weightKg.rounded())
+                activityLevel = userProfile.activityLevel == .none ? .light : userProfile.activityLevel
+            }
+        }
+        .presentationDetents([.large])
+    }
+
+    private func metricWheelColumn(
+        titleKey: LocalizedStringKey,
+        unitText: String,
+        selection: Binding<Int>,
+        range: ClosedRange<Int>,
+        palette p: StepperPalette
+    ) -> some View {
+        VStack(spacing: 4) {
+            Text(titleKey)
+                .font(.caption.weight(.bold))
+                .fontDesign(.rounded)
+                .foregroundStyle(p.primaryText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+            Text(unitText)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(StepperPalette.coral)
+
+            Picker("", selection: selection) {
+                ForEach(range, id: \.self) { value in
+                    Text("\(value)")
+                        .font(.title3.weight(.semibold))
+                        .monospacedDigit()
+                        .tag(value)
+                }
+            }
+            .pickerStyle(.wheel)
+            .frame(height: 150)
+            .clipped()
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+// MARK: - Re-Authentication Sheet for Account Deletion
 
 private struct AccountReauthDeleteSheet: View {
     @Environment(\.dismiss) private var dismiss

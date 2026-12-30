@@ -27,11 +27,13 @@ struct RecordWorkoutView: View {
     private let autoStart: Bool
     @State private var didAutoStart = false
     @State private var cameraPosition: MapCameraPosition = .userLocation(fallback: .automatic)
+    @State private var isSatelliteMode = false
     @State private var autoFollowCamera = true
     @State private var showDiscardConfirm = false
     @State private var showFinishConfirm = false
     @State private var isSaving = false
     @State private var saveError: String?
+    @State private var showSaveError = false
 
     init(initialActivity: ActivityType = .walk, autoStart: Bool = false) {
         _selectedActivity = State(initialValue: initialActivity)
@@ -86,10 +88,7 @@ struct RecordWorkoutView: View {
         } message: {
             Text("workout.record.discard.message")
         }
-        .alert(
-            Text("workout.record.error.title"),
-            isPresented: Binding(get: { saveError != nil }, set: { if !$0 { saveError = nil } })
-        ) {
+        .alert(Text("workout.record.error.title"), isPresented: $showSaveError) {
             Button(role: .cancel) { saveError = nil } label: { Text("common.ok") }
         } message: {
             Text(saveError ?? "")
@@ -119,7 +118,11 @@ struct RecordWorkoutView: View {
                 }
             }
         }
-        .mapStyle(.standard(elevation: .realistic, pointsOfInterest: .all))
+        .mapStyle(
+            isSatelliteMode
+                ? .imagery(elevation: .realistic)
+                : .standard(elevation: .realistic, pointsOfInterest: .all)
+        )
         .ignoresSafeArea()
     }
 
@@ -140,83 +143,104 @@ struct RecordWorkoutView: View {
 
     private func topBar(palette p: StepperPalette) -> some View {
         VStack(spacing: 8) {
-            HStack {
-                Button {
-                    if recorder.state == .idle {
-                        dismiss()
-                    } else {
-                        showDiscardConfirm = true
-                    }
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.body.weight(.bold))
-                        .foregroundStyle(p.primaryText)
-                        .frame(width: 44, height: 44)
-                        .background(p.cardSurface, in: Circle())
-                        .overlay(Circle().strokeBorder(p.cardBorder, lineWidth: 1))
-                }
-                .buttonStyle(.plain)
-                .disabled(isSaving)
-                .accessibilityLabel(Text("common.close"))
-
-                Spacer()
-
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(statusColor)
-                        .frame(width: 8, height: 8)
-                    Text(statusTitleKey)
-                        .font(.subheadline.weight(.bold))
-                        .fontDesign(.rounded)
-                        .foregroundStyle(p.primaryText)
-                }
-                .padding(.horizontal, 14)
-                .frame(minHeight: 38)
-                .background(p.cardSurface, in: Capsule())
-                .overlay(Capsule().strokeBorder(p.cardBorder, lineWidth: 1))
-
-                Spacer()
-
-                Button {
-                    StepperHaptics.impact(.light)
-                    autoFollowCamera.toggle()
-                    if autoFollowCamera {
-                        if let coord = locManager.location?.coordinate {
-                            cameraPosition = .camera(MapCamera(centerCoordinate: coord, distance: 520, heading: 0, pitch: 35))
+            StepperGlassContainer(spacing: 10) {
+                HStack(spacing: 8) {
+                    Button {
+                        if recorder.state == .idle {
+                            dismiss()
                         } else {
-                            cameraPosition = .userLocation(fallback: .automatic)
+                            showDiscardConfirm = true
                         }
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.body.weight(.bold))
+                            .foregroundStyle(p.primaryText)
+                            .frame(width: 44, height: 44)
+                            .stepperMapGlass(in: Circle())
                     }
-                } label: {
-                    Image(systemName: autoFollowCamera ? "location.fill" : "location")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(autoFollowCamera ? .white : StepperPalette.wayfinderBlue)
-                        .frame(width: 44, height: 44)
-                        .background(
-                            autoFollowCamera ? StepperPalette.wayfinderBlueFill : p.cardSurface,
-                            in: Circle()
-                        )
-                        .overlay(Circle().strokeBorder(autoFollowCamera ? Color.clear : p.cardBorder, lineWidth: 1))
+                    .buttonStyle(.plain)
+                    .disabled(isSaving)
+                    .accessibilityLabel(Text("common.close"))
+
+                    Spacer()
+
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(statusColor)
+                            .frame(width: 8, height: 8)
+                        Text(statusTitleKey)
+                            .font(.subheadline.weight(.bold))
+                            .fontDesign(.rounded)
+                            .foregroundStyle(p.primaryText)
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 44)
+                    .stepperMapGlass(in: Capsule(), interactive: false)
+
+                    Spacer()
+
+                    Button {
+                        StepperHaptics.impact(.light)
+                        isSatelliteMode.toggle()
+                    } label: {
+                        Text(isSatelliteMode ? "walk.mapStyle.standard" : "walk.mapStyle.satellite")
+                            .font(.caption.weight(.heavy))
+                            .fontDesign(.rounded)
+                            .foregroundStyle(p.primaryText)
+                            .padding(.horizontal, 10)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .stepperMapGlass(in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text("walk.mapStyle.toggle"))
+
+                    Button {
+                        StepperHaptics.impact(.light)
+                        autoFollowCamera.toggle()
+                        if autoFollowCamera {
+                            if let coord = locManager.location?.coordinate {
+                                cameraPosition = .camera(MapCamera(centerCoordinate: coord, distance: 520, heading: 0, pitch: 35))
+                            } else {
+                                cameraPosition = .userLocation(fallback: .automatic)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: autoFollowCamera ? "location.fill" : "location")
+                            .font(.body.weight(.semibold))
+                            .foregroundStyle(autoFollowCamera ? StepperPalette.wayfinderBlue : p.primaryText)
+                            .frame(width: 44, height: 44)
+                            .stepperMapGlass(in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text("workout.record.autoFollow.accessibility"))
+                    .accessibilityAddTraits(autoFollowCamera ? .isSelected : [])
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text("workout.record.autoFollow.accessibility"))
-                .accessibilityAddTraits(autoFollowCamera ? .isSelected : [])
             }
 
             if let warningKey = gpsWarningKey {
-                HStack(spacing: 6) {
-                    Image(systemName: "antenna.radiowaves.left.and.right.slash")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(StepperPalette.amber)
-                    Text(warningKey)
-                        .font(.caption.weight(.semibold))
-                        .fontDesign(.rounded)
-                        .foregroundStyle(p.primaryText)
+                Button {
+                    if locManager.authorizationStatus == .notDetermined {
+                        locManager.requestAuth()
+                    } else if !locManager.isAuthorized {
+                        openAppSettings()
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "antenna.radiowaves.left.and.right.slash")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(StepperPalette.amber)
+                        Text(warningKey)
+                            .font(.caption.weight(.semibold))
+                            .fontDesign(.rounded)
+                            .foregroundStyle(p.primaryText)
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 36)
+                    .stepperMapGlass(in: Capsule(), interactive: !locManager.isAuthorized)
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(p.cardSurface, in: Capsule())
-                .overlay(Capsule().strokeBorder(StepperPalette.amber.opacity(0.5), lineWidth: 1))
+                .buttonStyle(.plain)
+                .disabled(locManager.isAuthorized)
             }
         }
         .padding(.top, 10)
@@ -441,6 +465,7 @@ struct RecordWorkoutView: View {
         _ = await recorder.stop(savingTo: modelContext)
         if let err = recorder.lastError {
             saveError = err
+            showSaveError = true
             return
         }
         dismiss()

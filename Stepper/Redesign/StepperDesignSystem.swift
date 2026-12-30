@@ -106,6 +106,40 @@ extension View {
     func stepperCard(cornerRadius: CGFloat = 24, padding: CGFloat = 16) -> some View {
         modifier(StepperCardModifier(cornerRadius: cornerRadius, padding: padding))
     }
+
+    /// Applies native iOS 26 Liquid Glass to floating map controls, falling back to
+    /// `.ultraThinMaterial` with a semantic hairline border on iOS 18–25.
+    @ViewBuilder
+    func stepperMapGlass<S: InsettableShape>(in shape: S, interactive: Bool = true) -> some View {
+        if #available(iOS 26.0, *) {
+            self.glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
+        } else {
+            self
+                .background(.ultraThinMaterial, in: shape)
+                .overlay(shape.strokeBorder(StepperPalette.borderColor, lineWidth: 1))
+        }
+    }
+}
+
+/// Groups sibling Liquid Glass map controls inside `GlassEffectContainer` on iOS 26+.
+struct StepperGlassContainer<Content: View>: View {
+    let spacing: CGFloat
+    @ViewBuilder let content: () -> Content
+
+    init(spacing: CGFloat = 10, @ViewBuilder content: @escaping () -> Content) {
+        self.spacing = spacing
+        self.content = content
+    }
+
+    var body: some View {
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: spacing) {
+                content()
+            }
+        } else {
+            content()
+        }
+    }
 }
 
 // MARK: - Machined Titanium Step Ring
@@ -113,12 +147,18 @@ extension View {
 struct TitaniumStepRingView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ScaledMetric(relativeTo: .body) private var dynamicScaleMetric: CGFloat = 100
 
     let steps: Int
     let goal: Int
     var size: CGFloat = 148
 
     @State private var animatedProgress: Double = 0
+
+    private var effectiveSize: CGFloat {
+        let factor = min(1.38, max(1.0, dynamicScaleMetric / 100.0))
+        return size * factor
+    }
 
     private var targetProgress: Double {
         guard goal > 0, steps > 0 else { return 0 }
@@ -137,7 +177,8 @@ struct TitaniumStepRingView: View {
     var body: some View {
         let isDark = (colorScheme == .dark)
         let p = StepperPalette(isDark: isDark)
-        let ringWidth = size * 0.105
+        let ringSize = effectiveSize
+        let ringWidth = ringSize * 0.105
 
         ZStack {
             // Outer machined titanium bezel
@@ -167,7 +208,7 @@ struct TitaniumStepRingView: View {
                             : [Color.white, StepperPalette.surfaceElevatedColor],
                         center: .center,
                         startRadius: 4,
-                        endRadius: size * 0.45
+                        endRadius: ringSize * 0.45
                     )
                 )
                 .padding(ringWidth * 0.34)
@@ -222,6 +263,8 @@ struct TitaniumStepRingView: View {
                     .fontDesign(.rounded)
                     .foregroundStyle(StepperPalette.coral)
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
 
                 Text(steps.formatted(.number.grouping(.automatic)))
                     .font(.title2.weight(.heavy))
@@ -237,12 +280,12 @@ struct TitaniumStepRingView: View {
                     .fontDesign(.rounded)
                     .foregroundStyle(p.secondaryText)
                     .monospacedDigit()
-                    .minimumScaleFactor(0.75)
+                    .minimumScaleFactor(0.65)
                     .lineLimit(1)
             }
-            .padding(.horizontal, ringWidth * 1.55)
+            .padding(.horizontal, ringWidth * 1.45)
         }
-        .frame(width: size, height: size)
+        .frame(width: ringSize, height: ringSize)
         .onAppear {
             updateProgress(animated: !reduceMotion)
         }
@@ -272,9 +315,15 @@ struct TitaniumStepRingView: View {
 struct WayfinderCompassView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
+    @ScaledMetric(relativeTo: .caption) private var compassScaleMetric: CGFloat = 100
 
     var headingDegrees: Double?
     var size: CGFloat = 54
+
+    private var effectiveSize: CGFloat {
+        let factor = min(1.32, max(1.0, compassScaleMetric / 100.0))
+        return size * factor
+    }
 
     private var normalizedHeading: Double? {
         guard let headingDegrees, headingDegrees.isFinite else { return nil }
@@ -294,6 +343,7 @@ struct WayfinderCompassView: View {
 
     var body: some View {
         let isDark = (colorScheme == .dark)
+        let dialSize = effectiveSize
 
         VStack(spacing: 4) {
             ZStack {
@@ -322,24 +372,24 @@ struct WayfinderCompassView: View {
                     Rectangle()
                         .fill(i % 3 == 0 ? Color.white.opacity(0.85) : Color.white.opacity(0.28))
                         .frame(width: i % 3 == 0 ? 1.5 : 1, height: i % 3 == 0 ? 5 : 3)
-                        .offset(y: -(size * 0.39))
+                        .offset(y: -(dialSize * 0.39))
                         .rotationEffect(.degrees(Double(i) * 30))
                 }
 
                 if let deg = normalizedHeading {
                     ZStack {
                         Path { path in
-                            path.move(to: CGPoint(x: size * 0.5, y: size * 0.17))
-                            path.addLine(to: CGPoint(x: size * 0.44, y: size * 0.5))
-                            path.addLine(to: CGPoint(x: size * 0.56, y: size * 0.5))
+                            path.move(to: CGPoint(x: dialSize * 0.5, y: dialSize * 0.17))
+                            path.addLine(to: CGPoint(x: dialSize * 0.44, y: dialSize * 0.5))
+                            path.addLine(to: CGPoint(x: dialSize * 0.56, y: dialSize * 0.5))
                             path.closeSubpath()
                         }
                         .fill(StepperPalette.coral)
 
                         Path { path in
-                            path.move(to: CGPoint(x: size * 0.5, y: size * 0.83))
-                            path.addLine(to: CGPoint(x: size * 0.44, y: size * 0.5))
-                            path.addLine(to: CGPoint(x: size * 0.56, y: size * 0.5))
+                            path.move(to: CGPoint(x: dialSize * 0.5, y: dialSize * 0.83))
+                            path.addLine(to: CGPoint(x: dialSize * 0.44, y: dialSize * 0.5))
+                            path.addLine(to: CGPoint(x: dialSize * 0.56, y: dialSize * 0.5))
                             path.closeSubpath()
                         }
                         .fill(Color.white.opacity(0.55))
@@ -356,7 +406,7 @@ struct WayfinderCompassView: View {
                         .foregroundStyle(Color.white.opacity(0.72))
                 }
             }
-            .frame(width: size, height: size)
+            .frame(width: dialSize, height: dialSize)
 
             HStack(spacing: 3) {
                 Text(cardinalKey)
@@ -367,6 +417,9 @@ struct WayfinderCompassView: View {
             .font(.caption2.weight(.bold))
             .fontDesign(.rounded)
             .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .fixedSize(horizontal: true, vertical: false)
             .foregroundStyle(.white)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)

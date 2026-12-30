@@ -175,8 +175,8 @@ struct ConnectedEcosystemCard: View {
                         .font(.caption.weight(.bold))
                         .fontDesign(.rounded)
                         .foregroundStyle(StepperPalette.coral)
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: 34)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 44)
                         .background(
                             StepperPalette.coral.opacity(colorScheme == .dark ? 0.18 : 0.11),
                             in: Capsule()
