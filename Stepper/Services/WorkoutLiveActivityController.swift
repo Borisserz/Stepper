@@ -177,8 +177,18 @@ final class WorkoutLiveActivityController {
             relevanceScore: metrics.isPaused ? 40 : 80
         )
 
+        let activityID = active.id
         Task {
-            await active.update(content)
+            await Self.performActivityUpdate(id: activityID, content: content)
+        }
+    }
+
+    private nonisolated static func performActivityUpdate(
+        id: String,
+        content: ActivityContent<StepperWorkoutActivityAttributes.ContentState>
+    ) async {
+        if let live = Activity<StepperWorkoutActivityAttributes>.activities.first(where: { $0.id == id }) {
+            await live.update(content)
         }
     }
 
